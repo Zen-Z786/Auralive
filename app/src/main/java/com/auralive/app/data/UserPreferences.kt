@@ -1,0 +1,110 @@
+package com.auralive.app.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_live_prefs")
+
+data class UserProfile(
+    val isLoggedIn: Boolean = false,
+    val phone: String = "",
+    val loginMethod: String = "phone",
+    val name: String = "",
+    val username: String = "",
+    val bio: String = "",
+    val auraId: String = "AURA1001",
+    val interests: Set<String> = emptySet(),
+    val avatarIndex: Int = 0,
+    val level: Int = 1,
+    val coins: Int = 100,
+    val diamonds: Int = 0,
+    val followers: Int = 0,
+    val following: Int = 0,
+    val friends: Int = 0
+)
+
+class UserPreferences(private val context: Context) {
+
+    private object Keys {
+        val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
+        val PHONE = stringPreferencesKey("phone")
+        val LOGIN_METHOD = stringPreferencesKey("login_method")
+        val NAME = stringPreferencesKey("name")
+        val USERNAME = stringPreferencesKey("username")
+        val BIO = stringPreferencesKey("bio")
+        val AURA_ID = stringPreferencesKey("aura_id")
+        val INTERESTS = stringSetPreferencesKey("interests")
+        val AVATAR_INDEX = intPreferencesKey("avatar_index")
+        val LEVEL = intPreferencesKey("level")
+        val COINS = intPreferencesKey("coins")
+        val DIAMONDS = intPreferencesKey("diamonds")
+        val FOLLOWERS = intPreferencesKey("followers")
+        val FOLLOWING = intPreferencesKey("following")
+        val FRIENDS = intPreferencesKey("friends")
+    }
+
+    val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
+        UserProfile(
+            isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
+            phone = prefs[Keys.PHONE] ?: "",
+            loginMethod = prefs[Keys.LOGIN_METHOD] ?: "phone",
+            name = prefs[Keys.NAME] ?: "",
+            username = prefs[Keys.USERNAME] ?: "",
+            bio = prefs[Keys.BIO] ?: "",
+            auraId = prefs[Keys.AURA_ID] ?: "AURA1001",
+            interests = prefs[Keys.INTERESTS] ?: emptySet(),
+            avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
+            level = prefs[Keys.LEVEL] ?: 1,
+            coins = prefs[Keys.COINS] ?: 100,
+            diamonds = prefs[Keys.DIAMONDS] ?: 0,
+            followers = prefs[Keys.FOLLOWERS] ?: 0,
+            following = prefs[Keys.FOLLOWING] ?: 0,
+            friends = prefs[Keys.FRIENDS] ?: 0
+        )
+    }
+
+    suspend fun saveProfile(
+        phone: String,
+        loginMethod: String,
+        name: String,
+        username: String,
+        bio: String,
+        interests: Set<String>,
+        avatarIndex: Int,
+        existingAuraId: String? = null
+    ) {
+        val cleanHandle = username.trim().removePrefix("@").lowercase()
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.IS_LOGGED_IN] = true
+            prefs[Keys.PHONE] = phone
+            prefs[Keys.LOGIN_METHOD] = loginMethod
+            prefs[Keys.NAME] = name.trim()
+            prefs[Keys.USERNAME] = cleanHandle
+            prefs[Keys.BIO] = bio.trim()
+            prefs[Keys.AURA_ID] = existingAuraId?.takeIf { it.isNotBlank() } ?: "AURA1001"
+            prefs[Keys.INTERESTS] = interests
+            prefs[Keys.AVATAR_INDEX] = avatarIndex
+            if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
+            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = 100
+            if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 0
+            if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
+            if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
+            if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
+        }
+    }
+
+    suspend fun clearSession() {
+        context.auraDataStore.edit { prefs ->
+            prefs.clear()
+        }
+    }
+}
