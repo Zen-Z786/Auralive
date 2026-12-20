@@ -1,5 +1,6 @@
 package com.auralive.app
 
+import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,15 +19,25 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.navigation.AuraNavGraph
+import com.auralive.app.room.FloatingRoomBridge
+import com.auralive.app.service.RoomFloatingService
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.theme.AuraLiveTheme
 import com.auralive.app.ui.theme.isThemeDark
 
 class MainActivity : ComponentActivity() {
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIncomingIntent(intent)
 
         setContent {
             val userPreferences = remember { UserPreferences(applicationContext) }
@@ -85,6 +96,12 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
+        }
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(RoomFloatingService.EXTRA_OPEN_ROOM, false) == true) {
+            FloatingRoomBridge.requestOpenRoom()
         }
     }
 }

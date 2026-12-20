@@ -1,12 +1,24 @@
 package com.auralive.app.navigation
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,8 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -23,6 +37,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.auralive.app.audio.DummyVoiceEngine
+import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
@@ -32,12 +47,18 @@ import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
+import com.auralive.app.room.FloatingCommand
+import com.auralive.app.room.FloatingRoomBridge
+import com.auralive.app.room.FloatingRoomSnapshot
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.SeatTapResult
+import com.auralive.app.service.RoomFloatingService
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
+import com.auralive.app.ui.components.InAppFloatingBubble
+import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
 import com.auralive.app.ui.screens.ChatScreen
 import com.auralive.app.ui.screens.DiscoverScreen
@@ -114,9 +135,24 @@ fun AuraNavGraph(
             }
         )
     }
+    val musicPlayer = remember { RoomMusicPlayer(context.applicationContext, coroutineScope) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            musicPlayer.stopAndClear()
+            RoomFloatingService.stop(context)
+        }
+    }
+
     val activeRoomSession by roomController.session.collectAsState()
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
     val activeSpeakers by roomController.activeSpeakers.collectAsState()
+
+    val songs by musicPlayer.songs.collectAsState()
+    val currentSong by musicPlayer.currentSong.collectAsState()
+    val isMusicPlaying by musicPlayer.isPlaying.collectAsState()
+    val musicVolume by musicPlayer.volume.collectAsState()
+    val isLoadingSongs by musicPlayer.isLoadingSongs.collectAsState()
 
     val homeGridState = rememberLazyGridState()
     val discoverGridState = rememberLazyGridState()
@@ -125,6 +161,38 @@ fun AuraNavGraph(
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
+    var showMusicPickerSheet by remember { mutableStateOf(false) }
+    var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+
+    val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    var hasAudioPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, audioPermission) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasAudioPermission = granted
+        if (granted) {
+            musicPlayer.loadDeviceSongs()
+        } else {
+            Toast.makeText(
+                context,
+                "Gaane dikhane ke liye Audio permission zaroori hai",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ -> }
 
     val latestChatThreads by rememberUpdatedState(chatThreads)
     val latestModerationMap by rememberUpdatedState(roomModerationMap)
@@ -136,6 +204,74 @@ fun AuraNavGraph(
 
     val unreadChatsCount = remember(chatThreads) {
         chatThreads.count { it.unreadCount > 0 }
+    }
+
+    fun closeActiveRoomCompletely() {
+        val wasInRoom = latestRoute == Screen.Room.route || latestRoute == Screen.RoomSettings.route
+        roomController.leaveRoom()
+        musicPlayer.stopAndClear()
+        FloatingRoomBridge.updateSnapshot(null)
+        RoomFloatingService.stop(context)
+        if (wasInRoom) {
+            navController.popBackStack(Screen.Home.route, inclusive = false)
+        }
+    }
+
+    fun reopenMinimizedRoom() {
+        val session = activeRoomSession ?: return
+        roomController.setMinimized(false)
+        RoomFloatingService.stop(context)
+        navController.navigate(Screen.Room.createRoute(session.room.id)) {
+            launchSingleTop = true
+        }
+    }
+
+    fun minimizeRoomNow(startSystemService: Boolean) {
+        val session = activeRoomSession ?: return
+        roomController.setMinimized(true)
+        FloatingRoomBridge.updateSnapshot(
+            FloatingRoomSnapshot(
+                roomId = session.room.id,
+                roomName = session.room.name,
+                hostName = session.room.hostName,
+                avatarIndex = session.room.hostAvatarIndex
+            )
+        )
+        if (startSystemService) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            RoomFloatingService.start(context)
+        }
+        navController.popBackStack(Screen.Home.route, inclusive = false)
+    }
+
+    fun handleMinimizeAction() {
+        if (Settings.canDrawOverlays(context)) {
+            minimizeRoomNow(startSystemService = true)
+        } else {
+            showOverlayPermissionDialog = true
+        }
+    }
+
+    // Listen to commands from Floating Overlay or Foreground Notification
+    LaunchedEffect(Unit) {
+        FloatingRoomBridge.commands.collect { cmd ->
+            when (cmd) {
+                FloatingCommand.OpenRoom -> reopenMinimizedRoom()
+                FloatingCommand.CloseRoom -> closeActiveRoomCompletely()
+            }
+        }
+    }
+
+    val pendingOpenFromIntent by FloatingRoomBridge.pendingOpenFromIntent.collectAsState()
+    LaunchedEffect(pendingOpenFromIntent, activeRoomSession?.room?.id) {
+        if (pendingOpenFromIntent && activeRoomSession != null) {
+            FloatingRoomBridge.consumePendingOpen()
+            reopenMinimizedRoom()
+        }
     }
 
     fun navigateTopTab(route: String) {
@@ -154,11 +290,20 @@ fun AuraNavGraph(
             Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
             return
         }
+        RoomFloatingService.stop(context)
         roomController.enterRoom(
             room = room,
             currentUser = currentProfile,
             savedAdmins = mod.adminIds,
             savedBlocked = mod.blockedUsers
+        )
+        FloatingRoomBridge.updateSnapshot(
+            FloatingRoomSnapshot(
+                roomId = room.id,
+                roomName = room.name,
+                hostName = room.hostName,
+                avatarIndex = room.hostAvatarIndex
+            )
         )
         navController.navigate(Screen.Room.createRoute(room.id))
     }
@@ -273,439 +418,472 @@ fun AuraNavGraph(
         }
     }
 
-    NavHost(
-        navController = navController,
-        startDestination = initialDestination
-    ) {
-        composable(Screen.Login.route) {
-            LoginScreen(
-                onSendOtp = { phone ->
-                    navController.navigate(Screen.Otp.createRoute(phone))
-                },
-                onGoogleLogin = {
-                    navController.navigate(
-                        Screen.ProfileSetup.createRoute(
-                            phone = "",
-                            method = "google",
-                            edit = false
+    Box(modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = navController,
+            startDestination = initialDestination
+        ) {
+            composable(Screen.Login.route) {
+                LoginScreen(
+                    onSendOtp = { phone ->
+                        navController.navigate(Screen.Otp.createRoute(phone))
+                    },
+                    onGoogleLogin = {
+                        navController.navigate(
+                            Screen.ProfileSetup.createRoute(
+                                phone = "",
+                                method = "google",
+                                edit = false
+                            )
                         )
-                    )
-                },
-                onGuestLogin = {
-                    navController.navigate(
-                        Screen.ProfileSetup.createRoute(
-                            phone = "",
-                            method = "guest",
-                            edit = false
+                    },
+                    onGuestLogin = {
+                        navController.navigate(
+                            Screen.ProfileSetup.createRoute(
+                                phone = "",
+                                method = "guest",
+                                edit = false
+                            )
                         )
-                    )
-                }
-            )
-        }
-
-        composable(
-            route = Screen.Otp.route,
-            arguments = listOf(
-                navArgument("phone") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val phone = backStackEntry.arguments?.getString("phone").orEmpty()
-            OtpScreen(
-                phone = phone,
-                onBack = { navController.popBackStack() },
-                onOtpVerified = {
-                    navController.navigate(
-                        Screen.ProfileSetup.createRoute(
-                            phone = phone,
-                            method = "phone",
-                            edit = false
-                        )
-                    )
-                }
-            )
-        }
-
-        composable(
-            route = Screen.ProfileSetup.route,
-            arguments = listOf(
-                navArgument("phone") {
-                    type = NavType.StringType
-                    defaultValue = ""
-                },
-                navArgument("method") {
-                    type = NavType.StringType
-                    defaultValue = "phone"
-                },
-                navArgument("edit") {
-                    type = NavType.BoolType
-                    defaultValue = false
-                }
-            )
-        ) { backStackEntry ->
-            val phone = backStackEntry.arguments?.getString("phone").orEmpty()
-            val method = backStackEntry.arguments?.getString("method") ?: "phone"
-            val isEdit = backStackEntry.arguments?.getBoolean("edit") ?: false
-
-            val initialSetupProfile = if (isEdit) {
-                currentProfile
-            } else {
-                UserProfile(
-                    phone = phone,
-                    loginMethod = method,
-                    name = if (method == "guest") "Guest Star" else "",
-                    username = if (method == "guest") "guest_aura" else ""
+                    }
                 )
             }
 
-            ProfileSetupScreen(
-                initialProfile = initialSetupProfile,
-                isEditMode = isEdit,
-                onBack = { navController.popBackStack() },
-                onSaveProfile = { name, username, bio, interests, avatarIndex ->
-                    coroutineScope.launch {
-                        userPreferences.saveProfile(
-                            phone = if (isEdit) currentProfile.phone else phone,
-                            loginMethod = if (isEdit) currentProfile.loginMethod else method,
-                            name = name,
-                            username = username,
-                            bio = bio,
-                            interests = interests,
-                            avatarIndex = avatarIndex,
-                            existingAuraId = if (isEdit) currentProfile.auraId else "AURA1001"
+            composable(
+                route = Screen.Otp.route,
+                arguments = listOf(
+                    navArgument("phone") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val phone = backStackEntry.arguments?.getString("phone").orEmpty()
+                OtpScreen(
+                    phone = phone,
+                    onBack = { navController.popBackStack() },
+                    onOtpVerified = {
+                        navController.navigate(
+                            Screen.ProfileSetup.createRoute(
+                                phone = phone,
+                                method = "phone",
+                                edit = false
+                            )
                         )
-                        if (isEdit) {
-                            navController.popBackStack()
-                        } else {
-                            navController.navigate(Screen.Home.route) {
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.ProfileSetup.route,
+                arguments = listOf(
+                    navArgument("phone") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("method") {
+                        type = NavType.StringType
+                        defaultValue = "phone"
+                    },
+                    navArgument("edit") {
+                        type = NavType.BoolType
+                        defaultValue = false
+                    }
+                )
+            ) { backStackEntry ->
+                val phone = backStackEntry.arguments?.getString("phone").orEmpty()
+                val method = backStackEntry.arguments?.getString("method") ?: "phone"
+                val isEdit = backStackEntry.arguments?.getBoolean("edit") ?: false
+
+                val initialSetupProfile = if (isEdit) {
+                    currentProfile
+                } else {
+                    UserProfile(
+                        phone = phone,
+                        loginMethod = method,
+                        name = if (method == "guest") "Guest Star" else "",
+                        username = if (method == "guest") "guest_aura" else ""
+                    )
+                }
+
+                ProfileSetupScreen(
+                    initialProfile = initialSetupProfile,
+                    isEditMode = isEdit,
+                    onBack = { navController.popBackStack() },
+                    onSaveProfile = { name, username, bio, interests, avatarIndex ->
+                        coroutineScope.launch {
+                            userPreferences.saveProfile(
+                                phone = if (isEdit) currentProfile.phone else phone,
+                                loginMethod = if (isEdit) currentProfile.loginMethod else method,
+                                name = name,
+                                username = username,
+                                bio = bio,
+                                interests = interests,
+                                avatarIndex = avatarIndex,
+                                existingAuraId = if (isEdit) currentProfile.auraId else "AURA1001"
+                            )
+                            if (isEdit) {
+                                navController.popBackStack()
+                            } else {
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.Home.route) {
+                HomeScreen(
+                    profile = currentProfile,
+                    rooms = rooms,
+                    gridState = homeGridState,
+                    unreadMessagesCount = unreadChatsCount,
+                    onRefreshRooms = {
+                        rooms = rooms.shuffled()
+                    },
+                    onRoomClick = { room -> joinRoomWithChecks(room) },
+                    onOpenCreateRoom = {
+                        showCreateRoomSheet = true
+                    },
+                    onOpenDiscover = {
+                        navigateTopTab(Screen.Discover.route)
+                    },
+                    onOpenMessages = {
+                        navigateTopTab(Screen.Messages.route)
+                    },
+                    onOpenProfile = {
+                        navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.Discover.route) {
+                DiscoverScreen(
+                    users = DummyData.discoverUsers,
+                    rooms = rooms,
+                    followedUserIds = followedUserIds,
+                    gridState = discoverGridState,
+                    unreadMessagesCount = unreadChatsCount,
+                    onToggleFollow = { userId ->
+                        coroutineScope.launch {
+                            userPreferences.toggleFollowUser(userId)
+                        }
+                    },
+                    onUserClick = { user ->
+                        navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
+                    },
+                    onRoomClick = { room -> joinRoomWithChecks(room) },
+                    onHomeClick = {
+                        navigateTopTab(Screen.Home.route)
+                    },
+                    onOpenCreateRoom = {
+                        showCreateRoomSheet = true
+                    },
+                    onMessagesClick = {
+                        navigateTopTab(Screen.Messages.route)
+                    },
+                    onProfileClick = {
+                        navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.Messages.route) {
+                MessagesScreen(
+                    threads = chatThreads,
+                    listState = messagesListState,
+                    unreadMessagesCount = unreadChatsCount,
+                    onChatClick = { thread -> openExistingThread(thread) },
+                    onDeleteChat = { userId ->
+                        coroutineScope.launch {
+                            userPreferences.saveChatThreads(
+                                latestChatThreads.filterNot { it.userId == userId }
+                            )
+                        }
+                    },
+                    onHomeClick = {
+                        navigateTopTab(Screen.Home.route)
+                    },
+                    onDiscoverClick = {
+                        navigateTopTab(Screen.Discover.route)
+                    },
+                    onOpenCreateRoom = {
+                        showCreateRoomSheet = true
+                    },
+                    onProfileClick = {
+                        navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.Profile.route) {
+                ProfileScreen(
+                    profile = currentProfile,
+                    themeMode = currentThemeMode,
+                    unreadMessagesCount = unreadChatsCount,
+                    onThemeModeChange = { newMode ->
+                        coroutineScope.launch {
+                            userPreferences.setThemeMode(newMode)
+                        }
+                    },
+                    onHomeClick = {
+                        navigateTopTab(Screen.Home.route)
+                    },
+                    onDiscoverClick = {
+                        navigateTopTab(Screen.Discover.route)
+                    },
+                    onOpenCreateRoom = {
+                        showCreateRoomSheet = true
+                    },
+                    onMessagesClick = {
+                        navigateTopTab(Screen.Messages.route)
+                    },
+                    onEditProfile = {
+                        navController.navigate(
+                            Screen.ProfileSetup.createRoute(
+                                phone = currentProfile.phone,
+                                method = currentProfile.loginMethod,
+                                edit = true
+                            )
+                        )
+                    },
+                    onLogout = {
+                        closeActiveRoomCompletely()
+                        coroutineScope.launch {
+                            userPreferences.clearSession()
+                            navController.navigate(Screen.Login.route) {
                                 popUpTo(0) { inclusive = true }
                             }
                         }
                     }
-                }
-            )
-        }
+                )
+            }
 
-        composable(Screen.Home.route) {
-            HomeScreen(
-                profile = currentProfile,
-                rooms = rooms,
-                gridState = homeGridState,
-                unreadMessagesCount = unreadChatsCount,
-                onRefreshRooms = {
-                    rooms = rooms.shuffled()
-                },
-                onRoomClick = { room -> joinRoomWithChecks(room) },
-                onOpenCreateRoom = {
-                    showCreateRoomSheet = true
-                },
-                onOpenDiscover = {
-                    navigateTopTab(Screen.Discover.route)
-                },
-                onOpenMessages = {
-                    navigateTopTab(Screen.Messages.route)
-                },
-                onOpenProfile = {
-                    navigateTopTab(Screen.Profile.route)
-                }
-            )
-        }
-
-        composable(Screen.Discover.route) {
-            DiscoverScreen(
-                users = DummyData.discoverUsers,
-                rooms = rooms,
-                followedUserIds = followedUserIds,
-                gridState = discoverGridState,
-                unreadMessagesCount = unreadChatsCount,
-                onToggleFollow = { userId ->
-                    coroutineScope.launch {
-                        userPreferences.toggleFollowUser(userId)
-                    }
-                },
-                onUserClick = { user ->
-                    navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
-                },
-                onRoomClick = { room -> joinRoomWithChecks(room) },
-                onHomeClick = {
-                    navigateTopTab(Screen.Home.route)
-                },
-                onOpenCreateRoom = {
-                    showCreateRoomSheet = true
-                },
-                onMessagesClick = {
-                    navigateTopTab(Screen.Messages.route)
-                },
-                onProfileClick = {
-                    navigateTopTab(Screen.Profile.route)
-                }
-            )
-        }
-
-        composable(Screen.Messages.route) {
-            MessagesScreen(
-                threads = chatThreads,
-                listState = messagesListState,
-                unreadMessagesCount = unreadChatsCount,
-                onChatClick = { thread -> openExistingThread(thread) },
-                onDeleteChat = { userId ->
-                    coroutineScope.launch {
-                        userPreferences.saveChatThreads(
-                            latestChatThreads.filterNot { it.userId == userId }
+            composable(
+                route = Screen.Room.route,
+                arguments = listOf(
+                    navArgument("roomId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
+                val fallbackRoom = rooms.firstOrNull { it.id == roomId }
+                    ?: DummyData.initialLiveRooms.first()
+                val session = activeRoomSession?.takeIf { it.room.id == roomId }
+                    ?: run {
+                        val mod = latestModerationMap[fallbackRoom.id] ?: RoomModerationState()
+                        roomController.enterRoom(
+                            room = fallbackRoom,
+                            currentUser = currentProfile,
+                            savedAdmins = mod.adminIds,
+                            savedBlocked = mod.blockedUsers
                         )
+                        return@composable
                     }
-                },
-                onHomeClick = {
-                    navigateTopTab(Screen.Home.route)
-                },
-                onDiscoverClick = {
-                    navigateTopTab(Screen.Discover.route)
-                },
-                onOpenCreateRoom = {
-                    showCreateRoomSheet = true
-                },
-                onProfileClick = {
-                    navigateTopTab(Screen.Profile.route)
-                }
-            )
-        }
 
-        composable(Screen.Profile.route) {
-            ProfileScreen(
-                profile = currentProfile,
-                themeMode = currentThemeMode,
-                unreadMessagesCount = unreadChatsCount,
-                onThemeModeChange = { newMode ->
-                    coroutineScope.launch {
-                        userPreferences.setThemeMode(newMode)
-                    }
-                },
-                onHomeClick = {
-                    navigateTopTab(Screen.Home.route)
-                },
-                onDiscoverClick = {
-                    navigateTopTab(Screen.Discover.route)
-                },
-                onOpenCreateRoom = {
-                    showCreateRoomSheet = true
-                },
-                onMessagesClick = {
-                    navigateTopTab(Screen.Messages.route)
-                },
-                onEditProfile = {
-                    navController.navigate(
-                        Screen.ProfileSetup.createRoute(
-                            phone = currentProfile.phone,
-                            method = currentProfile.loginMethod,
-                            edit = true
-                        )
-                    )
-                },
-                onLogout = {
-                    roomController.leaveRoom()
-                    coroutineScope.launch {
-                        userPreferences.clearSession()
-                        navController.navigate(Screen.Login.route) {
-                            popUpTo(0) { inclusive = true }
+                val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
+
+                RoomScreen(
+                    session = session,
+                    isSpeakerOn = isSpeakerOn,
+                    activeSpeakers = activeSpeakers,
+                    currentSong = currentSong,
+                    isMusicPlaying = isMusicPlaying,
+                    musicVolume = musicVolume,
+                    onSeatClick = { seat ->
+                        when (val result = roomController.tapSeat(seat.seatNumber)) {
+                            SeatTapResult.None -> Unit
+                            is SeatTapResult.Message -> {
+                                Toast.makeText(context, result.text, Toast.LENGTH_SHORT).show()
+                            }
+                            is SeatTapResult.OpenParticipant -> {
+                                selectedParticipant = result.participant
+                            }
                         }
-                    }
-                }
-            )
-        }
-
-        composable(
-            route = Screen.Room.route,
-            arguments = listOf(
-                navArgument("roomId") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
-            val fallbackRoom = rooms.firstOrNull { it.id == roomId }
-                ?: DummyData.initialLiveRooms.first()
-            val session = activeRoomSession?.takeIf { it.room.id == roomId }
-                ?: run {
-                    val mod = latestModerationMap[fallbackRoom.id] ?: RoomModerationState()
-                    roomController.enterRoom(
-                        room = fallbackRoom,
-                        currentUser = currentProfile,
-                        savedAdmins = mod.adminIds,
-                        savedBlocked = mod.blockedUsers
-                    )
-                    return@composable
-                }
-
-            val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
-
-            RoomScreen(
-                session = session,
-                isSpeakerOn = isSpeakerOn,
-                activeSpeakers = activeSpeakers,
-                onSeatClick = { seat ->
-                    when (val result = roomController.tapSeat(seat.seatNumber)) {
-                        SeatTapResult.None -> Unit
-                        is SeatTapResult.Message -> {
-                            Toast.makeText(context, result.text, Toast.LENGTH_SHORT).show()
+                    },
+                    onAudienceClick = { participant ->
+                        selectedParticipant = participant
+                    },
+                    onToggleMic = {
+                        val feedback = roomController.toggleMyMic()
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
                         }
-                        is SeatTapResult.OpenParticipant -> {
-                            selectedParticipant = result.participant
-                        }
-                    }
-                },
-                onAudienceClick = { participant ->
-                    selectedParticipant = participant
-                },
-                onToggleMic = {
-                    val feedback = roomController.toggleMyMic()
-                    if (feedback != null) {
-                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onToggleSpeaker = {
-                    val nowOn = roomController.toggleSpeaker()
-                    Toast.makeText(
-                        context,
-                        if (nowOn) "Speaker On" else "Speaker Off",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                onSendChat = { msg ->
-                    roomController.sendRoomChat(
-                        text = msg,
-                        senderName = currentProfile.name.ifBlank { "Aap" }
-                    )
-                },
-                onOpenGift = {
-                    Toast.makeText(context, "Gift system jald aa raha hai", Toast.LENGTH_SHORT).show()
-                },
-                onOpenMusic = {
-                    Toast.makeText(context, "Music player Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
-                },
-                onOpenSettings = {
-                    if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
-                        navController.navigate(Screen.RoomSettings.route)
-                    } else {
+                    },
+                    onToggleSpeaker = {
+                        val nowOn = roomController.toggleSpeaker()
                         Toast.makeText(
                             context,
-                            "Sirf Owner ya Admin room setting khol sakte hain",
+                            if (nowOn) "Speaker On" else "Speaker Off",
                             Toast.LENGTH_SHORT
                         ).show()
+                    },
+                    onSendChat = { msg ->
+                        roomController.sendRoomChat(
+                            text = msg,
+                            senderName = currentProfile.name.ifBlank { "Aap" }
+                        )
+                    },
+                    onOpenGift = {
+                        Toast.makeText(context, "Gift system jald aa raha hai", Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenMusic = {
+                        val granted = ContextCompat.checkSelfPermission(
+                            context,
+                            audioPermission
+                        ) == PackageManager.PERMISSION_GRANTED
+                        hasAudioPermission = granted
+                        if (granted && songs.isEmpty()) {
+                            musicPlayer.loadDeviceSongs()
+                        } else if (!granted) {
+                            audioPermissionLauncher.launch(audioPermission)
+                        }
+                        showMusicPickerSheet = true
+                    },
+                    onToggleMusicPlayPause = { musicPlayer.togglePlayPause() },
+                    onNextMusic = { musicPlayer.playNext() },
+                    onStopMusic = { musicPlayer.stopAndClear() },
+                    onMusicVolumeChange = { vol -> musicPlayer.setVolume(vol) },
+                    onOpenSettings = {
+                        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                            navController.navigate(Screen.RoomSettings.route)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Sirf Owner ya Admin room setting khol sakte hain",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onMinimizeRoom = { handleMinimizeAction() },
+                    onLeaveRoom = { closeActiveRoomCompletely() }
+                )
+            }
+
+            composable(Screen.RoomSettings.route) {
+                val session = activeRoomSession ?: return@composable
+                val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
+                RoomSettingsScreen(
+                    session = session,
+                    myRole = myRole,
+                    onBack = { navController.popBackStack() },
+                    onSaveInfo = { name, category, hasPassword, password ->
+                        val updated = roomController.updateRoomSettings(name, category, hasPassword, password)
+                        if (updated != null) {
+                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            Toast.makeText(context, "Room settings save ho gayi", Toast.LENGTH_SHORT).show()
+                            navController.popBackStack()
+                        }
+                    },
+                    onToggleSeatLock = { seatNum ->
+                        val feedback = roomController.toggleSeatLock(seatNum)
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onLockAllEmptySeats = { lock ->
+                        roomController.lockAllEmptySeats(lock)
+                        Toast.makeText(
+                            context,
+                            if (lock) "Khali seats lock ho gayi" else "Sab seats unlock ho gayi",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onMuteAll = {
+                        roomController.muteAllParticipants()
+                        Toast.makeText(context, "Sabke mic band kar diye gaye", Toast.LENGTH_SHORT).show()
+                    },
+                    onUnblockUser = { userId ->
+                        val feedback = roomController.unblockUser(userId)
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onRemoveAdmin = { userId ->
+                        val feedback = roomController.toggleAdmin(userId)
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onCloseRoomForever = {
+                        val closedId = session.room.id
+                        val wasUserCreated = session.room.isUserCreated
+                        closeActiveRoomCompletely()
+                        if (wasUserCreated) {
+                            rooms = rooms.filterNot { it.id == closedId }
+                        }
+                        Toast.makeText(context, "Room band kar diya gaya", Toast.LENGTH_SHORT).show()
                     }
-                },
-                onLeaveRoom = {
-                    roomController.leaveRoom()
-                    navController.popBackStack()
-                }
-            )
+                )
+            }
+
+            composable(
+                route = Screen.UserProfileRoute.route,
+                arguments = listOf(
+                    navArgument("userId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val userId = backStackEntry.arguments?.getString("userId").orEmpty()
+                val user = DummyData.discoverUsers.firstOrNull { it.id == userId }
+                    ?: DummyData.discoverUsers.first()
+                UserProfileScreen(
+                    user = user,
+                    isFollowing = followedUserIds.contains(user.id),
+                    onBack = { navController.popBackStack() },
+                    onToggleFollow = {
+                        coroutineScope.launch {
+                            userPreferences.toggleFollowUser(user.id)
+                        }
+                    },
+                    onMessageClick = {
+                        openChatWithUser(user)
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.Chat.route,
+                arguments = listOf(
+                    navArgument("userId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val userId = backStackEntry.arguments?.getString("userId").orEmpty()
+                val thread = chatThreads.firstOrNull { it.userId == userId }
+                    ?: DummyData.discoverUsers.firstOrNull { it.id == userId }?.let { user ->
+                        ChatThread(
+                            userId = user.id,
+                            userName = user.name,
+                            username = user.username,
+                            avatarIndex = user.avatarIndex,
+                            isOnline = user.isOnline,
+                            unreadCount = 0,
+                            lastTimeLabel = "Abhi",
+                            messages = emptyList()
+                        )
+                    }
+                    ?: DummyData.initialChatThreads.first()
+
+                ChatScreen(
+                    thread = thread,
+                    onBack = { navController.popBackStack() },
+                    onSendMessage = { text ->
+                        sendMessageAndAutoReply(userId = thread.userId, text = text)
+                    }
+                )
+            }
         }
 
-        composable(Screen.RoomSettings.route) {
-            val session = activeRoomSession ?: return@composable
-            val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
-            RoomSettingsScreen(
-                session = session,
-                myRole = myRole,
-                onBack = { navController.popBackStack() },
-                onSaveInfo = { name, category, hasPassword, password ->
-                    val updated = roomController.updateRoomSettings(name, category, hasPassword, password)
-                    if (updated != null) {
-                        rooms = rooms.map { if (it.id == updated.id) updated else it }
-                        Toast.makeText(context, "Room settings save ho gayi", Toast.LENGTH_SHORT).show()
-                        navController.popBackStack()
-                    }
-                },
-                onToggleSeatLock = { seatNum ->
-                    val feedback = roomController.toggleSeatLock(seatNum)
-                    if (feedback != null) {
-                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onLockAllEmptySeats = { lock ->
-                    roomController.lockAllEmptySeats(lock)
-                    Toast.makeText(
-                        context,
-                        if (lock) "Khali seats lock ho gayi" else "Sab seats unlock ho gayi",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                },
-                onMuteAll = {
-                    roomController.muteAllParticipants()
-                    Toast.makeText(context, "Sabke mic band kar diye gaye", Toast.LENGTH_SHORT).show()
-                },
-                onUnblockUser = { userId ->
-                    val feedback = roomController.unblockUser(userId)
-                    if (feedback != null) {
-                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onRemoveAdmin = { userId ->
-                    val feedback = roomController.toggleAdmin(userId)
-                    if (feedback != null) {
-                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onCloseRoomForever = {
-                    val closedId = session.room.id
-                    roomController.leaveRoom()
-                    if (session.room.isUserCreated) {
-                        rooms = rooms.filterNot { it.id == closedId }
-                    }
-                    Toast.makeText(context, "Room band kar diya gaya", Toast.LENGTH_SHORT).show()
-                    navController.popBackStack(Screen.Home.route, inclusive = false)
-                }
-            )
-        }
-
-        composable(
-            route = Screen.UserProfileRoute.route,
-            arguments = listOf(
-                navArgument("userId") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val userId = backStackEntry.arguments?.getString("userId").orEmpty()
-            val user = DummyData.discoverUsers.firstOrNull { it.id == userId }
-                ?: DummyData.discoverUsers.first()
-            UserProfileScreen(
-                user = user,
-                isFollowing = followedUserIds.contains(user.id),
-                onBack = { navController.popBackStack() },
-                onToggleFollow = {
-                    coroutineScope.launch {
-                        userPreferences.toggleFollowUser(user.id)
-                    }
-                },
-                onMessageClick = {
-                    openChatWithUser(user)
-                }
-            )
-        }
-
-        composable(
-            route = Screen.Chat.route,
-            arguments = listOf(
-                navArgument("userId") { type = NavType.StringType }
-            )
-        ) { backStackEntry ->
-            val userId = backStackEntry.arguments?.getString("userId").orEmpty()
-            val thread = chatThreads.firstOrNull { it.userId == userId }
-                ?: DummyData.discoverUsers.firstOrNull { it.id == userId }?.let { user ->
-                    ChatThread(
-                        userId = user.id,
-                        userName = user.name,
-                        username = user.username,
-                        avatarIndex = user.avatarIndex,
-                        isOnline = user.isOnline,
-                        unreadCount = 0,
-                        lastTimeLabel = "Abhi",
-                        messages = emptyList()
-                    )
-                }
-                ?: DummyData.initialChatThreads.first()
-
-            ChatScreen(
-                thread = thread,
-                onBack = { navController.popBackStack() },
-                onSendMessage = { text ->
-                    sendMessageAndAutoReply(userId = thread.userId, text = text)
-                }
+        // In-App Draggable Floating Bubble when minimized without System Overlay permission
+        val minimizedSession = activeRoomSession
+        if (minimizedSession != null &&
+            minimizedSession.isMinimized &&
+            currentRoute != Screen.Room.route &&
+            currentRoute != Screen.RoomSettings.route &&
+            !Settings.canDrawOverlays(context)
+        ) {
+            InAppFloatingBubble(
+                hostName = minimizedSession.room.hostName,
+                hostAvatarIndex = minimizedSession.room.hostAvatarIndex,
+                onOpenRoom = { reopenMinimizedRoom() },
+                onCloseRoom = { closeActiveRoomCompletely() }
             )
         }
     }
@@ -772,6 +950,69 @@ fun AuraNavGraph(
             onBlockUser = {
                 val msg = roomController.blockUser(freshTarget.userId)
                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (showMusicPickerSheet) {
+        MusicPickerSheet(
+            songs = songs,
+            currentSong = currentSong,
+            isPlaying = isMusicPlaying,
+            isLoading = isLoadingSongs,
+            hasAudioPermission = hasAudioPermission,
+            onRequestPermission = { audioPermissionLauncher.launch(audioPermission) },
+            onOpenAppSettings = {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+                context.startActivity(intent)
+            },
+            onSelectSong = { song -> musicPlayer.playSong(song) },
+            onDismiss = { showMusicPickerSheet = false }
+        )
+    }
+
+    if (showOverlayPermissionDialog) {
+        val colors = AuraTheme.colors
+        AlertDialog(
+            onDismissRequest = { showOverlayPermissionDialog = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text("Floating Window Permission", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text(
+                    "Room ko baaki apps ke upar chhoti gol window me chalane ke liye 'Display over other apps' (Dusri apps ke upar dikhao) permission chahiye.\n\n" +
+                        "Setting khulne par list me 'Aura Live' dhundo aur uska switch ON kar do, phir wapas aao!"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showOverlayPermissionDialog = false
+                        val overlayIntent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:${context.packageName}")
+                        )
+                        context.startActivity(overlayIntent)
+                    }
+                ) {
+                    Text("Settings Kholo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOverlayPermissionDialog = false
+                        minimizeRoomNow(startSystemService = true)
+                    }
+                ) {
+                    Text("App ke Andar Minimize", color = colors.textSecondary)
+                }
             }
         )
     }

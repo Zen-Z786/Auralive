@@ -1,7 +1,7 @@
 package com.auralive.app.ui.screens
 
 import android.content.Intent
-import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -50,8 +50,12 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
@@ -59,6 +63,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -81,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.DummyData
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
@@ -102,6 +109,9 @@ fun RoomScreen(
     session: RoomSessionState,
     isSpeakerOn: Boolean,
     activeSpeakers: Set<String>,
+    currentSong: LocalSong?,
+    isMusicPlaying: Boolean,
+    musicVolume: Float,
     onSeatClick: (RoomSeat) -> Unit,
     onAudienceClick: (RoomParticipant) -> Unit,
     onToggleMic: () -> Unit,
@@ -109,7 +119,12 @@ fun RoomScreen(
     onSendChat: (String) -> Unit,
     onOpenGift: () -> Unit,
     onOpenMusic: () -> Unit,
+    onToggleMusicPlayPause: () -> Unit,
+    onNextMusic: () -> Unit,
+    onStopMusic: () -> Unit,
+    onMusicVolumeChange: (Float) -> Unit,
     onOpenSettings: () -> Unit,
+    onMinimizeRoom: () -> Unit,
     onLeaveRoom: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -117,6 +132,10 @@ fun RoomScreen(
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
+
+    BackHandler {
+        onMinimizeRoom()
+    }
 
     val room = session.room
     val myParticipant = session.findParticipant(RoomController.LOCAL_USER_ID)
@@ -220,6 +239,19 @@ fun RoomScreen(
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(
+                            onClick = onMinimizeRoom,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0x38000000), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PictureInPictureAlt,
+                                contentDescription = "Minimize Room",
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         IconButton(
                             onClick = { shareRoom() },
                             modifier = Modifier
@@ -399,6 +431,119 @@ fun RoomScreen(
                                 contentDescription = "Send",
                                 tint = colors.onGradient,
                                 modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mini Music Player Bar (shown when a song is selected)
+            if (currentSong != null) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.surface,
+                    border = BorderStroke(0.5.dp, colors.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .background(AuraPrimaryBrush, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = currentSong.title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = currentSong.artist,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleMusicPlayPause,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play Pause",
+                                    tint = colors.accentPink
+                                )
+                            }
+                            IconButton(
+                                onClick = onNextMusic,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = "Agla Gaana",
+                                    tint = colors.textPrimary
+                                )
+                            }
+                            IconButton(
+                                onClick = onStopMusic,
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Music Band Karo",
+                                    tint = colors.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VolumeUp,
+                                contentDescription = "Music Volume",
+                                tint = colors.accentPurple,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Slider(
+                                value = musicVolume,
+                                onValueChange = onMusicVolumeChange,
+                                valueRange = 0f..1f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(26.dp),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.accentPink,
+                                    activeTrackColor = colors.accentPink,
+                                    inactiveTrackColor = colors.cardBorder
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${(musicVolume * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary
                             )
                         }
                     }
