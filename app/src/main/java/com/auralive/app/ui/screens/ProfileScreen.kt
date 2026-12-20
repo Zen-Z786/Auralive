@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,19 +28,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MonetizationOn
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -58,7 +52,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -68,24 +61,20 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AuraTagPill
+import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
-import com.auralive.app.ui.theme.AuraOrange
-import com.auralive.app.ui.theme.AuraPink
-import com.auralive.app.ui.theme.AuraPrimaryBrush
-import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -94,6 +83,8 @@ fun ProfileScreen(
     profile: UserProfile,
     themeMode: AppThemeMode,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onHomeClick: () -> Unit,
+    onOpenCreateRoom: () -> Unit,
     onEditProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -109,9 +100,10 @@ fun ProfileScreen(
         containerColor = Color.Transparent,
         bottomBar = {
             AuraBottomNavBar(
-                onHomeClick = { showComingSoon() },
+                selectedTab = BottomNavTab.PROFILE,
+                onHomeClick = onHomeClick,
                 onDiscoverClick = { showComingSoon() },
-                onMicClick = { showComingSoon() },
+                onMicClick = onOpenCreateRoom,
                 onMessagesClick = { showComingSoon() },
                 onProfileClick = {}
             )
@@ -524,159 +516,5 @@ private fun WalletStatCard(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun AuraBottomNavBar(
-    onHomeClick: () -> Unit,
-    onDiscoverClick: () -> Unit,
-    onMicClick: () -> Unit,
-    onMessagesClick: () -> Unit,
-    onProfileClick: () -> Unit
-) {
-    val colors = AuraTheme.colors
-    val navShape = RoundedCornerShape(24.dp)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.BottomCenter
-    ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(66.dp)
-                .shadow(
-                    elevation = if (colors.isDark) 12.dp else 10.dp,
-                    shape = navShape,
-                    ambientColor = AuraPurple.copy(alpha = 0.25f),
-                    spotColor = AuraPink.copy(alpha = 0.25f)
-                )
-                .border(
-                    width = 1.2.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(
-                            AuraPurple.copy(alpha = 0.55f),
-                            AuraPink.copy(alpha = 0.55f),
-                            AuraOrange.copy(alpha = 0.55f)
-                        )
-                    ),
-                    shape = navShape
-                ),
-            shape = navShape,
-            color = Color.Transparent
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                AuraPurple.copy(alpha = if (colors.isDark) 0.24f else 0.12f),
-                                AuraPink.copy(alpha = if (colors.isDark) 0.22f else 0.11f),
-                                AuraOrange.copy(alpha = if (colors.isDark) 0.20f else 0.10f)
-                            )
-                        )
-                    )
-                    .background(colors.navBarBackground.copy(alpha = if (colors.isDark) 0.78f else 0.88f)),
-                horizontalArrangement = Arrangement.SpaceAround,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BottomNavItem(
-                    icon = Icons.Rounded.Home,
-                    label = "Home",
-                    selected = false,
-                    onClick = onHomeClick
-                )
-                BottomNavItem(
-                    icon = Icons.Rounded.Explore,
-                    label = "Discover",
-                    selected = false,
-                    onClick = onDiscoverClick
-                )
-                Spacer(modifier = Modifier.width(64.dp))
-                BottomNavItem(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    label = "Messages",
-                    selected = false,
-                    onClick = onMessagesClick
-                )
-                BottomNavItem(
-                    icon = Icons.Rounded.Person,
-                    label = "Profile",
-                    selected = true,
-                    onClick = onProfileClick
-                )
-            }
-        }
-
-        // Center Big Mic/Live Button (Always vibrant purple-pink-orange gradient in both themes)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-16).dp)
-                .clickable(onClick = onMicClick),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .shadow(14.dp, CircleShape, ambientColor = AuraPink, spotColor = AuraOrange)
-                    .clip(CircleShape)
-                    .background(AuraPrimaryBrush)
-                    .border(2.5.dp, colors.background, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Live Mic",
-                    tint = colors.onGradient,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Live",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.accentPink
-            )
-        }
-    }
-}
-
-@Composable
-private fun BottomNavItem(
-    icon: ImageVector,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    val colors = AuraTheme.colors
-    Column(
-        modifier = Modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) colors.accentPink else colors.textMuted,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 11.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.textPrimary else colors.textMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

@@ -1,20 +1,29 @@
 package com.auralive.app.navigation
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.auralive.app.data.AppThemeMode
+import com.auralive.app.data.DummyData
+import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
+import com.auralive.app.ui.components.CreateRoomSheet
+import com.auralive.app.ui.screens.HomeScreen
 import com.auralive.app.ui.screens.LoginScreen
 import com.auralive.app.ui.screens.OtpScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
+import com.auralive.app.ui.screens.RoomScreen
 import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
@@ -29,7 +38,13 @@ sealed class Screen(val route: String) {
             "profile_setup?phone=$phone&method=$method&edit=$edit"
     }
 
+    data object Home : Screen("home")
+
     data object Profile : Screen("profile")
+
+    data object Room : Screen("room/{roomId}") {
+        fun createRoute(roomId: String): String = "room/$roomId"
+    }
 }
 
 @Composable
@@ -41,8 +56,13 @@ fun AuraNavGraph(
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
     val initialDestination = remember {
-        if (currentProfile.isLoggedIn) Screen.Profile.route else Screen.Login.route
+        if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
+
+    // Hoisted state so Home scroll position and room list persist when switching between Home & Profile
+    val homeGridState = rememberLazyGridState()
+    var rooms by remember { mutableStateOf(DummyData.initialLiveRooms) }
+    var showCreateRoomSheet by remember { mutableStateOf(false) }
 
     NavHost(
         navController = navController,
@@ -147,10 +167,32 @@ fun AuraNavGraph(
                         if (isEdit) {
                             navController.popBackStack()
                         } else {
-                            navController.navigate(Screen.Profile.route) {
+                            navController.navigate(Screen.Home.route) {
                                 popUpTo(0) { inclusive = true }
                             }
                         }
+                    }
+                }
+            )
+        }
+
+        composable(Screen.Home.route) {
+            HomeScreen(
+                profile = currentProfile,
+                rooms = rooms,
+                gridState = homeGridState,
+                onRefreshRooms = {
+                    rooms = rooms.shuffled()
+                },
+                onRoomClick = { room ->
+                    navController.navigate(Screen.Room.createRoute(room.id))
+                },
+                onOpenCreateRoom = {
+                    showCreateRoomSheet = true
+                },
+                onOpenProfile = {
+                    navController.navigate(Screen.Profile.route) {
+                        launchSingleTop = true
                     }
                 }
             )
@@ -164,6 +206,17 @@ fun AuraNavGraph(
                     coroutineScope.launch {
                         userPreferences.setThemeMode(newMode)
                     }
+                },
+                onHomeClick = {
+                    val popped = navController.popBackStack(Screen.Home.route, inclusive = false)
+                    if (!popped) {
+                        navController.navigate(Screen.Home.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    }
+                },
+                onOpenCreateRoom = {
+                    showCreateRoomSheet = true
                 },
                 onEditProfile = {
                     navController.navigate(
@@ -184,5 +237,45 @@ fun AuraNavGraph(
                 }
             )
         }
+
+        composable(
+            route = Screen.Room.route,
+            arguments = listOf(
+                navArgument("roomId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
+            val selectedRoom = rooms.firstOrNull { it.id == roomId }
+                ?: DummyData.initialLiveRooms.first()
+            RoomScreen(
+                room = selectedRoom,
+                onBack = { navController.popBackStack() }
+            )
+        }
+    }
+
+    if (showCreateRoomSheet) {
+        CreateRoomSheet(
+            onDismiss = { showCreateRoomSheet = false },
+            onStartRoom = { roomName, category ->
+                val newRoomId = "user_room_${System.currentTimeMillis()}"
+                val createdRoom = LiveRoom(
+                    id = newRoomId,
+                    name = roomName,
+                    hostName = currentProfile.name.ifBlank { "Aura Host" },
+                    hostUsername = currentProfile.username.ifBlank { "aura_host" },
+                    category = category,
+                    listenerCount = "1",
+                    emoji = DummyData.emojiForCategory(category),
+                    gradientIndex = (rooms.size + currentProfile.avatarIndex) % DummyData.roomCardGradients.size,
+                    badge = "New",
+                    hostAvatarIndex = currentProfile.avatarIndex,
+                    isUserCreated = true
+                )
+                rooms = listOf(createdRoom) + rooms
+                showCreateRoomSheet = false
+                navController.navigate(Screen.Room.createRoute(newRoomId))
+            }
+        )
     }
 }
