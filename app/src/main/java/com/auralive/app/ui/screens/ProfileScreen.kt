@@ -82,9 +82,12 @@ import com.auralive.app.ui.theme.AuraTheme
 fun ProfileScreen(
     profile: UserProfile,
     themeMode: AppThemeMode,
+    unreadMessagesCount: Int,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onHomeClick: () -> Unit,
+    onDiscoverClick: () -> Unit,
     onOpenCreateRoom: () -> Unit,
+    onMessagesClick: () -> Unit,
     onEditProfile: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -92,19 +95,16 @@ fun ProfileScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    fun showComingSoon() {
-        Toast.makeText(context, "Coming Soon", Toast.LENGTH_SHORT).show()
-    }
-
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
             AuraBottomNavBar(
                 selectedTab = BottomNavTab.PROFILE,
+                unreadMessagesCount = unreadMessagesCount,
                 onHomeClick = onHomeClick,
-                onDiscoverClick = { showComingSoon() },
+                onDiscoverClick = onDiscoverClick,
                 onMicClick = onOpenCreateRoom,
-                onMessagesClick = { showComingSoon() },
+                onMessagesClick = onMessagesClick,
                 onProfileClick = {}
             )
         }

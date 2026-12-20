@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_live_prefs")
 
@@ -63,10 +65,25 @@ class UserPreferences(private val context: Context) {
         val FOLLOWING = intPreferencesKey("following")
         val FRIENDS = intPreferencesKey("friends")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val FOLLOWED_USER_IDS = stringSetPreferencesKey("followed_user_ids")
+        val CHAT_THREADS_JSON = stringPreferencesKey("chat_threads_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
         AppThemeMode.fromStorage(prefs[Keys.THEME_MODE])
+    }
+
+    val followedUserIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
+        prefs[Keys.FOLLOWED_USER_IDS] ?: emptySet()
+    }
+
+    val chatThreadsFlow: Flow<List<ChatThread>> = context.auraDataStore.data.map { prefs ->
+        val rawJson = prefs[Keys.CHAT_THREADS_JSON]
+        if (rawJson == null) {
+            DummyData.initialChatThreads
+        } else {
+            decodeChatThreads(rawJson)
+        }
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -92,6 +109,25 @@ class UserPreferences(private val context: Context) {
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.storageValue
+        }
+    }
+
+    suspend fun toggleFollowUser(userId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.FOLLOWED_USER_IDS] ?: emptySet()
+            val updated = if (current.contains(userId)) {
+                current - userId
+            } else {
+                current + userId
+            }
+            prefs[Keys.FOLLOWED_USER_IDS] = updated
+            prefs[Keys.FOLLOWING] = updated.size
+        }
+    }
+
+    suspend fun saveChatThreads(threads: List<ChatThread>) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.CHAT_THREADS_JSON] = encodeChatThreads(threads)
         }
     }
 
@@ -142,6 +178,76 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.FOLLOWERS)
             prefs.remove(Keys.FOLLOWING)
             prefs.remove(Keys.FRIENDS)
+            prefs.remove(Keys.FOLLOWED_USER_IDS)
+            prefs.remove(Keys.CHAT_THREADS_JSON)
+        }
+    }
+
+    private fun encodeChatThreads(threads: List<ChatThread>): String {
+        val rootArray = JSONArray()
+        threads.forEach { thread ->
+            val obj = JSONObject().apply {
+                put("userId", thread.userId)
+                put("userName", thread.userName)
+                put("username", thread.username)
+                put("avatarIndex", thread.avatarIndex)
+                put("isOnline", thread.isOnline)
+                put("unreadCount", thread.unreadCount)
+                put("lastTimeLabel", thread.lastTimeLabel)
+                val msgArray = JSONArray()
+                thread.messages.forEach { msg ->
+                    msgArray.put(
+                        JSONObject().apply {
+                            put("id", msg.id)
+                            put("text", msg.text)
+                            put("isFromMe", msg.isFromMe)
+                            put("timestampLabel", msg.timestampLabel)
+                        }
+                    )
+                }
+                put("messages", msgArray)
+            }
+            rootArray.put(obj)
+        }
+        return rootArray.toString()
+    }
+
+    private fun decodeChatThreads(json: String): List<ChatThread> {
+        return try {
+            val rootArray = JSONArray(json)
+            buildList {
+                for (i in 0 until rootArray.length()) {
+                    val obj = rootArray.getJSONObject(i)
+                    val msgArray = obj.optJSONArray("messages") ?: JSONArray()
+                    val msgs = buildList {
+                        for (j in 0 until msgArray.length()) {
+                            val mObj = msgArray.getJSONObject(j)
+                            add(
+                                ChatMessage(
+                                    id = mObj.getString("id"),
+                                    text = mObj.getString("text"),
+                                    isFromMe = mObj.getBoolean("isFromMe"),
+                                    timestampLabel = mObj.getString("timestampLabel")
+                                )
+                            )
+                        }
+                    }
+                    add(
+                        ChatThread(
+                            userId = obj.getString("userId"),
+                            userName = obj.getString("userName"),
+                            username = obj.getString("username"),
+                            avatarIndex = obj.optInt("avatarIndex", 0),
+                            isOnline = obj.optBoolean("isOnline", false),
+                            unreadCount = obj.optInt("unreadCount", 0),
+                            lastTimeLabel = obj.optString("lastTimeLabel", ""),
+                            messages = msgs
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            DummyData.initialChatThreads
         }
     }
 }

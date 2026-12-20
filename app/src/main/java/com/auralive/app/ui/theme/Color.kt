@@ -9,6 +9,7 @@ val AuraPink = Color(0xFFEC4899)
 val AuraOrange = Color(0xFFF97316)
 val AuraCyan = Color(0xFF06B6D4)
 val AuraGold = Color(0xFFF59E0B)
+val AuraOnlineGreen = Color(0xFF22C55E)
 
 val AuraGradientColors = listOf(AuraPurple, AuraPink, AuraOrange)
 val AuraPrimaryBrush = Brush.linearGradient(colors = AuraGradientColors)

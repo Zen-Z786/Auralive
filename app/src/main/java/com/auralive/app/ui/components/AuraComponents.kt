@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.ui.theme.AuraHorizontalBrush
+import com.auralive.app.ui.theme.AuraOnlineGreen
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
@@ -346,6 +347,7 @@ fun GradientRingAvatar(
     avatarIndex: Int,
     modifier: Modifier = Modifier,
     size: Dp = 96.dp,
+    showOnlineDot: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
     val colors = AuraTheme.colors
@@ -357,28 +359,79 @@ fun GradientRingAvatar(
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifBlank { "AL" }
 
-    Box(
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(AuraPrimaryBrush)
+                .padding(3.5.dp)
+                .clip(CircleShape)
+                .background(colors.background)
+                .padding(3.dp)
+                .clip(CircleShape)
+                .background(Brush.linearGradient(palette))
+                .then(
+                    if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = initials,
+                color = colors.onGradient,
+                fontSize = (size.value * 0.34f).sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+        }
+
+        if (showOnlineDot) {
+            val dotSize = (size.value * 0.24f).coerceIn(11f, 18f).dp
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(dotSize)
+                    .background(AuraOnlineGreen, CircleShape)
+                    .border(2.dp, colors.background, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+fun FollowToggleButton(
+    isFollowing: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraTheme.colors
+    Surface(
         modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(AuraPrimaryBrush)
-            .padding(3.5.dp)
-            .clip(CircleShape)
-            .background(colors.background)
-            .padding(3.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(palette))
-            .then(
-                if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-            ),
-        contentAlignment = Alignment.Center
+            .clip(RoundedCornerShape(50))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(50),
+        color = if (isFollowing) Color.Transparent else Color.Transparent,
+        border = if (isFollowing) BorderStroke(1.dp, colors.cardBorder) else null
     ) {
-        Text(
-            text = initials,
-            color = colors.onGradient,
-            fontSize = (size.value * 0.34f).sp,
-            fontWeight = FontWeight.ExtraBold
-        )
+        Box(
+            modifier = Modifier
+                .then(
+                    if (isFollowing) {
+                        Modifier.background(colors.statContainerBackground, RoundedCornerShape(50))
+                    } else {
+                        Modifier.background(AuraHorizontalBrush, RoundedCornerShape(50))
+                    }
+                )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = if (isFollowing) "Following" else "Follow",
+                color = if (isFollowing) colors.textPrimary else colors.onGradient,
+                style = MaterialTheme.typography.labelLarge,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
     }
 }
 

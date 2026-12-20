@@ -27,6 +27,38 @@ data class LiveRoom(
     val isUserCreated: Boolean = false
 )
 
+data class DiscoverUser(
+    val id: String,
+    val name: String,
+    val username: String,
+    val bio: String,
+    val auraId: String,
+    val category: String,
+    val followersCount: Int,
+    val followingCount: Int,
+    val avatarIndex: Int,
+    val isTrending: Boolean,
+    val isOnline: Boolean
+)
+
+data class ChatMessage(
+    val id: String,
+    val text: String,
+    val isFromMe: Boolean,
+    val timestampLabel: String
+)
+
+data class ChatThread(
+    val userId: String,
+    val userName: String,
+    val username: String,
+    val avatarIndex: Int,
+    val isOnline: Boolean,
+    val unreadCount: Int,
+    val lastTimeLabel: String,
+    val messages: List<ChatMessage>
+)
+
 object DummyData {
 
     val categories: List<String> = listOf(
@@ -38,6 +70,15 @@ object DummyData {
         "Friendship",
         "Singing",
         "Dating Chat"
+    )
+
+    val discoverCategories: List<String> = listOf(
+        "All",
+        "Music",
+        "Comedy",
+        "Shayari",
+        "Gaming",
+        "Singing"
     )
 
     val createRoomCategories: List<String> = categories.filter { it != "All" }
@@ -198,6 +239,257 @@ object DummyData {
         )
     )
 
+    val discoverUsers: List<DiscoverUser> = listOf(
+        DiscoverUser(
+            id = "user_1",
+            name = "Aarav Sharma",
+            username = "aarav_music",
+            bio = "Acoustic guitar, late night jamming & soulful melodies",
+            auraId = "AURA2011",
+            category = "Music",
+            followersCount = 14200,
+            followingCount = 185,
+            avatarIndex = 0,
+            isTrending = true,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_2",
+            name = "Kabir Khan",
+            username = "kabir_shayari",
+            bio = "Alfaaz jo dil ko chhoo jaayein — daily shayari room 9 PM",
+            auraId = "AURA2045",
+            category = "Shayari",
+            followersCount = 24800,
+            followingCount = 92,
+            avatarIndex = 2,
+            isTrending = true,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_3",
+            name = "Riya Verma",
+            username = "riya_comedy",
+            bio = "Standup, mimicry aur nonstop hasi ka adda",
+            auraId = "AURA2088",
+            category = "Comedy",
+            followersCount = 9600,
+            followingCount = 240,
+            avatarIndex = 1,
+            isTrending = true,
+            isOnline = false
+        ),
+        DiscoverUser(
+            id = "user_4",
+            name = "Zoya Sheikh",
+            username = "zoya_sings",
+            bio = "Unplugged Bollywood singer | Request your favourite song",
+            auraId = "AURA2104",
+            category = "Singing",
+            followersCount = 18300,
+            followingCount = 150,
+            avatarIndex = 5,
+            isTrending = true,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_5",
+            name = "Vikram Rao",
+            username = "vikram_op",
+            bio = "BGMI & Valorant squad rooms | Pro calls & chill vibes",
+            auraId = "AURA2132",
+            category = "Gaming",
+            followersCount = 11400,
+            followingCount = 310,
+            avatarIndex = 3,
+            isTrending = true,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_6",
+            name = "Meera Joshi",
+            username = "meera_lofi",
+            bio = "Lofi producer & late night study voice host",
+            auraId = "AURA2190",
+            category = "Music",
+            followersCount = 1240,
+            followingCount = 88,
+            avatarIndex = 2,
+            isTrending = false,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_7",
+            name = "Dev Kapoor",
+            username = "dev_roasts",
+            bio = "Weekend roast battles & funny stories with friends",
+            auraId = "AURA2215",
+            category = "Comedy",
+            followersCount = 890,
+            followingCount = 140,
+            avatarIndex = 0,
+            isTrending = false,
+            isOnline = false
+        ),
+        DiscoverUser(
+            id = "user_8",
+            name = "Ishaan Malhotra",
+            username = "ishaan_lyrics",
+            bio = "Urdu & Hindi ghazals, poetry nights every evening",
+            auraId = "AURA2251",
+            category = "Shayari",
+            followersCount = 670,
+            followingCount = 64,
+            avatarIndex = 4,
+            isTrending = false,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_9",
+            name = "Naina Gupta",
+            username = "naina_melody",
+            bio = "New singer on Aura Live! Let's duet together",
+            auraId = "AURA2289",
+            category = "Singing",
+            followersCount = 540,
+            followingCount = 112,
+            avatarIndex = 1,
+            isTrending = false,
+            isOnline = true
+        ),
+        DiscoverUser(
+            id = "user_10",
+            name = "Arjun Patel",
+            username = "arjun_plays",
+            bio = "Looking for ranked teammates and chill voice rooms",
+            auraId = "AURA2307",
+            category = "Gaming",
+            followersCount = 430,
+            followingCount = 95,
+            avatarIndex = 3,
+            isTrending = false,
+            isOnline = false
+        )
+    )
+
+    val initialChatThreads: List<ChatThread> = listOf(
+        ChatThread(
+            userId = "user_1",
+            userName = "Aarav Sharma",
+            username = "aarav_music",
+            avatarIndex = 0,
+            isOnline = true,
+            unreadCount = 3,
+            lastTimeLabel = "2 min pehle",
+            messages = listOf(
+                ChatMessage("m1_1", "Hey! Aaj raat wala acoustic room mast tha", false, "10 min pehle"),
+                ChatMessage("m1_2", "Haan yaar, tumhara guitar cover kamaal tha!", true, "6 min pehle"),
+                ChatMessage("m1_3", "Thanks bhai! Kal phir jam karein?", false, "3 min pehle"),
+                ChatMessage("m1_4", "Haan bhai, room me aao na", false, "2 min pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_2",
+            userName = "Kabir Khan",
+            username = "kabir_shayari",
+            avatarIndex = 2,
+            isOnline = true,
+            unreadCount = 2,
+            lastTimeLabel = "8 min pehle",
+            messages = listOf(
+                ChatMessage("m2_1", "Nayi shayari likhi hai aaj ke live ke liye", false, "15 min pehle"),
+                ChatMessage("m2_2", "Wah! Zara sunao ya room me milte hain", true, "11 min pehle"),
+                ChatMessage("m2_3", "9 baje mehfil start hogi, mic seat reserve hai tumhari", false, "8 min pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_4",
+            userName = "Zoya Sheikh",
+            username = "zoya_sings",
+            avatarIndex = 5,
+            isOnline = true,
+            unreadCount = 1,
+            lastTimeLabel = "18 min pehle",
+            messages = listOf(
+                ChatMessage("m3_1", "Next song kaunsa gaayein room me?", false, "20 min pehle"),
+                ChatMessage("m3_2", "Koi retro romantic gaana rakho!", true, "19 min pehle"),
+                ChatMessage("m3_3", "Done! Tum bhi duet ke liye mic on karna", false, "18 min pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_5",
+            userName = "Vikram Rao",
+            username = "vikram_op",
+            avatarIndex = 3,
+            isOnline = true,
+            unreadCount = 0,
+            lastTimeLabel = "35 min pehle",
+            messages = listOf(
+                ChatMessage("m4_1", "Squad ready hai kya BGMI ke liye?", false, "42 min pehle"),
+                ChatMessage("m4_2", "Bas 5 min me aa raha hoon", true, "35 min pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_3",
+            userName = "Riya Verma",
+            username = "riya_comedy",
+            avatarIndex = 1,
+            isOnline = false,
+            unreadCount = 4,
+            lastTimeLabel = "1 hr pehle",
+            messages = listOf(
+                ChatMessage("m5_1", "Kal ka standup clip dekha kya? 😂", false, "1 hr pehle"),
+                ChatMessage("m5_2", "Abhi voice room me sab has has ke pagal ho gaye", false, "1 hr pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_6",
+            userName = "Meera Joshi",
+            username = "meera_lofi",
+            avatarIndex = 2,
+            isOnline = true,
+            unreadCount = 0,
+            lastTimeLabel = "2 hr pehle",
+            messages = listOf(
+                ChatMessage("m6_1", "Lofi chill playlist link bheja hai", false, "2 hr pehle"),
+                ChatMessage("m6_2", "Mil gaya, bahut soothing beats hain!", true, "2 hr pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_8",
+            userName = "Ishaan Malhotra",
+            username = "ishaan_lyrics",
+            avatarIndex = 4,
+            isOnline = true,
+            unreadCount = 1,
+            lastTimeLabel = "3 hr pehle",
+            messages = listOf(
+                ChatMessage("m7_1", "Aaj sham ko ghazal session rakhein?", false, "3 hr pehle")
+            )
+        ),
+        ChatThread(
+            userId = "user_9",
+            userName = "Naina Gupta",
+            username = "naina_melody",
+            avatarIndex = 1,
+            isOnline = true,
+            unreadCount = 0,
+            lastTimeLabel = "Kal",
+            messages = listOf(
+                ChatMessage("m8_1", "Aura Live par naya account banaya aaj!", false, "Kal"),
+                ChatMessage("m8_2", "Welcome to Aura Live! Music room join karo", true, "Kal")
+            )
+        )
+    )
+
+    val autoReplies: List<String> = listOf(
+        "Haan bhai, room me aao na",
+        "Bilkul! Abhi live room me milte hain 🎙️",
+        "Sahi kaha yaar, full vibe chal rahi hai 🔥",
+        "Haha mast! Mic on rakhna aaj raat 😄",
+        "Aaja bhai, seat khali rakhi hai tere liye!"
+    )
+
     fun emojiForCategory(category: String): String = when (category) {
         "Music" -> "🎵"
         "Comedy" -> "😂"
@@ -207,5 +499,15 @@ object DummyData {
         "Singing" -> "🎤"
         "Dating Chat" -> "💜"
         else -> "✨"
+    }
+
+    fun formatCompactCount(count: Int): String {
+        return when {
+            count >= 1000 -> {
+                val k = count / 1000.0
+                if (k % 1.0 == 0.0) "${k.toInt()}K" else String.format("%.1fK", k)
+            }
+            else -> count.toString()
+        }
     }
 }

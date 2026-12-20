@@ -32,6 +32,8 @@ class MainActivity : ComponentActivity() {
             val userPreferences = remember { UserPreferences(applicationContext) }
             val profileState by userPreferences.userProfileFlow.collectAsState(initial = null)
             val themeModeState by userPreferences.themeModeFlow.collectAsState(initial = null)
+            val followedIdsState by userPreferences.followedUserIdsFlow.collectAsState(initial = null)
+            val chatThreadsState by userPreferences.chatThreadsFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
             val isDark = isThemeDark(activeThemeMode)
@@ -59,7 +61,9 @@ class MainActivity : ComponentActivity() {
 
             AuraLiveTheme(themeMode = activeThemeMode) {
                 val profile = profileState
-                if (profile == null || themeModeState == null) {
+                val followedIds = followedIdsState
+                val chatThreads = chatThreadsState
+                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -72,7 +76,9 @@ class MainActivity : ComponentActivity() {
                     AuraNavGraph(
                         userPreferences = userPreferences,
                         currentProfile = profile,
-                        currentThemeMode = activeThemeMode
+                        currentThemeMode = activeThemeMode,
+                        followedUserIds = followedIds,
+                        chatThreads = chatThreads
                     )
                 }
             }

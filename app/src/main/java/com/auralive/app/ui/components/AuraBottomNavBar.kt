@@ -47,12 +47,15 @@ import com.auralive.app.ui.theme.AuraTheme
 
 enum class BottomNavTab {
     HOME,
+    DISCOVER,
+    MESSAGES,
     PROFILE
 }
 
 @Composable
 fun AuraBottomNavBar(
     selectedTab: BottomNavTab,
+    unreadMessagesCount: Int = 0,
     onHomeClick: () -> Unit,
     onDiscoverClick: () -> Unit,
     onMicClick: () -> Unit,
@@ -118,14 +121,15 @@ fun AuraBottomNavBar(
                 BottomNavItem(
                     icon = Icons.Rounded.Explore,
                     label = "Discover",
-                    selected = false,
+                    selected = selectedTab == BottomNavTab.DISCOVER,
                     onClick = onDiscoverClick
                 )
                 Spacer(modifier = Modifier.width(64.dp))
                 BottomNavItem(
                     icon = Icons.Rounded.ChatBubbleOutline,
                     label = "Messages",
-                    selected = false,
+                    selected = selectedTab == BottomNavTab.MESSAGES,
+                    badgeCount = unreadMessagesCount,
                     onClick = onMessagesClick
                 )
                 BottomNavItem(
@@ -177,6 +181,7 @@ private fun BottomNavItem(
     icon: ImageVector,
     label: String,
     selected: Boolean,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -187,12 +192,33 @@ private fun BottomNavItem(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            tint = if (selected) colors.accentPink else colors.textMuted,
-            modifier = Modifier.size(22.dp)
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) colors.accentPink else colors.textMuted,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .size(22.dp)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 2.dp, y = (-4).dp)
+                        .background(AuraPrimaryBrush, RoundedCornerShape(50))
+                        .border(1.dp, colors.background, RoundedCornerShape(50))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
+                        color = colors.onGradient,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+        }
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,

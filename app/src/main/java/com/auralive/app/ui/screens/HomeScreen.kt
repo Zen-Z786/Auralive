@@ -44,7 +44,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -91,6 +90,7 @@ import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.BottomNavTab
+import com.auralive.app.ui.components.LiveRoomCard
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -106,9 +106,12 @@ fun HomeScreen(
     profile: UserProfile,
     rooms: List<LiveRoom>,
     gridState: LazyGridState,
+    unreadMessagesCount: Int,
     onRefreshRooms: () -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
     onOpenCreateRoom: () -> Unit,
+    onOpenDiscover: () -> Unit,
+    onOpenMessages: () -> Unit,
     onOpenProfile: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -133,19 +136,16 @@ fun HomeScreen(
         }
     }
 
-    fun showComingSoon() {
-        Toast.makeText(context, "Coming Soon", Toast.LENGTH_SHORT).show()
-    }
-
     Scaffold(
         containerColor = Color.Transparent,
         bottomBar = {
             AuraBottomNavBar(
                 selectedTab = BottomNavTab.HOME,
+                unreadMessagesCount = unreadMessagesCount,
                 onHomeClick = {},
-                onDiscoverClick = { showComingSoon() },
+                onDiscoverClick = onOpenDiscover,
                 onMicClick = onOpenCreateRoom,
-                onMessagesClick = { showComingSoon() },
+                onMessagesClick = onOpenMessages,
                 onProfileClick = onOpenProfile
             )
         }
@@ -670,165 +670,5 @@ private fun LiveRoomsHeading(roomCount: Int) {
             style = MaterialTheme.typography.labelMedium,
             color = colors.textSecondary
         )
-    }
-}
-
-@Composable
-private fun LiveRoomCard(
-    room: LiveRoom,
-    onClick: () -> Unit
-) {
-    val colors = AuraTheme.colors
-    val shape = RoundedCornerShape(20.dp)
-    val coverColors = DummyData.roomCardGradients[room.gradientIndex.mod(DummyData.roomCardGradients.size)]
-
-    val borderBrush = if (colors.isDark) {
-        Brush.linearGradient(
-            listOf(
-                AuraPurple.copy(alpha = 0.48f),
-                AuraPink.copy(alpha = 0.40f),
-                AuraOrange.copy(alpha = 0.36f)
-            )
-        )
-    } else {
-        SolidColor(colors.cardBorder)
-    }
-
-    val shadowMod = if (colors.cardShadowElevation > 0.dp) {
-        Modifier.shadow(
-            elevation = 6.dp,
-            shape = shape,
-            ambientColor = AuraPurple.copy(alpha = 0.14f),
-            spotColor = AuraPurple.copy(alpha = 0.16f)
-        )
-    } else {
-        Modifier
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(shadowMod)
-            .clip(shape)
-            .border(1.dp, borderBrush, shape)
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = colors.cardBackground
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Gradient Cover Area
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(106.dp)
-                    .background(Brush.linearGradient(coverColors))
-                    .padding(10.dp)
-            ) {
-                // Big Emoji/Icon Center
-                Text(
-                    text = room.emoji,
-                    fontSize = 38.sp,
-                    modifier = Modifier.align(Alignment.Center)
-                )
-
-                // Top-Left Red LIVE Badge
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .background(colors.error, RoundedCornerShape(50))
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .background(colors.onGradient, CircleShape)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "LIVE",
-                        color = colors.onGradient,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-
-                // Optional Top-Right "Hot" or "New" Badge
-                if (!room.badge.isNullOrBlank()) {
-                    val badgeBg = if (room.badge.equals("Hot", ignoreCase = true)) {
-                        AuraOrange
-                    } else {
-                        AuraPurple
-                    }
-                    Text(
-                        text = room.badge,
-                        color = colors.onGradient,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .background(badgeBg, RoundedCornerShape(50))
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
-                }
-
-                // Bottom-Right Listener Count Pill
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .background(
-                            color = Color(0x7A0B0614),
-                            shape = RoundedCornerShape(50)
-                        )
-                        .padding(horizontal = 8.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Headphones,
-                        contentDescription = null,
-                        tint = colors.onGradient,
-                        modifier = Modifier.size(11.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Text(
-                        text = room.listenerCount,
-                        color = colors.onGradient,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            // Room Info Area
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    text = room.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = room.hostName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "@${room.hostUsername}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.accentPink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
     }
 }
