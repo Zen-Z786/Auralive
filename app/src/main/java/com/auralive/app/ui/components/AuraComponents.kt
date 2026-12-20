@@ -462,3 +462,110 @@ fun AuraTagPill(
         )
     }
 }
+
+@Composable
+fun ShopItemVisualPreview(
+    category: com.auralive.app.data.ShopCategory,
+    emoji: String,
+    previewLabel: String,
+    itemColors: List<Color>,
+    userName: String,
+    avatarIndex: Int,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraTheme.colors
+    val brush = Brush.horizontalGradient(itemColors)
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.statContainerBackground)
+            .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        when (category) {
+            com.auralive.app.data.ShopCategory.FRAME -> {
+                GradientRingAvatar(
+                    name = userName,
+                    avatarIndex = avatarIndex,
+                    size = 64.dp,
+                    frameColors = itemColors
+                )
+            }
+            com.auralive.app.data.ShopCategory.ENTRY -> {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(50))
+                        .background(brush)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "$emoji $previewLabel",
+                        color = colors.onGradient,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            com.auralive.app.data.ShopCategory.CHAT_BUBBLE -> {
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 14.dp)
+                        .clip(
+                            RoundedCornerShape(
+                                topStart = 14.dp,
+                                topEnd = 14.dp,
+                                bottomStart = 14.dp,
+                                bottomEnd = 4.dp
+                            )
+                        )
+                        .background(brush)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Namaste! $emoji",
+                        color = colors.onGradient,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            com.auralive.app.data.ShopCategory.SPECIAL_UID -> {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(brush)
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "UID: $previewLabel",
+                        color = colors.onGradient,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+            com.auralive.app.data.ShopCategory.PROP -> {
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(brush.let { Brush.radialGradient(itemColors) }),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = emoji,
+                        fontSize = 28.sp
+                    )
+                }
+            }
+        }
+    }
+}

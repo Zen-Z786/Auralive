@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.DummyData
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
@@ -109,6 +110,7 @@ fun RoomScreen(
     session: RoomSessionState,
     isSpeakerOn: Boolean,
     activeSpeakers: Set<String>,
+    myEquippedFrameId: String? = null,
     currentSong: LocalSong?,
     isMusicPlaying: Boolean,
     musicVolume: Float,
@@ -307,9 +309,18 @@ fun RoomScreen(
                                         seat.occupant.isMicOn &&
                                         !seat.occupant.isMutedByMod &&
                                         activeSpeakers.contains(seat.occupant.userId)
+                                    val frameColors = if (seat.occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
+                                        ProfileStoreData.shopItems
+                                            .firstOrNull { it.id == myEquippedFrameId }
+                                            ?.colorHexList
+                                            ?.map { Color(it) }
+                                    } else {
+                                        null
+                                    }
                                     RoomMicSeatItem(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
+                                        frameColors = frameColors,
                                         onClick = { onSeatClick(seat) }
                                     )
                                 }
@@ -616,6 +627,7 @@ fun RoomScreen(
 private fun RoomMicSeatItem(
     seat: RoomSeat,
     isSpeaking: Boolean,
+    frameColors: List<Color>? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -662,7 +674,8 @@ private fun RoomMicSeatItem(
                 GradientRingAvatar(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
-                    size = 54.dp
+                    size = 54.dp,
+                    frameColors = frameColors
                 )
 
                 val micOn = occupant.isMicOn && !occupant.isMutedByMod

@@ -3,6 +3,7 @@ package com.auralive.app.room
 import com.auralive.app.audio.VoiceEngine
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserProfile
 import kotlinx.coroutines.CoroutineScope
@@ -123,24 +124,41 @@ class RoomController(
                 }
         }
 
-        val initialMessages = listOf(
-            RoomChatMessage(
-                id = "sys_welcome_${room.id}",
-                senderName = "System",
-                text = "${room.name} me swagat hai! Seat par baithkar mic on karein.",
-                isSystem = true
-            ),
-            RoomChatMessage(
-                id = "msg_host_${room.id}",
-                senderName = hostParticipant.name,
-                text = if (isLocalOwner) {
-                    "Namaste doston! Room start ho gaya hai 🎙️"
-                } else {
-                    "Swagat hai sabhi ka! Khali seat par '+' dabakar join karo 😊"
-                },
-                isFromMe = isLocalOwner
+        val equippedEntry = ProfileStoreData.shopItems.firstOrNull {
+            it.id == currentUser.equippedEntryId
+        }
+        val initialMessages = buildList {
+            add(
+                RoomChatMessage(
+                    id = "sys_welcome_${room.id}",
+                    senderName = "System",
+                    text = "${room.name} me swagat hai! Seat par baithkar mic on karein.",
+                    isSystem = true
+                )
             )
-        )
+            if (equippedEntry != null) {
+                add(
+                    RoomChatMessage(
+                        id = "sys_entry_${room.id}",
+                        senderName = "System",
+                        text = "${equippedEntry.emoji} $myName (${equippedEntry.name}) ke saath room me aaye!",
+                        isSystem = true
+                    )
+                )
+            }
+            add(
+                RoomChatMessage(
+                    id = "msg_host_${room.id}",
+                    senderName = hostParticipant.name,
+                    text = if (isLocalOwner) {
+                        "Namaste doston! Room start ho gaya hai 🎙️"
+                    } else {
+                        "Swagat hai sabhi ka! Khali seat par '+' dabakar join karo 😊"
+                    },
+                    isFromMe = isLocalOwner
+                )
+            )
+        }
 
         val newState = RoomSessionState(
             room = room,

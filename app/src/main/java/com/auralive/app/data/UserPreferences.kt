@@ -192,6 +192,64 @@ class UserPreferences(private val context: Context) {
         return success
     }
 
+    suspend fun purchaseShopItem(item: ShopItem): Boolean {
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            if (currentDiamonds >= item.priceDiamonds) {
+                prefs[Keys.DIAMONDS] = currentDiamonds - item.priceDiamonds
+                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                owned.add(item.id)
+                prefs[Keys.BACKPACK_ITEM_IDS] = owned
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + item.priceDiamonds
+                prefs[Keys.WEALTH_XP] = newXp
+                prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+                appendWalletTransaction(
+                    prefs = prefs,
+                    title = "Shop: ${item.name}",
+                    amountDelta = -item.priceDiamonds
+                )
+                success = true
+            }
+        }
+        return success
+    }
+
+    suspend fun equipBackpackItem(item: ShopItem) {
+        context.auraDataStore.edit { prefs ->
+            when (item.category) {
+                ShopCategory.FRAME -> {
+                    val current = prefs[Keys.EQUIPPED_FRAME_ID]
+                    if (current == item.id) {
+                        prefs.remove(Keys.EQUIPPED_FRAME_ID)
+                    } else {
+                        prefs[Keys.EQUIPPED_FRAME_ID] = item.id
+                    }
+                }
+                ShopCategory.ENTRY -> {
+                    val current = prefs[Keys.EQUIPPED_ENTRY_ID]
+                    if (current == item.id) {
+                        prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+                    } else {
+                        prefs[Keys.EQUIPPED_ENTRY_ID] = item.id
+                    }
+                }
+                ShopCategory.CHAT_BUBBLE -> {
+                    val current = prefs[Keys.EQUIPPED_BUBBLE_ID]
+                    if (current == item.id) {
+                        prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
+                    } else {
+                        prefs[Keys.EQUIPPED_BUBBLE_ID] = item.id
+                    }
+                }
+                ShopCategory.SPECIAL_UID -> {
+                    prefs[Keys.UID] = item.previewLabel
+                }
+                ShopCategory.PROP -> Unit
+            }
+        }
+    }
+
     suspend fun toggleFollowUser(userId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.FOLLOWED_USER_IDS] ?: emptySet()

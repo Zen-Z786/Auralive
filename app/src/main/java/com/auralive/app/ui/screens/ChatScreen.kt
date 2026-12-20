@@ -54,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -74,6 +76,7 @@ private val QuickEmojis = listOf("😊", "😂", "❤️", "🔥", "🎙️", "�
 @Composable
 fun ChatScreen(
     thread: ChatThread,
+    equippedBubbleColors: List<Color>? = null,
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit
 ) {
@@ -205,7 +208,10 @@ fun ChatScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(thread.messages, key = { it.id }) { msg ->
-                    ChatMessageBubble(message = msg)
+                    ChatMessageBubble(
+                        message = msg,
+                        equippedBubbleColors = equippedBubbleColors
+                    )
                 }
             }
 
@@ -325,7 +331,10 @@ fun ChatScreen(
 }
 
 @Composable
-private fun ChatMessageBubble(message: ChatMessage) {
+private fun ChatMessageBubble(
+    message: ChatMessage,
+    equippedBubbleColors: List<Color>? = null
+) {
     val colors = AuraTheme.colors
     val bubbleShape = if (message.isFromMe) {
         RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
@@ -338,11 +347,16 @@ private fun ChatMessageBubble(message: ChatMessage) {
         horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start
     ) {
         if (message.isFromMe) {
+            val myBrush = if (!equippedBubbleColors.isNullOrEmpty()) {
+                Brush.linearGradient(equippedBubbleColors)
+            } else {
+                AuraPrimaryBrush
+            }
             Box(
                 modifier = Modifier
                     .widthIn(max = 280.dp)
                     .clip(bubbleShape)
-                    .background(AuraPrimaryBrush)
+                    .background(myBrush)
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(

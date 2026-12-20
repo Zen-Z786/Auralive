@@ -44,6 +44,7 @@ import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
@@ -61,6 +62,7 @@ import com.auralive.app.ui.components.CreateRoomSheet
 import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
+import com.auralive.app.ui.screens.BackpackScreen
 import com.auralive.app.ui.screens.ChatScreen
 import com.auralive.app.ui.screens.DiscoverScreen
 import com.auralive.app.ui.screens.HomeScreen
@@ -72,6 +74,7 @@ import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SettingsScreen
+import com.auralive.app.ui.screens.ShopScreen
 import com.auralive.app.ui.screens.UserProfileScreen
 import com.auralive.app.ui.screens.VipScreen
 import com.auralive.app.ui.screens.WalletScreen
@@ -100,6 +103,8 @@ sealed class Screen(val route: String) {
     data object WealthLevel : Screen("wealth_level")
     data object Wallet : Screen("wallet")
     data object Vip : Screen("vip")
+    data object Shop : Screen("shop")
+    data object Backpack : Screen("backpack")
 
     data object Room : Screen("room/{roomId}") {
         fun createRoute(roomId: String): String = "room/$roomId"
@@ -656,10 +661,10 @@ fun AuraNavGraph(
                         navController.navigate(Screen.Vip.route)
                     },
                     onOpenShop = {
-                        Toast.makeText(context, "Shop Hissa 2 me aa raha hai", Toast.LENGTH_SHORT).show()
+                        navController.navigate(Screen.Shop.route)
                     },
                     onOpenBackpack = {
-                        Toast.makeText(context, "Backpack Hissa 2 me aa raha hai", Toast.LENGTH_SHORT).show()
+                        navController.navigate(Screen.Backpack.route)
                     },
                     onOpenDataCenter = {
                         Toast.makeText(context, "Data Center Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
@@ -704,6 +709,43 @@ fun AuraNavGraph(
                     },
                     onOpenWallet = {
                         navController.navigate(Screen.Wallet.route)
+                    }
+                )
+            }
+
+            composable(Screen.Shop.route) {
+                ShopScreen(
+                    profile = currentProfile,
+                    ownedItemIds = backpackItemIds,
+                    onBack = { navController.popBackStack() },
+                    onBuyItem = { item ->
+                        coroutineScope.launch {
+                            userPreferences.purchaseShopItem(item)
+                        }
+                    },
+                    onOpenWallet = {
+                        navController.navigate(Screen.Wallet.route)
+                    },
+                    onOpenBackpack = {
+                        navController.navigate(Screen.Backpack.route)
+                    }
+                )
+            }
+
+            composable(Screen.Backpack.route) {
+                BackpackScreen(
+                    profile = currentProfile,
+                    ownedItemIds = backpackItemIds,
+                    onBack = { navController.popBackStack() },
+                    onEquipItem = { item ->
+                        coroutineScope.launch {
+                            userPreferences.equipBackpackItem(item)
+                        }
+                    },
+                    onOpenShop = {
+                        navController.navigate(Screen.Shop.route) {
+                            launchSingleTop = true
+                        }
                     }
                 )
             }
@@ -766,6 +808,7 @@ fun AuraNavGraph(
                     session = session,
                     isSpeakerOn = isSpeakerOn,
                     activeSpeakers = activeSpeakers,
+                    myEquippedFrameId = currentProfile.equippedFrameId,
                     currentSong = currentSong,
                     isMusicPlaying = isMusicPlaying,
                     musicVolume = musicVolume,
@@ -942,8 +985,14 @@ fun AuraNavGraph(
                     }
                     ?: DummyData.initialChatThreads.first()
 
+                val bubbleColors = ProfileStoreData.shopItems
+                    .firstOrNull { it.id == currentProfile.equippedBubbleId }
+                    ?.colorHexList
+                    ?.map { androidx.compose.ui.graphics.Color(it) }
+
                 ChatScreen(
                     thread = thread,
+                    equippedBubbleColors = bubbleColors,
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
                         sendMessageAndAutoReply(userId = thread.userId, text = text)
