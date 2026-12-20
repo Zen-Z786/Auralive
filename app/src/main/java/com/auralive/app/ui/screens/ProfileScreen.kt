@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +73,6 @@ import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
-import com.auralive.app.ui.components.AuraTagPill
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
@@ -86,7 +83,6 @@ import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ProfileScreen(
     profile: UserProfile,
@@ -452,29 +448,6 @@ fun ProfileScreen(
                         Spacer(modifier = Modifier.width(74.dp))
                         Spacer(modifier = Modifier.width(74.dp))
                         Spacer(modifier = Modifier.width(74.dp))
-                    }
-                }
-
-                if (profile.interests.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    GlassCard(
-                        cornerRadius = 20.dp,
-                        contentPadding = PaddingValues(16.dp)
-                    ) {
-                        Text(
-                            text = "Interests",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            profile.interests.forEach { interest ->
-                                AuraTagPill(text = interest, accentColor = colors.accentPink)
-                            }
-                        }
                     }
                 }
 
