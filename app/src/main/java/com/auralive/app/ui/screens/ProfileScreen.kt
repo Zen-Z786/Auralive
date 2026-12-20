@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Backpack
 import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
@@ -37,6 +36,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -44,6 +44,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -73,8 +74,6 @@ import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
-import com.auralive.app.ui.components.AuraGlassButton
-import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AuraTagPill
 import com.auralive.app.ui.components.BottomNavTab
@@ -98,7 +97,7 @@ fun ProfileScreen(
     onDiscoverClick: () -> Unit,
     onMessagesClick: () -> Unit,
     onEditProfile: () -> Unit,
-    onLogout: () -> Unit
+    onOpenSettings: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -156,104 +155,125 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Profile Header Card (Left Avatar + Right Name, UID: 1001, Level, Stats)
+                // Profile Header Card (Edit Profile icon at top-right corner of card!)
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GradientRingAvatar(
-                            name = profile.name.ifBlank { "Aura User" },
-                            avatarIndex = profile.avatarIndex,
-                            size = 82.dp
-                        )
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = profile.name.ifBlank { "Aura User" },
-                                style = MaterialTheme.typography.titleLarge,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(end = 36.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GradientRingAvatar(
+                                name = profile.name.ifBlank { "Aura User" },
+                                avatarIndex = profile.avatarIndex,
+                                size = 82.dp
                             )
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.width(14.dp))
 
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                // UID: 1001 (Tap to copy)
-                                Surface(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable {
-                                            clipboardManager.setText(AnnotatedString(profile.uid))
-                                            showToast("UID copied: ${profile.uid}")
-                                        },
-                                    shape = RoundedCornerShape(50),
-                                    color = colors.statContainerBackground,
-                                    border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.45f))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = profile.name.ifBlank { "Aura User" },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    // UID: 1001 (Tap to copy)
+                                    Surface(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                clipboardManager.setText(AnnotatedString(profile.uid))
+                                                showToast("UID copied: ${profile.uid}")
+                                            },
+                                        shape = RoundedCornerShape(50),
+                                        color = colors.statContainerBackground,
+                                        border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.45f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "UID: ${profile.uid}",
+                                                color = colors.textPrimary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy UID",
+                                                tint = colors.accentPink,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // Level Pill
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .background(
+                                                brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
+                                                shape = RoundedCornerShape(50)
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = "UID: ${profile.uid}",
-                                            color = colors.textPrimary,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
                                         Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = "Copy UID",
-                                            tint = colors.accentPink,
-                                            modifier = Modifier.size(13.dp)
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = colors.onGradient,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.dp))
+                                        Text(
+                                            text = "Lv.${profile.level}",
+                                            color = colors.onGradient,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold
                                         )
                                     }
                                 }
 
-                                // Level Pill
-                                Row(
-                                    modifier = Modifier
-                                        .background(
-                                            brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
-                                            shape = RoundedCornerShape(50)
-                                        )
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = null,
-                                        tint = colors.onGradient,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(3.dp))
+                                if (profile.bio.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
                                     Text(
-                                        text = "Lv.${profile.level}",
-                                        color = colors.onGradient,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold
+                                        text = profile.bio,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
+                        }
 
-                            if (profile.bio.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = profile.bio,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = colors.textSecondary,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                        // Edit Profile button at top-right corner of the profile card
+                        IconButton(
+                            onClick = onEditProfile,
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(34.dp)
+                                .background(colors.statContainerBackground, CircleShape)
+                                .border(1.dp, colors.cardBorder, CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit Profile",
+                                tint = colors.accentPink,
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
                     }
 
@@ -382,7 +402,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // 4 Shortcut Grid Card: Shop, Backpack, Data Center, Family
+                // Shortcut Grid Card: Shop, Backpack, Data Center, Family + Settings (2nd row)
                 GlassCard(
                     cornerRadius = 20.dp,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)
@@ -416,6 +436,23 @@ fun ProfileScreen(
                             onClick = { showToast("Family system jald aa raha hai") }
                         )
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        ProfileShortcutItem(
+                            icon = Icons.Rounded.Settings,
+                            label = "Settings",
+                            accentColor = AuraPink,
+                            onClick = onOpenSettings
+                        )
+                        Spacer(modifier = Modifier.width(74.dp))
+                        Spacer(modifier = Modifier.width(74.dp))
+                        Spacer(modifier = Modifier.width(74.dp))
+                    }
                 }
 
                 if (profile.interests.isNotEmpty()) {
@@ -440,39 +477,6 @@ fun ProfileScreen(
                         }
                     }
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Edit Profile & Logout Actions
-                AuraGradientButton(
-                    text = "Edit Profile",
-                    onClick = onEditProfile,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = null,
-                            tint = colors.onGradient,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                AuraGlassButton(
-                    text = "Logout",
-                    onClick = onLogout,
-                    borderColor = colors.error.copy(alpha = 0.55f),
-                    contentColor = colors.error,
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Logout,
-                            contentDescription = null,
-                            tint = colors.error,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                )
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -509,7 +513,7 @@ private fun FeatureBannerCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.horizontalGradient(gradientColors))
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 12.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -523,15 +527,16 @@ private fun FeatureBannerCard(
                 Text(
                     text = subtitle,
                     color = colors.onGradient,
-                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
@@ -539,7 +544,7 @@ private fun FeatureBannerCard(
                     imageVector = icon,
                     contentDescription = title,
                     tint = colors.onGradient,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

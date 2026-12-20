@@ -70,6 +70,7 @@ import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
+import com.auralive.app.ui.screens.SettingsScreen
 import com.auralive.app.ui.screens.UserProfileScreen
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
@@ -91,6 +92,7 @@ sealed class Screen(val route: String) {
     data object Discover : Screen("discover")
     data object Messages : Screen("messages")
     data object Profile : Screen("profile")
+    data object Settings : Screen("settings")
 
     data object Room : Screen("room/{roomId}") {
         fun createRoute(roomId: String): String = "room/$roomId"
@@ -625,6 +627,31 @@ fun AuraNavGraph(
                     },
                     onMessagesClick = {
                         navigateTopTab(Screen.Messages.route)
+                    },
+                    onEditProfile = {
+                        navController.navigate(
+                            Screen.ProfileSetup.createRoute(
+                                phone = currentProfile.phone,
+                                method = currentProfile.loginMethod,
+                                edit = true
+                            )
+                        )
+                    },
+                    onOpenSettings = {
+                        navController.navigate(Screen.Settings.route)
+                    }
+                )
+            }
+
+            composable(Screen.Settings.route) {
+                SettingsScreen(
+                    profile = currentProfile,
+                    themeMode = currentThemeMode,
+                    onBack = { navController.popBackStack() },
+                    onThemeModeChange = { newMode ->
+                        coroutineScope.launch {
+                            userPreferences.setThemeMode(newMode)
+                        }
                     },
                     onEditProfile = {
                         navController.navigate(
