@@ -88,7 +88,7 @@ fun UserProfileScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "@${user.username}",
+                    text = user.name,
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary
                 )
@@ -117,21 +117,13 @@ fun UserProfileScreen(
                         textAlign = TextAlign.Center
                     )
 
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = "@${user.username}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.accentPink
-                    )
-
                     Spacer(modifier = Modifier.height(10.dp))
 
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        AuraTagPill(text = "Aura ID: ${user.auraId}", accentColor = colors.accentPurple)
+                        AuraTagPill(text = "UID: ${user.uid}", accentColor = colors.accentPurple)
                         AuraTagPill(text = user.category, accentColor = colors.accentCyan)
                     }
 

@@ -43,9 +43,10 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,7 +82,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.auralive.app.data.BannerItem
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
@@ -93,8 +93,8 @@ import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.LiveRoomCard
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
-import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
+import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
@@ -131,7 +131,7 @@ fun HomeScreen(
             val searchMatch = query.isEmpty() ||
                 room.name.lowercase().contains(query) ||
                 room.hostName.lowercase().contains(query) ||
-                room.hostUsername.lowercase().contains(query)
+                room.uid.lowercase().contains(query)
             categoryMatch && searchMatch
         }
     }
@@ -144,7 +144,6 @@ fun HomeScreen(
                 unreadMessagesCount = unreadMessagesCount,
                 onHomeClick = {},
                 onDiscoverClick = onOpenDiscover,
-                onMicClick = onOpenCreateRoom,
                 onMessagesClick = onOpenMessages,
                 onProfileClick = onOpenProfile
             )
@@ -157,9 +156,8 @@ fun HomeScreen(
                     .statusBarsPadding()
                     .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
-                // 1. TOP BAR
                 HomeTopBar(
-                    coins = profile.coins,
+                    diamonds = profile.diamonds,
                     isSearchActive = isSearchVisible,
                     onSearchToggle = {
                         isSearchVisible = !isSearchVisible
@@ -172,16 +170,16 @@ fun HomeScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    onCoinsClick = {
+                    onDiamondsClick = {
                         Toast.makeText(
                             context,
-                            "Aapke paas ${profile.coins} Coins hain",
+                            "Aapke paas ${profile.diamonds} Diamonds hain",
                             Toast.LENGTH_SHORT
                         ).show()
-                    }
+                    },
+                    onCreateRoomClick = onOpenCreateRoom
                 )
 
-                // 6. COLLAPSIBLE SEARCH BAR
                 AnimatedVisibility(
                     visible = isSearchVisible,
                     enter = fadeIn() + expandVertically(),
@@ -195,7 +193,7 @@ fun HomeScreen(
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                         placeholder = {
                             Text(
-                                text = "Room ya host ka naam search karo...",
+                                text = "Room, host ya UID search karo...",
                                 color = colors.textMuted
                             )
                         },
@@ -231,7 +229,6 @@ fun HomeScreen(
                     )
                 }
 
-                // Pull-to-refresh + Scrollable Content (Banner, Categories, 2-Column Live Grid)
                 PullToRefreshBox(
                     isRefreshing = isRefreshing,
                     onRefresh = {
@@ -257,12 +254,10 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // 2. AUTO-SCROLLING 3-BANNER CAROUSEL
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             HomeBannerCarousel(banners = DummyData.banners)
                         }
 
-                        // 3. HORIZONTAL CATEGORY CHIPS
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             CategoryChipsRow(
                                 categories = DummyData.categories,
@@ -271,7 +266,6 @@ fun HomeScreen(
                             )
                         }
 
-                        // 4. HEADING: "Abhi Live Hai" + PULSING RED DOT
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             LiveRoomsHeading(roomCount = filteredRooms.size)
                         }
@@ -311,11 +305,12 @@ fun HomeScreen(
 
 @Composable
 private fun HomeTopBar(
-    coins: Int,
+    diamonds: Int,
     isSearchActive: Boolean,
     onSearchToggle: () -> Unit,
     onNotificationClick: () -> Unit,
-    onCoinsClick: () -> Unit
+    onDiamondsClick: () -> Unit,
+    onCreateRoomClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
 
@@ -327,24 +322,55 @@ private fun HomeTopBar(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AuraLogo(size = 36.dp, includeWordmark = false, animate = false)
-            Spacer(modifier = Modifier.width(8.dp))
+            AuraLogo(size = 34.dp, includeWordmark = false, animate = false)
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = "Aura Live",
-                style = MaterialTheme.typography.titleLarge.merge(
+                style = MaterialTheme.typography.titleMedium.merge(
                     TextStyle(brush = Brush.horizontalGradient(AuraGradientColors))
-                )
+                ),
+                fontWeight = FontWeight.ExtraBold
             )
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // Create Room Button in Top Bar
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onCreateRoomClick),
+                shape = RoundedCornerShape(50),
+                color = Color.Transparent
+            ) {
+                Row(
+                    modifier = Modifier
+                        .background(AuraPrimaryBrush, RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Add,
+                        contentDescription = "Create Room",
+                        tint = colors.onGradient,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Text(
+                        text = "Room",
+                        color = colors.onGradient,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
+            }
+
             // Search Icon Button
             Surface(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onSearchToggle),
                 shape = CircleShape,
@@ -364,7 +390,7 @@ private fun HomeTopBar(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "Search Rooms",
                         tint = if (isSearchActive) colors.accentPink else colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
@@ -372,7 +398,7 @@ private fun HomeTopBar(
             // Notification Bell Icon with Red Dot
             Surface(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onNotificationClick),
                 shape = CircleShape,
@@ -385,44 +411,44 @@ private fun HomeTopBar(
                         imageVector = Icons.Rounded.NotificationsNone,
                         contentDescription = "Notifications",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .offset(x = (-7).dp, y = 7.dp)
-                            .size(8.dp)
+                            .size(7.dp)
                             .background(colors.error, CircleShape)
                             .border(1.dp, colors.surface, CircleShape)
                     )
                 }
             }
 
-            // Coins Pill Button
+            // Diamonds Pill Button (No Coins)
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onCoinsClick),
+                    .clickable(onClick = onDiamondsClick),
                 shape = RoundedCornerShape(50),
                 color = colors.cardBackground,
                 shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-                border = BorderStroke(1.dp, colors.accentGold.copy(alpha = 0.55f))
+                border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.55f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MonetizationOn,
-                        contentDescription = "Coins",
-                        tint = colors.accentGold,
-                        modifier = Modifier.size(17.dp)
+                        imageVector = Icons.Rounded.Diamond,
+                        contentDescription = "Diamonds",
+                        tint = colors.accentCyan,
+                        modifier = Modifier.size(15.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = coins.toString(),
+                        text = diamonds.toString(),
                         color = colors.textPrimary,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -436,7 +462,6 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
     val colors = AuraTheme.colors
     val pagerState = rememberPagerState(pageCount = { banners.size })
 
-    // Auto-scroll every 4 seconds
     LaunchedEffect(pagerState, banners.size) {
         while (true) {
             delay(4000)
@@ -511,7 +536,6 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
                         )
                     }
 
-                    // Right side Mic + Sound Wave Graphic
                     BannerMicWaveGraphic(tintColor = colors.onGradient)
                 }
             }
@@ -519,7 +543,6 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 3 Banner Indicator Dots
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically

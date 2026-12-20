@@ -15,14 +15,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -58,7 +55,6 @@ fun AuraBottomNavBar(
     unreadMessagesCount: Int = 0,
     onHomeClick: () -> Unit,
     onDiscoverClick: () -> Unit,
-    onMicClick: () -> Unit,
     onMessagesClick: () -> Unit,
     onProfileClick: () -> Unit
 ) {
@@ -69,13 +65,12 @@ fun AuraBottomNavBar(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        contentAlignment = Alignment.BottomCenter
+            .padding(horizontal = 14.dp, vertical = 8.dp)
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(64.dp)
                 .shadow(
                     elevation = if (colors.isDark) 12.dp else 10.dp,
                     shape = navShape,
@@ -109,7 +104,7 @@ fun AuraBottomNavBar(
                         )
                     )
                     .background(colors.navBarBackground.copy(alpha = if (colors.isDark) 0.78f else 0.88f)),
-                horizontalArrangement = Arrangement.SpaceAround,
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomNavItem(
@@ -124,7 +119,6 @@ fun AuraBottomNavBar(
                     selected = selectedTab == BottomNavTab.DISCOVER,
                     onClick = onDiscoverClick
                 )
-                Spacer(modifier = Modifier.width(64.dp))
                 BottomNavItem(
                     icon = Icons.Rounded.ChatBubbleOutline,
                     label = "Messages",
@@ -139,39 +133,6 @@ fun AuraBottomNavBar(
                     onClick = onProfileClick
                 )
             }
-        }
-
-        // Center Big Mic/Live Button (Gradient in both Dark and Light themes)
-        Column(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-16).dp)
-                .clickable(onClick = onMicClick),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .shadow(14.dp, CircleShape, ambientColor = AuraPink, spotColor = AuraOrange)
-                    .clip(CircleShape)
-                    .background(AuraPrimaryBrush)
-                    .border(2.5.dp, colors.background, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Mic,
-                    contentDescription = "Create Live Room",
-                    tint = colors.onGradient,
-                    modifier = Modifier.size(28.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Live",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.accentPink
-            )
         }
     }
 }
@@ -189,7 +150,7 @@ private fun BottomNavItem(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(contentAlignment = Alignment.TopEnd) {

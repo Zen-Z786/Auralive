@@ -94,7 +94,7 @@ fun RoomSettingsScreen(
     val currentAdmins: List<RoomParticipant> = remember(session) {
         session.adminIds.mapNotNull { id ->
             session.findParticipant(id) ?: DummyData.discoverUsers.firstOrNull { it.id == id }?.let {
-                RoomParticipant(it.id, it.name, it.username, it.avatarIndex, RoomRole.ADMIN)
+                RoomParticipant(it.id, it.name, it.uid, it.avatarIndex, RoomRole.ADMIN)
             }
         }
     }
@@ -425,7 +425,7 @@ fun RoomSettingsScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "@${admin.username}",
+                                            text = "UID: ${admin.uid}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.accentPink
                                         )
@@ -476,7 +476,7 @@ fun RoomSettingsScreen(
                                             fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "@${blocked.username}",
+                                            text = "UID: ${blocked.uid}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.textSecondary
                                         )

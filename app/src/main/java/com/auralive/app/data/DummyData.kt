@@ -17,7 +17,6 @@ data class LiveRoom(
     val id: String,
     val name: String,
     val hostName: String,
-    val hostUsername: String,
     val category: String,
     val listenerCount: String,
     val emoji: String,
@@ -28,16 +27,15 @@ data class LiveRoom(
     val seatCount: Int = 8,
     val hasPassword: Boolean = false,
     val password: String = "",
-    val auraId: String = "AURA5001",
+    val uid: String = "1002",
     val ownerId: String = "user_1"
 )
 
 data class DiscoverUser(
     val id: String,
     val name: String,
-    val username: String,
     val bio: String,
-    val auraId: String,
+    val uid: String,
     val category: String,
     val followersCount: Int,
     val followingCount: Int,
@@ -56,7 +54,7 @@ data class ChatMessage(
 data class ChatThread(
     val userId: String,
     val userName: String,
-    val username: String,
+    val uid: String,
     val avatarIndex: Int,
     val isOnline: Boolean,
     val unreadCount: Int,
@@ -126,7 +124,6 @@ object DummyData {
             id = "room_1",
             name = "Midnight Acoustic Jam",
             hostName = "Aarav Sharma",
-            hostUsername = "aarav_music",
             category = "Music",
             listenerCount = "1.2K",
             emoji = "🎵",
@@ -134,14 +131,13 @@ object DummyData {
             badge = "Hot",
             hostAvatarIndex = 0,
             seatCount = 8,
-            auraId = "AURA5001",
+            uid = "1002",
             ownerId = "user_1"
         ),
         LiveRoom(
             id = "room_2",
             name = "Desi Standup & Hassi",
             hostName = "Riya Verma",
-            hostUsername = "riya_comedy",
             category = "Comedy",
             listenerCount = "845",
             emoji = "😂",
@@ -149,14 +145,13 @@ object DummyData {
             badge = "New",
             hostAvatarIndex = 1,
             seatCount = 8,
-            auraId = "AURA5002",
+            uid = "1004",
             ownerId = "user_3"
         ),
         LiveRoom(
             id = "room_3",
             name = "Dil Se Shayari Mehfil",
             hostName = "Kabir Khan",
-            hostUsername = "kabir_shayari",
             category = "Shayari",
             listenerCount = "2.4K",
             emoji = "🎙️",
@@ -164,14 +159,13 @@ object DummyData {
             badge = "Hot",
             hostAvatarIndex = 2,
             seatCount = 12,
-            auraId = "AURA5003",
+            uid = "1003",
             ownerId = "user_2"
         ),
         LiveRoom(
             id = "room_4",
             name = "BGMI Squad Voice Hub",
             hostName = "Vikram Rao",
-            hostUsername = "vikram_op",
             category = "Gaming",
             listenerCount = "960",
             emoji = "🎮",
@@ -179,14 +173,13 @@ object DummyData {
             badge = null,
             hostAvatarIndex = 3,
             seatCount = 8,
-            auraId = "AURA5004",
+            uid = "1006",
             ownerId = "user_5"
         ),
         LiveRoom(
             id = "room_5",
             name = "Chai Pe Gupshup Club",
             hostName = "Ananya Roy",
-            hostUsername = "ananya_vibes",
             category = "Friendship",
             listenerCount = "1.8K",
             emoji = "☕",
@@ -194,14 +187,13 @@ object DummyData {
             badge = "Hot",
             hostAvatarIndex = 4,
             seatCount = 12,
-            auraId = "AURA5005",
+            uid = "1009",
             ownerId = "user_8"
         ),
         LiveRoom(
             id = "room_6",
             name = "Bollywood Unplugged",
             hostName = "Zoya Sheikh",
-            hostUsername = "zoya_sings",
             category = "Singing",
             listenerCount = "690",
             emoji = "🎤",
@@ -209,14 +201,13 @@ object DummyData {
             badge = "New",
             hostAvatarIndex = 5,
             seatCount = 8,
-            auraId = "AURA5006",
+            uid = "1005",
             ownerId = "user_4"
         ),
         LiveRoom(
             id = "room_7",
             name = "Heartbeats Late Night",
             hostName = "Rohan Mehta",
-            hostUsername = "rohan_aura",
             category = "Dating Chat",
             listenerCount = "1.5K",
             emoji = "💜",
@@ -224,14 +215,13 @@ object DummyData {
             badge = "Hot",
             hostAvatarIndex = 1,
             seatCount = 8,
-            auraId = "AURA5007",
+            uid = "1008",
             ownerId = "user_7"
         ),
         LiveRoom(
             id = "room_8",
             name = "Lofi Beats & Chill Talk",
             hostName = "Meera Joshi",
-            hostUsername = "meera_lofi",
             category = "Music",
             listenerCount = "530",
             emoji = "🎧",
@@ -239,14 +229,13 @@ object DummyData {
             badge = null,
             hostAvatarIndex = 2,
             seatCount = 8,
-            auraId = "AURA5008",
+            uid = "1007",
             ownerId = "user_6"
         ),
         LiveRoom(
             id = "room_9",
             name = "Naye Dost Banao Room",
             hostName = "Sana Ali",
-            hostUsername = "sana_live",
             category = "Friendship",
             listenerCount = "780",
             emoji = "✨",
@@ -254,14 +243,13 @@ object DummyData {
             badge = "New",
             hostAvatarIndex = 4,
             seatCount = 12,
-            auraId = "AURA5009",
+            uid = "1010",
             ownerId = "user_9"
         ),
         LiveRoom(
             id = "room_10",
             name = "Sunday Roast Battle",
             hostName = "Dev Kapoor",
-            hostUsername = "dev_roasts",
             category = "Comedy",
             listenerCount = "1.1K",
             emoji = "🔥",
@@ -269,7 +257,7 @@ object DummyData {
             badge = null,
             hostAvatarIndex = 0,
             seatCount = 8,
-            auraId = "AURA5010",
+            uid = "1011",
             ownerId = "user_7"
         )
     )
@@ -278,9 +266,8 @@ object DummyData {
         DiscoverUser(
             id = "user_1",
             name = "Aarav Sharma",
-            username = "aarav_music",
             bio = "Acoustic guitar, late night jamming & soulful melodies",
-            auraId = "AURA2011",
+            uid = "1002",
             category = "Music",
             followersCount = 14200,
             followingCount = 185,
@@ -291,9 +278,8 @@ object DummyData {
         DiscoverUser(
             id = "user_2",
             name = "Kabir Khan",
-            username = "kabir_shayari",
             bio = "Alfaaz jo dil ko chhoo jaayein — daily shayari room 9 PM",
-            auraId = "AURA2045",
+            uid = "1003",
             category = "Shayari",
             followersCount = 24800,
             followingCount = 92,
@@ -304,9 +290,8 @@ object DummyData {
         DiscoverUser(
             id = "user_3",
             name = "Riya Verma",
-            username = "riya_comedy",
             bio = "Standup, mimicry aur nonstop hasi ka adda",
-            auraId = "AURA2088",
+            uid = "1004",
             category = "Comedy",
             followersCount = 9600,
             followingCount = 240,
@@ -317,9 +302,8 @@ object DummyData {
         DiscoverUser(
             id = "user_4",
             name = "Zoya Sheikh",
-            username = "zoya_sings",
             bio = "Unplugged Bollywood singer | Request your favourite song",
-            auraId = "AURA2104",
+            uid = "1005",
             category = "Singing",
             followersCount = 18300,
             followingCount = 150,
@@ -330,9 +314,8 @@ object DummyData {
         DiscoverUser(
             id = "user_5",
             name = "Vikram Rao",
-            username = "vikram_op",
             bio = "BGMI & Valorant squad rooms | Pro calls & chill vibes",
-            auraId = "AURA2132",
+            uid = "1006",
             category = "Gaming",
             followersCount = 11400,
             followingCount = 310,
@@ -343,9 +326,8 @@ object DummyData {
         DiscoverUser(
             id = "user_6",
             name = "Meera Joshi",
-            username = "meera_lofi",
             bio = "Lofi producer & late night study voice host",
-            auraId = "AURA2190",
+            uid = "1007",
             category = "Music",
             followersCount = 1240,
             followingCount = 88,
@@ -356,9 +338,8 @@ object DummyData {
         DiscoverUser(
             id = "user_7",
             name = "Dev Kapoor",
-            username = "dev_roasts",
             bio = "Weekend roast battles & funny stories with friends",
-            auraId = "AURA2215",
+            uid = "1008",
             category = "Comedy",
             followersCount = 890,
             followingCount = 140,
@@ -369,9 +350,8 @@ object DummyData {
         DiscoverUser(
             id = "user_8",
             name = "Ishaan Malhotra",
-            username = "ishaan_lyrics",
             bio = "Urdu & Hindi ghazals, poetry nights every evening",
-            auraId = "AURA2251",
+            uid = "1009",
             category = "Shayari",
             followersCount = 670,
             followingCount = 64,
@@ -382,9 +362,8 @@ object DummyData {
         DiscoverUser(
             id = "user_9",
             name = "Naina Gupta",
-            username = "naina_melody",
-            bio = "New singer on Aura Live! Let's duet together",
-            auraId = "AURA2289",
+            bio = "New singer here! Let's duet together",
+            uid = "1010",
             category = "Singing",
             followersCount = 540,
             followingCount = 112,
@@ -395,9 +374,8 @@ object DummyData {
         DiscoverUser(
             id = "user_10",
             name = "Arjun Patel",
-            username = "arjun_plays",
             bio = "Looking for ranked teammates and chill voice rooms",
-            auraId = "AURA2307",
+            uid = "1011",
             category = "Gaming",
             followersCount = 430,
             followingCount = 95,
@@ -411,7 +389,7 @@ object DummyData {
         ChatThread(
             userId = "user_1",
             userName = "Aarav Sharma",
-            username = "aarav_music",
+            uid = "1002",
             avatarIndex = 0,
             isOnline = true,
             unreadCount = 3,
@@ -426,7 +404,7 @@ object DummyData {
         ChatThread(
             userId = "user_2",
             userName = "Kabir Khan",
-            username = "kabir_shayari",
+            uid = "1003",
             avatarIndex = 2,
             isOnline = true,
             unreadCount = 2,
@@ -440,7 +418,7 @@ object DummyData {
         ChatThread(
             userId = "user_4",
             userName = "Zoya Sheikh",
-            username = "zoya_sings",
+            uid = "1005",
             avatarIndex = 5,
             isOnline = true,
             unreadCount = 1,
@@ -454,7 +432,7 @@ object DummyData {
         ChatThread(
             userId = "user_5",
             userName = "Vikram Rao",
-            username = "vikram_op",
+            uid = "1006",
             avatarIndex = 3,
             isOnline = true,
             unreadCount = 0,
@@ -467,7 +445,7 @@ object DummyData {
         ChatThread(
             userId = "user_3",
             userName = "Riya Verma",
-            username = "riya_comedy",
+            uid = "1004",
             avatarIndex = 1,
             isOnline = false,
             unreadCount = 4,
@@ -480,7 +458,7 @@ object DummyData {
         ChatThread(
             userId = "user_6",
             userName = "Meera Joshi",
-            username = "meera_lofi",
+            uid = "1007",
             avatarIndex = 2,
             isOnline = true,
             unreadCount = 0,
@@ -493,7 +471,7 @@ object DummyData {
         ChatThread(
             userId = "user_8",
             userName = "Ishaan Malhotra",
-            username = "ishaan_lyrics",
+            uid = "1009",
             avatarIndex = 4,
             isOnline = true,
             unreadCount = 1,
@@ -505,14 +483,14 @@ object DummyData {
         ChatThread(
             userId = "user_9",
             userName = "Naina Gupta",
-            username = "naina_melody",
+            uid = "1010",
             avatarIndex = 1,
             isOnline = true,
             unreadCount = 0,
             lastTimeLabel = "Kal",
             messages = listOf(
-                ChatMessage("m8_1", "Aura Live par naya account banaya aaj!", false, "Kal"),
-                ChatMessage("m8_2", "Welcome to Aura Live! Music room join karo", true, "Kal")
+                ChatMessage("m8_1", "Aaj naya account banaya!", false, "Kal"),
+                ChatMessage("m8_2", "Welcome! Music room join karo", true, "Kal")
             )
         )
     )

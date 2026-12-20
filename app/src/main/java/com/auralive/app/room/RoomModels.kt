@@ -11,7 +11,7 @@ enum class RoomRole(val label: String) {
 data class RoomParticipant(
     val userId: String,
     val name: String,
-    val username: String,
+    val uid: String,
     val avatarIndex: Int,
     val role: RoomRole,
     val isMicOn: Boolean = false,

@@ -149,7 +149,7 @@ fun RoomScreen(
     }
 
     fun shareRoom() {
-        val shareText = "Aura Live par mere saath join karo! Room: ${room.name} (Aura ID: ${room.auraId})"
+        val shareText = "Aura Live par mere saath join karo! Room: ${room.name} (UID: ${room.uid})"
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareText)
@@ -199,7 +199,7 @@ fun RoomScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "ID: ${room.auraId}",
+                                text = "UID: ${room.uid}",
                                 color = colors.onGradient.copy(alpha = 0.92f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,

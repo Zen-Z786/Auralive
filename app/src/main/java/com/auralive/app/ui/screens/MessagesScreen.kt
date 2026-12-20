@@ -78,7 +78,6 @@ fun MessagesScreen(
     onDeleteChat: (String) -> Unit,
     onHomeClick: () -> Unit,
     onDiscoverClick: () -> Unit,
-    onOpenCreateRoom: () -> Unit,
     onProfileClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -92,7 +91,7 @@ fun MessagesScreen(
         } else {
             threads.filter { thread ->
                 thread.userName.lowercase().contains(query) ||
-                    thread.username.lowercase().contains(query) ||
+                    thread.uid.lowercase().contains(query) ||
                     thread.messages.lastOrNull()?.text?.lowercase()?.contains(query) == true
             }
         }
@@ -106,7 +105,6 @@ fun MessagesScreen(
                 unreadMessagesCount = unreadMessagesCount,
                 onHomeClick = onHomeClick,
                 onDiscoverClick = onDiscoverClick,
-                onMicClick = onOpenCreateRoom,
                 onMessagesClick = {},
                 onProfileClick = onProfileClick
             )

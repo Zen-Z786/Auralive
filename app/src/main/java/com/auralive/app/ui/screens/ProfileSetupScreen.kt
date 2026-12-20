@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AlternateEmail
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
@@ -75,7 +74,6 @@ fun ProfileSetupScreen(
     onBack: (() -> Unit)?,
     onSaveProfile: (
         name: String,
-        username: String,
         bio: String,
         interests: Set<String>,
         avatarIndex: Int
@@ -83,7 +81,6 @@ fun ProfileSetupScreen(
 ) {
     val colors = AuraTheme.colors
     var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
-    var username by remember(initialProfile) { mutableStateOf(initialProfile.username) }
     var bio by remember(initialProfile) { mutableStateOf(initialProfile.bio) }
     var selectedInterests by remember(initialProfile) {
         mutableStateOf(
@@ -91,21 +88,14 @@ fun ProfileSetupScreen(
         )
     }
     var avatarIndex by remember(initialProfile) { mutableIntStateOf(initialProfile.avatarIndex) }
-
     var nameError by remember { mutableStateOf<String?>(null) }
-    var usernameError by remember { mutableStateOf<String?>(null) }
 
     fun submitProfile() {
         val cleanName = name.trim()
-        val cleanUsername = username.trim().removePrefix("@").replace(" ", "")
-
         nameError = if (cleanName.isBlank()) "Apna naam daalo" else null
-        usernameError = if (cleanUsername.length < 3) "Kam se kam 3 letters ka username daalo" else null
-
-        if (nameError == null && usernameError == null) {
+        if (nameError == null) {
             onSaveProfile(
                 cleanName,
-                cleanUsername,
                 bio.trim(),
                 selectedInterests,
                 avatarIndex
@@ -214,28 +204,6 @@ fun ProfileSetupScreen(
                             imageVector = Icons.Rounded.Person,
                             contentDescription = null,
                             tint = colors.accentPurple
-                        )
-                    },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                AuraInputField(
-                    value = username,
-                    onValueChange = { input ->
-                        username = input.removePrefix("@").replace(" ", "").lowercase()
-                        if (usernameError != null) usernameError = null
-                    },
-                    label = "Username",
-                    placeholder = "aarav_live",
-                    isError = usernameError != null,
-                    errorText = usernameError,
-                    leadingContent = {
-                        Icon(
-                            imageVector = Icons.Rounded.AlternateEmail,
-                            contentDescription = null,
-                            tint = colors.accentPink
                         )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)

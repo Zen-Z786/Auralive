@@ -77,7 +77,6 @@ fun DiscoverScreen(
     onUserClick: (DiscoverUser) -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
     onHomeClick: () -> Unit,
-    onOpenCreateRoom: () -> Unit,
     onMessagesClick: () -> Unit,
     onProfileClick: () -> Unit
 ) {
@@ -93,7 +92,7 @@ fun DiscoverScreen(
                 user.category.equals(selectedCategory, ignoreCase = true)
             val queryMatch = query.isEmpty() ||
                 user.name.lowercase().contains(query) ||
-                user.username.lowercase().contains(query) ||
+                user.uid.lowercase().contains(query) ||
                 user.bio.lowercase().contains(query)
             catMatch && queryMatch
         }
@@ -115,7 +114,7 @@ fun DiscoverScreen(
             val queryMatch = query.isEmpty() ||
                 room.name.lowercase().contains(query) ||
                 room.hostName.lowercase().contains(query) ||
-                room.hostUsername.lowercase().contains(query)
+                room.uid.lowercase().contains(query)
             catMatch && queryMatch
         }
     }
@@ -128,7 +127,6 @@ fun DiscoverScreen(
                 unreadMessagesCount = unreadMessagesCount,
                 onHomeClick = onHomeClick,
                 onDiscoverClick = {},
-                onMicClick = onOpenCreateRoom,
                 onMessagesClick = onMessagesClick,
                 onProfileClick = onProfileClick
             )
@@ -346,7 +344,7 @@ fun DiscoverScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "@${user.username}",
+                                            text = "UID: ${user.uid}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.accentPink,
                                             maxLines = 1,

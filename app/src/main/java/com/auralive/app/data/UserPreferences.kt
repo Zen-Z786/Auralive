@@ -35,14 +35,12 @@ data class UserProfile(
     val phone: String = "",
     val loginMethod: String = "phone",
     val name: String = "",
-    val username: String = "",
     val bio: String = "",
-    val auraId: String = "AURA1001",
+    val uid: String = "1001",
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
     val level: Int = 1,
-    val coins: Int = 100,
-    val diamonds: Int = 0,
+    val diamonds: Int = 100,
     val followers: Int = 0,
     val following: Int = 0,
     val friends: Int = 0
@@ -60,13 +58,11 @@ class UserPreferences(private val context: Context) {
         val PHONE = stringPreferencesKey("phone")
         val LOGIN_METHOD = stringPreferencesKey("login_method")
         val NAME = stringPreferencesKey("name")
-        val USERNAME = stringPreferencesKey("username")
         val BIO = stringPreferencesKey("bio")
-        val AURA_ID = stringPreferencesKey("aura_id")
+        val UID = stringPreferencesKey("aura_id")
         val INTERESTS = stringSetPreferencesKey("interests")
         val AVATAR_INDEX = intPreferencesKey("avatar_index")
         val LEVEL = intPreferencesKey("level")
-        val COINS = intPreferencesKey("coins")
         val DIAMONDS = intPreferencesKey("diamonds")
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
@@ -100,19 +96,18 @@ class UserPreferences(private val context: Context) {
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
+        val rawUid = prefs[Keys.UID].orEmpty().removePrefix("AURA").ifBlank { "1001" }
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
             loginMethod = prefs[Keys.LOGIN_METHOD] ?: "phone",
             name = prefs[Keys.NAME] ?: "",
-            username = prefs[Keys.USERNAME] ?: "",
             bio = prefs[Keys.BIO] ?: "",
-            auraId = prefs[Keys.AURA_ID] ?: "AURA1001",
+            uid = rawUid,
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             level = prefs[Keys.LEVEL] ?: 1,
-            coins = prefs[Keys.COINS] ?: 100,
-            diamonds = prefs[Keys.DIAMONDS] ?: 0,
+            diamonds = prefs[Keys.DIAMONDS] ?: 100,
             followers = prefs[Keys.FOLLOWERS] ?: 0,
             following = prefs[Keys.FOLLOWING] ?: 0,
             friends = prefs[Keys.FRIENDS] ?: 0
@@ -156,26 +151,23 @@ class UserPreferences(private val context: Context) {
         phone: String,
         loginMethod: String,
         name: String,
-        username: String,
         bio: String,
         interests: Set<String>,
         avatarIndex: Int,
-        existingAuraId: String? = null
+        existingUid: String? = null
     ) {
-        val cleanHandle = username.trim().removePrefix("@").lowercase()
+        val cleanUid = existingUid?.removePrefix("AURA")?.takeIf { it.isNotBlank() } ?: "1001"
         context.auraDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.PHONE] = phone
             prefs[Keys.LOGIN_METHOD] = loginMethod
             prefs[Keys.NAME] = name.trim()
-            prefs[Keys.USERNAME] = cleanHandle
             prefs[Keys.BIO] = bio.trim()
-            prefs[Keys.AURA_ID] = existingAuraId?.takeIf { it.isNotBlank() } ?: "AURA1001"
+            prefs[Keys.UID] = cleanUid
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
-            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = 100
-            if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 0
+            if (prefs[Keys.DIAMONDS] == null || prefs[Keys.DIAMONDS] == 0) prefs[Keys.DIAMONDS] = 100
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
@@ -188,13 +180,11 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.PHONE)
             prefs.remove(Keys.LOGIN_METHOD)
             prefs.remove(Keys.NAME)
-            prefs.remove(Keys.USERNAME)
             prefs.remove(Keys.BIO)
-            prefs.remove(Keys.AURA_ID)
+            prefs.remove(Keys.UID)
             prefs.remove(Keys.INTERESTS)
             prefs.remove(Keys.AVATAR_INDEX)
             prefs.remove(Keys.LEVEL)
-            prefs.remove(Keys.COINS)
             prefs.remove(Keys.DIAMONDS)
             prefs.remove(Keys.FOLLOWERS)
             prefs.remove(Keys.FOLLOWING)
@@ -218,7 +208,7 @@ class UserPreferences(private val context: Context) {
                     JSONObject().apply {
                         put("userId", p.userId)
                         put("name", p.name)
-                        put("username", p.username)
+                        put("uid", p.uid)
                         put("avatarIndex", p.avatarIndex)
                     }
                 )
@@ -251,7 +241,7 @@ class UserPreferences(private val context: Context) {
                             RoomParticipant(
                                 userId = bObj.getString("userId"),
                                 name = bObj.getString("name"),
-                                username = bObj.getString("username"),
+                                uid = bObj.optString("uid", "1002"),
                                 avatarIndex = bObj.optInt("avatarIndex", 0),
                                 role = RoomRole.MEMBER
                             )
@@ -272,7 +262,7 @@ class UserPreferences(private val context: Context) {
             val obj = JSONObject().apply {
                 put("userId", thread.userId)
                 put("userName", thread.userName)
-                put("username", thread.username)
+                put("uid", thread.uid)
                 put("avatarIndex", thread.avatarIndex)
                 put("isOnline", thread.isOnline)
                 put("unreadCount", thread.unreadCount)
@@ -319,7 +309,7 @@ class UserPreferences(private val context: Context) {
                         ChatThread(
                             userId = obj.getString("userId"),
                             userName = obj.getString("userName"),
-                            username = obj.getString("username"),
+                            uid = obj.optString("uid", "1002"),
                             avatarIndex = obj.optInt("avatarIndex", 0),
                             isOnline = obj.optBoolean("isOnline", false),
                             unreadCount = obj.optInt("unreadCount", 0),

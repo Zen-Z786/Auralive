@@ -324,7 +324,7 @@ fun AuraNavGraph(
     fun openChatByInfo(
         userId: String,
         name: String,
-        username: String,
+        uid: String,
         avatarIndex: Int,
         isOnline: Boolean
     ) {
@@ -334,7 +334,7 @@ fun AuraNavGraph(
                 val created = ChatThread(
                     userId = userId,
                     userName = name,
-                    username = username,
+                    uid = uid,
                     avatarIndex = avatarIndex,
                     isOnline = isOnline,
                     unreadCount = 0,
@@ -360,7 +360,7 @@ fun AuraNavGraph(
         openChatByInfo(
             userId = user.id,
             name = user.name,
-            username = user.username,
+            uid = user.uid,
             avatarIndex = user.avatarIndex,
             isOnline = user.isOnline
         )
@@ -498,8 +498,7 @@ fun AuraNavGraph(
                     UserProfile(
                         phone = phone,
                         loginMethod = method,
-                        name = if (method == "guest") "Guest Star" else "",
-                        username = if (method == "guest") "guest_aura" else ""
+                        name = if (method == "guest") "Guest Star" else ""
                     )
                 }
 
@@ -507,17 +506,16 @@ fun AuraNavGraph(
                     initialProfile = initialSetupProfile,
                     isEditMode = isEdit,
                     onBack = { navController.popBackStack() },
-                    onSaveProfile = { name, username, bio, interests, avatarIndex ->
+                    onSaveProfile = { name, bio, interests, avatarIndex ->
                         coroutineScope.launch {
                             userPreferences.saveProfile(
                                 phone = if (isEdit) currentProfile.phone else phone,
                                 loginMethod = if (isEdit) currentProfile.loginMethod else method,
                                 name = name,
-                                username = username,
                                 bio = bio,
                                 interests = interests,
                                 avatarIndex = avatarIndex,
-                                existingAuraId = if (isEdit) currentProfile.auraId else "AURA1001"
+                                existingUid = if (isEdit) currentProfile.uid else "1001"
                             )
                             if (isEdit) {
                                 navController.popBackStack()
@@ -575,9 +573,6 @@ fun AuraNavGraph(
                     onHomeClick = {
                         navigateTopTab(Screen.Home.route)
                     },
-                    onOpenCreateRoom = {
-                        showCreateRoomSheet = true
-                    },
                     onMessagesClick = {
                         navigateTopTab(Screen.Messages.route)
                     },
@@ -606,9 +601,6 @@ fun AuraNavGraph(
                     onDiscoverClick = {
                         navigateTopTab(Screen.Discover.route)
                     },
-                    onOpenCreateRoom = {
-                        showCreateRoomSheet = true
-                    },
                     onProfileClick = {
                         navigateTopTab(Screen.Profile.route)
                     }
@@ -630,9 +622,6 @@ fun AuraNavGraph(
                     },
                     onDiscoverClick = {
                         navigateTopTab(Screen.Discover.route)
-                    },
-                    onOpenCreateRoom = {
-                        showCreateRoomSheet = true
                     },
                     onMessagesClick = {
                         navigateTopTab(Screen.Messages.route)
@@ -851,7 +840,7 @@ fun AuraNavGraph(
                         ChatThread(
                             userId = user.id,
                             userName = user.name,
-                            username = user.username,
+                            uid = user.uid,
                             avatarIndex = user.avatarIndex,
                             isOnline = user.isOnline,
                             unreadCount = 0,
@@ -912,7 +901,7 @@ fun AuraNavGraph(
                     } else {
                         Toast.makeText(
                             context,
-                            "${freshTarget.name} (@${freshTarget.username})",
+                            "${freshTarget.name} (UID: ${freshTarget.uid})",
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -922,7 +911,7 @@ fun AuraNavGraph(
                 openChatByInfo(
                     userId = freshTarget.userId,
                     name = freshTarget.name,
-                    username = freshTarget.username,
+                    uid = freshTarget.uid,
                     avatarIndex = freshTarget.avatarIndex,
                     isOnline = true
                 )
@@ -1026,7 +1015,6 @@ fun AuraNavGraph(
                     id = newRoomId,
                     name = roomName,
                     hostName = currentProfile.name.ifBlank { "Aura Host" },
-                    hostUsername = currentProfile.username.ifBlank { "aura_host" },
                     category = category,
                     listenerCount = "1",
                     emoji = DummyData.emojiForCategory(category),
@@ -1037,7 +1025,7 @@ fun AuraNavGraph(
                     seatCount = seatCount,
                     hasPassword = hasPassword,
                     password = password,
-                    auraId = "AURA${(6000 + rooms.size)}",
+                    uid = currentProfile.uid.ifBlank { "1001" },
                     ownerId = RoomController.LOCAL_USER_ID
                 )
                 rooms = listOf(createdRoom) + rooms

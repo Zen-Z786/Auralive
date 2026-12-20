@@ -49,12 +49,12 @@ class RoomController(
 
         val isLocalOwner = room.ownerId == LOCAL_USER_ID || room.isUserCreated
         val myName = currentUser.name.ifBlank { "Aap" }
-        val myUsername = currentUser.username.ifBlank { "aura_user" }
+        val myUid = currentUser.uid.ifBlank { "1001" }
 
         val meParticipant = RoomParticipant(
             userId = LOCAL_USER_ID,
             name = myName,
-            username = myUsername,
+            uid = myUid,
             avatarIndex = currentUser.avatarIndex,
             role = when {
                 isLocalOwner -> RoomRole.OWNER
@@ -74,7 +74,7 @@ class RoomController(
             RoomParticipant(
                 userId = room.ownerId,
                 name = room.hostName,
-                username = room.hostUsername,
+                uid = room.uid,
                 avatarIndex = room.hostAvatarIndex,
                 role = RoomRole.OWNER,
                 isMicOn = true
@@ -88,7 +88,7 @@ class RoomController(
                 RoomParticipant(
                     userId = user.id,
                     name = user.name,
-                    username = user.username,
+                    uid = user.uid,
                     avatarIndex = user.avatarIndex,
                     role = if (savedAdmins.contains(user.id)) RoomRole.ADMIN else RoomRole.MEMBER,
                     isMicOn = idx == 0
@@ -114,7 +114,7 @@ class RoomController(
                         RoomParticipant(
                             userId = user.id,
                             name = user.name,
-                            username = user.username,
+                            uid = user.uid,
                             avatarIndex = user.avatarIndex,
                             role = if (savedAdmins.contains(user.id)) RoomRole.ADMIN else RoomRole.MEMBER,
                             isMicOn = false

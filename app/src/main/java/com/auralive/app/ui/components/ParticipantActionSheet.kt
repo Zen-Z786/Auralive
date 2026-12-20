@@ -102,7 +102,7 @@ fun ParticipantActionSheet(
                 color = colors.textPrimary
             )
             Text(
-                text = "@${participant.username}",
+                text = "UID: ${participant.uid}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.accentPink
             )
