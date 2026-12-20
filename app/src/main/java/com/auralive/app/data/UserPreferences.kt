@@ -130,6 +130,9 @@ class UserPreferences(private val context: Context) {
         val FEEDBACK_JSON = stringPreferencesKey("feedback_json")
         val RECENT_USER_SEARCH_JSON = stringPreferencesKey("recent_user_search_json")
         val RECENT_ROOM_SEARCH_JSON = stringPreferencesKey("recent_room_search_json")
+        val MOMENTS_JSON = stringPreferencesKey("moments_json")
+        val GIFT_RANK_BOOST_JSON = stringPreferencesKey("gift_rank_boost_json")
+        val MY_GIFT_ACTIVITY_SCORE = stringPreferencesKey("my_gift_activity_score")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -193,6 +196,24 @@ class UserPreferences(private val context: Context) {
     val recentRoomSearchesFlow: Flow<List<String>> = context.auraDataStore.data.map { prefs ->
         val raw = prefs[Keys.RECENT_ROOM_SEARCH_JSON] ?: return@map emptyList()
         decodeStringList(raw)
+    }
+
+    val momentsFlow: Flow<List<MomentPost>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.MOMENTS_JSON]
+        if (raw == null) {
+            DiscoverCatalog.initialMoments
+        } else {
+            decodeMoments(raw).filterNot { it.isReported }
+        }
+    }
+
+    val giftRankBoostsFlow: Flow<Map<String, Long>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.GIFT_RANK_BOOST_JSON] ?: return@map emptyMap()
+        decodeGiftBoostMap(raw)
+    }
+
+    val myGiftActivityScoreFlow: Flow<Long> = context.auraDataStore.data.map { prefs ->
+        prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -470,6 +491,163 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun createMoment(
+        author: UserProfile,
+        caption: String,
+        photoFilePath: String?
+    ) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val newMoment = MomentPost(
+                id = "moment_${System.currentTimeMillis()}",
+                authorId = RoomController.LOCAL_USER_ID,
+                authorName = author.name.ifBlank { "Aura User" },
+                authorUid = author.uid.ifBlank { "1001" },
+                authorLevel = author.level,
+                authorAvatarIndex = author.avatarIndex,
+                authorFrameId = author.equippedFrameId,
+                caption = caption.trim(),
+                photoFilePath = photoFilePath,
+                photoPresetIndex = -1,
+                timeLabel = "Abhi",
+                likesCount = 0,
+                isLikedByMe = false,
+                giftCount = 0,
+                shareCount = 0,
+                comments = emptyList(),
+                isReported = false
+            )
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(listOf(newMoment) + current)
+        }
+    }
+
+    suspend fun toggleMomentLike(momentId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val updated = current.map { post ->
+                if (post.id == momentId) {
+                    val nowLiked = !post.isLikedByMe
+                    post.copy(
+                        isLikedByMe = nowLiked,
+                        likesCount = (post.likesCount + if (nowLiked) 1 else -1).coerceAtLeast(0)
+                    )
+                } else {
+                    post
+                }
+            }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
+        }
+    }
+
+    suspend fun addMomentComment(
+        momentId: String,
+        author: UserProfile,
+        commentText: String
+    ) {
+        val clean = commentText.trim()
+        if (clean.isEmpty()) return
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val newComment = MomentComment(
+                id = "mc_${System.currentTimeMillis()}",
+                authorId = RoomController.LOCAL_USER_ID,
+                authorName = author.name.ifBlank { "Aura User" },
+                authorUid = author.uid.ifBlank { "1001" },
+                authorAvatarIndex = author.avatarIndex,
+                text = clean,
+                timeLabel = "Abhi"
+            )
+            val updated = current.map { post ->
+                if (post.id == momentId) {
+                    post.copy(comments = post.comments + newComment)
+                } else {
+                    post
+                }
+            }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
+        }
+    }
+
+    suspend fun sendMomentGift(
+        momentId: String,
+        gift: MomentGiftItem
+    ): Boolean {
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentBalance = prefs[Keys.DIAMONDS] ?: 100
+            if (currentBalance < gift.diamondsCost) {
+                success = false
+                return@edit
+            }
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val targetPost = current.firstOrNull { it.id == momentId } ?: return@edit
+
+            prefs[Keys.DIAMONDS] = currentBalance - gift.diamondsCost
+            val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + gift.diamondsCost
+            prefs[Keys.WEALTH_XP] = newXp
+            prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+            appendWalletTransaction(
+                prefs = prefs,
+                title = "Moment Gift: ${gift.name} (${targetPost.authorName})",
+                amountDelta = -gift.diamondsCost
+            )
+
+            val updatedMoments = current.map { post ->
+                if (post.id == momentId) post.copy(giftCount = post.giftCount + 1) else post
+            }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updatedMoments)
+
+            val boosts = (prefs[Keys.GIFT_RANK_BOOST_JSON]?.let { decodeGiftBoostMap(it) }
+                ?: emptyMap()).toMutableMap()
+            if (targetPost.authorId == RoomController.LOCAL_USER_ID) {
+                val curMy = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
+                prefs[Keys.MY_GIFT_ACTIVITY_SCORE] = (curMy + gift.diamondsCost).toString()
+            } else {
+                boosts[targetPost.authorId] = (boosts[targetPost.authorId] ?: 0L) + gift.diamondsCost
+                prefs[Keys.GIFT_RANK_BOOST_JSON] = encodeGiftBoostMap(boosts)
+                val curMy = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
+                prefs[Keys.MY_GIFT_ACTIVITY_SCORE] = (curMy + gift.diamondsCost).toString()
+            }
+            success = true
+        }
+        return success
+    }
+
+    suspend fun incrementMomentShare(momentId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val updated = current.map { post ->
+                if (post.id == momentId) post.copy(shareCount = post.shareCount + 1) else post
+            }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
+        }
+    }
+
+    suspend fun deleteMoment(momentId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val updated = current.filterNot { it.id == momentId }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
+        }
+    }
+
+    suspend fun reportMoment(momentId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
+                ?: DiscoverCatalog.initialMoments
+            val updated = current.map { post ->
+                if (post.id == momentId) post.copy(isReported = true) else post
+            }
+            prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
+        }
+    }
+
     suspend fun clearSession() {
         context.auraDataStore.edit { prefs ->
             prefs.remove(Keys.IS_LOGGED_IN)
@@ -503,6 +681,9 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.FEEDBACK_JSON)
             prefs.remove(Keys.RECENT_USER_SEARCH_JSON)
             prefs.remove(Keys.RECENT_ROOM_SEARCH_JSON)
+            prefs.remove(Keys.MOMENTS_JSON)
+            prefs.remove(Keys.GIFT_RANK_BOOST_JSON)
+            prefs.remove(Keys.MY_GIFT_ACTIVITY_SCORE)
         }
     }
 
@@ -829,6 +1010,120 @@ class UserPreferences(private val context: Context) {
             }
         } catch (_: Exception) {
             DummyData.initialChatThreads
+        }
+    }
+
+    private fun encodeMoments(posts: List<MomentPost>): String {
+        val arr = JSONArray()
+        posts.forEach { p ->
+            val commentsArr = JSONArray()
+            p.comments.forEach { c ->
+                commentsArr.put(
+                    JSONObject().apply {
+                        put("id", c.id)
+                        put("authorId", c.authorId)
+                        put("authorName", c.authorName)
+                        put("authorUid", c.authorUid)
+                        put("authorAvatarIndex", c.authorAvatarIndex)
+                        put("text", c.text)
+                        put("timeLabel", c.timeLabel)
+                    }
+                )
+            }
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("authorId", p.authorId)
+                    put("authorName", p.authorName)
+                    put("authorUid", p.authorUid)
+                    put("authorLevel", p.authorLevel)
+                    put("authorAvatarIndex", p.authorAvatarIndex)
+                    if (p.authorFrameId != null) put("authorFrameId", p.authorFrameId)
+                    put("caption", p.caption)
+                    if (p.photoFilePath != null) put("photoFilePath", p.photoFilePath)
+                    put("photoPresetIndex", p.photoPresetIndex)
+                    put("timeLabel", p.timeLabel)
+                    put("likesCount", p.likesCount)
+                    put("isLikedByMe", p.isLikedByMe)
+                    put("giftCount", p.giftCount)
+                    put("shareCount", p.shareCount)
+                    put("isReported", p.isReported)
+                    put("comments", commentsArr)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeMoments(json: String): List<MomentPost> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val cArr = o.optJSONArray("comments") ?: JSONArray()
+                    val comments = buildList {
+                        for (j in 0 until cArr.length()) {
+                            val co = cArr.getJSONObject(j)
+                            add(
+                                MomentComment(
+                                    id = co.getString("id"),
+                                    authorId = co.getString("authorId"),
+                                    authorName = co.getString("authorName"),
+                                    authorUid = co.optString("authorUid", "1001"),
+                                    authorAvatarIndex = co.optInt("authorAvatarIndex", 0),
+                                    text = co.getString("text"),
+                                    timeLabel = co.optString("timeLabel", "Abhi")
+                                )
+                            )
+                        }
+                    }
+                    add(
+                        MomentPost(
+                            id = o.getString("id"),
+                            authorId = o.getString("authorId"),
+                            authorName = o.getString("authorName"),
+                            authorUid = o.optString("authorUid", "1001"),
+                            authorLevel = o.optInt("authorLevel", 1),
+                            authorAvatarIndex = o.optInt("authorAvatarIndex", 0),
+                            authorFrameId = if (o.has("authorFrameId")) o.optString("authorFrameId").ifBlank { null } else null,
+                            caption = o.optString("caption", ""),
+                            photoFilePath = if (o.has("photoFilePath")) o.optString("photoFilePath").ifBlank { null } else null,
+                            photoPresetIndex = o.optInt("photoPresetIndex", 0),
+                            timeLabel = o.optString("timeLabel", "Abhi"),
+                            likesCount = o.optInt("likesCount", 0),
+                            isLikedByMe = o.optBoolean("isLikedByMe", false),
+                            giftCount = o.optInt("giftCount", 0),
+                            shareCount = o.optInt("shareCount", 0),
+                            comments = comments,
+                            isReported = o.optBoolean("isReported", false)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            DiscoverCatalog.initialMoments
+        }
+    }
+
+    private fun encodeGiftBoostMap(map: Map<String, Long>): String {
+        return JSONObject().apply {
+            map.forEach { (k, v) -> put(k, v) }
+        }.toString()
+    }
+
+    private fun decodeGiftBoostMap(json: String): Map<String, Long> {
+        return try {
+            val o = JSONObject(json)
+            buildMap {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    put(k, o.optLong(k, 0L))
+                }
+            }
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 }

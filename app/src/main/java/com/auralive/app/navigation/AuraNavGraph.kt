@@ -43,6 +43,7 @@ import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.FeedbackEntry
@@ -81,6 +82,7 @@ import com.auralive.app.ui.screens.OtpScreen
 import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
+import com.auralive.app.ui.screens.RankingScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SearchScreen
@@ -110,6 +112,9 @@ sealed class Screen(val route: String) {
     data object Home : Screen("home")
     data object Search : Screen("search")
     data object Discover : Screen("discover")
+    data object Ranking : Screen("ranking/{rankingId}") {
+        fun createRoute(rankingId: String): String = "ranking/$rankingId"
+    }
     data object Messages : Screen("messages")
     data object Profile : Screen("profile")
     data object Settings : Screen("settings")
@@ -162,6 +167,9 @@ fun AuraNavGraph(
     val familyState by userPreferences.familyStateFlow.collectAsState(initial = null)
     val recentUserSearches by userPreferences.recentUserSearchesFlow.collectAsState(initial = emptyList())
     val recentRoomSearches by userPreferences.recentRoomSearchesFlow.collectAsState(initial = emptyList())
+    val moments by userPreferences.momentsFlow.collectAsState(initial = DiscoverCatalog.initialMoments)
+    val giftScoreBoosts by userPreferences.giftRankBoostsFlow.collectAsState(initial = emptyMap())
+    val myGiftActivityScore by userPreferences.myGiftActivityScoreFlow.collectAsState(initial = 0L)
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
@@ -198,7 +206,7 @@ fun AuraNavGraph(
     val isLoadingSongs by musicPlayer.isLoadingSongs.collectAsState()
 
     val homeGridState = rememberLazyGridState()
-    val discoverGridState = rememberLazyGridState()
+    val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(DummyData.initialLiveRooms) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
@@ -607,7 +615,7 @@ fun AuraNavGraph(
             composable(Screen.Search.route) {
                 SearchScreen(
                     currentProfile = currentProfile,
-                    discoverUsers = DummyData.discoverUsers,
+                    discoverUsers = DiscoverCatalog.allUsersForLookup,
                     rooms = rooms,
                     recentUserSearches = recentUserSearches,
                     recentRoomSearches = recentRoomSearches,
@@ -636,20 +644,69 @@ fun AuraNavGraph(
 
             composable(Screen.Discover.route) {
                 DiscoverScreen(
-                    users = DummyData.discoverUsers,
-                    rooms = rooms,
+                    currentProfile = currentProfile,
+                    moments = moments,
                     followedUserIds = followedUserIds,
-                    gridState = discoverGridState,
+                    listState = discoverListState,
                     unreadMessagesCount = unreadChatsCount,
+                    onOpenRanking = { option ->
+                        navController.navigate(Screen.Ranking.createRoute(option.id))
+                    },
                     onToggleFollow = { userId ->
                         coroutineScope.launch {
                             userPreferences.toggleFollowUser(userId)
                         }
                     },
-                    onUserClick = { user ->
+                    onOpenOwnProfile = {
+                        navController.navigate(Screen.Profile.route)
+                    },
+                    onOpenUserProfile = { user ->
                         navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
                     },
-                    onRoomClick = { room -> joinRoomWithChecks(room) },
+                    onToggleLike = { momentId ->
+                        coroutineScope.launch {
+                            userPreferences.toggleMomentLike(momentId)
+                        }
+                    },
+                    onAddComment = { momentId, text ->
+                        coroutineScope.launch {
+                            userPreferences.addMomentComment(
+                                momentId = momentId,
+                                author = currentProfile,
+                                commentText = text
+                            )
+                        }
+                    },
+                    onSendGift = { momentId, gift ->
+                        userPreferences.sendMomentGift(momentId = momentId, gift = gift)
+                    },
+                    onOpenWallet = {
+                        navController.navigate(Screen.Wallet.route)
+                    },
+                    onShareMoment = { momentId ->
+                        coroutineScope.launch {
+                            userPreferences.incrementMomentShare(momentId)
+                        }
+                    },
+                    onCreateMoment = { caption, photoPath ->
+                        coroutineScope.launch {
+                            userPreferences.createMoment(
+                                author = currentProfile,
+                                caption = caption,
+                                photoFilePath = photoPath
+                            )
+                        }
+                    },
+                    onDeleteMoment = { momentId ->
+                        coroutineScope.launch {
+                            userPreferences.deleteMoment(momentId)
+                        }
+                    },
+                    onReportMoment = { momentId ->
+                        coroutineScope.launch {
+                            userPreferences.reportMoment(momentId)
+                        }
+                    },
                     onHomeClick = {
                         navigateTopTab(Screen.Home.route)
                     },
@@ -658,6 +715,36 @@ fun AuraNavGraph(
                     },
                     onProfileClick = {
                         navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(
+                route = Screen.Ranking.route,
+                arguments = listOf(
+                    navArgument("rankingId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val rankingId = backStackEntry.arguments?.getString("rankingId").orEmpty()
+                RankingScreen(
+                    rankingId = rankingId,
+                    activeRooms = rooms,
+                    currentProfile = currentProfile,
+                    familyState = familyState,
+                    giftScoreBoosts = giftScoreBoosts,
+                    myGiftActivityScore = myGiftActivityScore,
+                    onBack = { navController.popBackStack() },
+                    onUserClick = { user ->
+                        navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
+                    },
+                    onOwnProfileClick = {
+                        navController.navigate(Screen.Profile.route)
+                    },
+                    onRoomClick = { room ->
+                        joinRoomWithChecks(room)
+                    },
+                    onFamilyClick = {
+                        navController.navigate(Screen.Family.route)
                     }
                 )
             }
@@ -1159,7 +1246,7 @@ fun AuraNavGraph(
                 )
             ) { backStackEntry ->
                 val userId = backStackEntry.arguments?.getString("userId").orEmpty()
-                val user = DummyData.discoverUsers.firstOrNull { it.id == userId }
+                val user = DiscoverCatalog.findUserById(userId)
                     ?: DummyData.discoverUsers.first()
                 UserProfileScreen(
                     user = user,
@@ -1184,7 +1271,7 @@ fun AuraNavGraph(
             ) { backStackEntry ->
                 val userId = backStackEntry.arguments?.getString("userId").orEmpty()
                 val thread = chatThreads.firstOrNull { it.userId == userId }
-                    ?: DummyData.discoverUsers.firstOrNull { it.id == userId }?.let { user ->
+                    ?: DiscoverCatalog.findUserById(userId)?.let { user ->
                         ChatThread(
                             userId = user.id,
                             userName = user.name,
