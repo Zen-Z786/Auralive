@@ -47,6 +47,7 @@ import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.WalletTransaction
 import com.auralive.app.room.FloatingCommand
 import com.auralive.app.room.FloatingRoomBridge
 import com.auralive.app.room.FloatingRoomSnapshot
@@ -72,6 +73,9 @@ import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SettingsScreen
 import com.auralive.app.ui.screens.UserProfileScreen
+import com.auralive.app.ui.screens.VipScreen
+import com.auralive.app.ui.screens.WalletScreen
+import com.auralive.app.ui.screens.WealthLevelScreen
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -93,6 +97,9 @@ sealed class Screen(val route: String) {
     data object Messages : Screen("messages")
     data object Profile : Screen("profile")
     data object Settings : Screen("settings")
+    data object WealthLevel : Screen("wealth_level")
+    data object Wallet : Screen("wallet")
+    data object Vip : Screen("vip")
 
     data object Room : Screen("room/{roomId}") {
         fun createRoute(roomId: String): String = "room/$roomId"
@@ -116,7 +123,9 @@ fun AuraNavGraph(
     currentThemeMode: AppThemeMode,
     followedUserIds: Set<String>,
     chatThreads: List<ChatThread>,
-    roomModerationMap: Map<String, RoomModerationState>
+    roomModerationMap: Map<String, RoomModerationState>,
+    walletHistory: List<WalletTransaction>,
+    backpackItemIds: Set<String>
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -637,8 +646,64 @@ fun AuraNavGraph(
                             )
                         )
                     },
+                    onOpenWealthLevel = {
+                        navController.navigate(Screen.WealthLevel.route)
+                    },
+                    onOpenWallet = {
+                        navController.navigate(Screen.Wallet.route)
+                    },
+                    onOpenVip = {
+                        navController.navigate(Screen.Vip.route)
+                    },
+                    onOpenShop = {
+                        Toast.makeText(context, "Shop Hissa 2 me aa raha hai", Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenBackpack = {
+                        Toast.makeText(context, "Backpack Hissa 2 me aa raha hai", Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenDataCenter = {
+                        Toast.makeText(context, "Data Center Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenFamily = {
+                        Toast.makeText(context, "Family Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
+                    },
                     onOpenSettings = {
                         navController.navigate(Screen.Settings.route)
+                    }
+                )
+            }
+
+            composable(Screen.WealthLevel.route) {
+                WealthLevelScreen(
+                    profile = currentProfile,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable(Screen.Wallet.route) {
+                WalletScreen(
+                    profile = currentProfile,
+                    transactions = walletHistory,
+                    onBack = { navController.popBackStack() },
+                    onRechargePack = { pack ->
+                        coroutineScope.launch {
+                            userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.Vip.route) {
+                VipScreen(
+                    profile = currentProfile,
+                    onBack = { navController.popBackStack() },
+                    onBuyVip = { tier ->
+                        coroutineScope.launch {
+                            userPreferences.purchaseVip(tier)
+                        }
+                    },
+                    onOpenWallet = {
+                        navController.navigate(Screen.Wallet.route)
                     }
                 )
             }

@@ -348,10 +348,16 @@ fun GradientRingAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 96.dp,
     showOnlineDot: Boolean = false,
+    frameColors: List<Color>? = null,
     onClick: (() -> Unit)? = null
 ) {
     val colors = AuraTheme.colors
     val palette = AvatarPalettes[avatarIndex.mod(AvatarPalettes.size)]
+    val ringBrush = if (!frameColors.isNullOrEmpty()) {
+        Brush.linearGradient(frameColors)
+    } else {
+        AuraPrimaryBrush
+    }
     val initials = name.trim()
         .split(" ")
         .filter { it.isNotBlank() }
@@ -364,8 +370,8 @@ fun GradientRingAvatar(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
-                .background(AuraPrimaryBrush)
-                .padding(3.5.dp)
+                .background(ringBrush)
+                .padding(if (!frameColors.isNullOrEmpty()) 4.5.dp else 3.5.dp)
                 .clip(CircleShape)
                 .background(colors.background)
                 .padding(3.dp)

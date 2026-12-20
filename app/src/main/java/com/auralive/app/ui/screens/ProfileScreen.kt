@@ -69,6 +69,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AppThemeMode
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
@@ -93,14 +94,24 @@ fun ProfileScreen(
     onDiscoverClick: () -> Unit,
     onMessagesClick: () -> Unit,
     onEditProfile: () -> Unit,
+    onOpenWealthLevel: () -> Unit,
+    onOpenWallet: () -> Unit,
+    onOpenVip: () -> Unit,
+    onOpenShop: () -> Unit,
+    onOpenBackpack: () -> Unit,
+    onOpenDataCenter: () -> Unit,
+    onOpenFamily: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    fun showToast(msg: String) {
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+    val equippedFrameColors = remember(profile.equippedFrameId) {
+        ProfileStoreData.shopItems
+            .firstOrNull { it.id == profile.equippedFrameId }
+            ?.colorHexList
+            ?.map { Color(it) }
     }
 
     Scaffold(
@@ -126,7 +137,7 @@ fun ProfileScreen(
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Top Header Bar with Aura Live branding and Theme Switcher
+                // Top Header Bar
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -151,7 +162,7 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Profile Header Card (Edit Profile icon at top-right corner of card!)
+                // Profile Header Card (Edit Profile at top-right corner, clickable Lv badge -> Wealth Level)
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -163,7 +174,8 @@ fun ProfileScreen(
                             GradientRingAvatar(
                                 name = profile.name.ifBlank { "Aura User" },
                                 avatarIndex = profile.avatarIndex,
-                                size = 82.dp
+                                size = 82.dp,
+                                frameColors = equippedFrameColors
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))
@@ -184,13 +196,18 @@ fun ProfileScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    // UID: 1001 (Tap to copy)
                                     Surface(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(50))
                                             .clickable {
                                                 clipboardManager.setText(AnnotatedString(profile.uid))
-                                                showToast("UID copied: ${profile.uid}")
+                                                Toast
+                                                    .makeText(
+                                                        context,
+                                                        "UID copied: ${profile.uid}",
+                                                        Toast.LENGTH_SHORT
+                                                    )
+                                                    .show()
                                             },
                                         shape = RoundedCornerShape(50),
                                         color = colors.statContainerBackground,
@@ -216,19 +233,21 @@ fun ProfileScreen(
                                         }
                                     }
 
-                                    // Level Pill
+                                    // Clickable Wealth Level Badge
                                     Row(
                                         modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
                                             .background(
                                                 brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
                                                 shape = RoundedCornerShape(50)
                                             )
+                                            .clickable(onClick = onOpenWealthLevel)
                                             .padding(horizontal = 9.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Star,
-                                            contentDescription = null,
+                                            contentDescription = "Wealth Level",
                                             tint = colors.onGradient,
                                             modifier = Modifier.size(12.dp)
                                         )
@@ -255,7 +274,6 @@ fun ProfileScreen(
                             }
                         }
 
-                        // Edit Profile button at top-right corner of the profile card
                         IconButton(
                             onClick = onEditProfile,
                             modifier = Modifier
@@ -277,7 +295,6 @@ fun ProfileScreen(
                     HorizontalDivider(color = colors.divider)
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Social Stats Row
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceEvenly
@@ -290,115 +307,26 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Diamond Wallet Banner (Only Diamonds, No Coins)
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .shadow(
-                            elevation = if (colors.isDark) 8.dp else 6.dp,
-                            shape = RoundedCornerShape(20.dp),
-                            ambientColor = AuraPurple.copy(alpha = 0.25f),
-                            spotColor = AuraPink.copy(alpha = 0.25f)
-                        )
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showToast("Diamond Wallet: ${profile.diamonds} Diamonds") },
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.Transparent
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                brush = Brush.horizontalGradient(
-                                    listOf(
-                                        Color(0xFF1D1538),
-                                        Color(0xFF341A5E),
-                                        Color(0xFF531E63)
-                                    )
-                                )
-                            )
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(AuraCyan.copy(alpha = 0.22f), CircleShape)
-                                    .border(1.dp, AuraCyan.copy(alpha = 0.5f), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Diamond,
-                                    contentDescription = "Diamonds",
-                                    tint = AuraCyan,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column {
-                                Text(
-                                    text = "Diamond Wallet",
-                                    color = colors.onGradient,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Gifts aur rooms ke liye",
-                                    color = colors.onGradient.copy(alpha = 0.78f),
-                                    style = MaterialTheme.typography.labelMedium
-                                )
-                            }
-                        }
-
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = profile.diamonds.toString(),
-                                color = colors.onGradient,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                text = "Diamonds",
-                                color = AuraCyan,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                // VIP & Wealth Level 2-Column Cards
+                // Compact Wallet + VIP in ONE equal 50/50 row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    FeatureBannerCard(
+                    CompactWalletCard(
                         modifier = Modifier.weight(1f),
-                        title = "VIP",
-                        subtitle = "Not obtained",
-                        icon = Icons.Rounded.WorkspacePremium,
-                        gradientColors = listOf(Color(0xFF47331D), Color(0xFF8C6226)),
-                        onClick = { showToast("VIP system jald aa raha hai") }
+                        diamonds = profile.diamonds,
+                        onClick = onOpenWallet
                     )
-                    FeatureBannerCard(
+                    CompactVipCard(
                         modifier = Modifier.weight(1f),
-                        title = "Wealth Level",
-                        subtitle = "Lv.${profile.level}",
-                        icon = Icons.Rounded.Star,
-                        gradientColors = listOf(Color(0xFF0A4D38), Color(0xFF158F5F)),
-                        onClick = {
-                            showToast("Wealth Level ${profile.level} — Live rooms me active rahne par badhta hai")
-                        }
+                        vipLevel = profile.vipLevel,
+                        onClick = onOpenVip
                     )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Shortcut Grid Card: Shop, Backpack, Data Center, Family + Settings (2nd row)
+                // Shortcut Grid Card: Shop, Backpack, Data Center, Family + Settings
                 GlassCard(
                     cornerRadius = 20.dp,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 16.dp)
@@ -411,25 +339,25 @@ fun ProfileScreen(
                             icon = Icons.Rounded.ShoppingBag,
                             label = "Shop",
                             accentColor = Color(0xFF22C55E),
-                            onClick = { showToast("Shop jald aa raha hai") }
+                            onClick = onOpenShop
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Backpack,
                             label = "Backpack",
                             accentColor = AuraPurple,
-                            onClick = { showToast("Backpack jald aa raha hai") }
+                            onClick = onOpenBackpack
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Insights,
                             label = "Data Center",
                             accentColor = AuraCyan,
-                            onClick = { showToast("Data Center jald aa raha hai") }
+                            onClick = onOpenDataCenter
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Groups,
                             label = "Family",
                             accentColor = AuraOrange,
-                            onClick = { showToast("Family system jald aa raha hai") }
+                            onClick = onOpenFamily
                         )
                     }
 
@@ -458,12 +386,68 @@ fun ProfileScreen(
 }
 
 @Composable
-private fun FeatureBannerCard(
+private fun CompactWalletCard(
     modifier: Modifier = Modifier,
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    gradientColors: List<Color>,
+    diamonds: Int,
+    onClick: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+
+    Surface(
+        modifier = modifier
+            .shadow(
+                elevation = if (colors.isDark) 6.dp else 5.dp,
+                shape = shape,
+                ambientColor = AuraPurple.copy(alpha = 0.18f),
+                spotColor = AuraPurple.copy(alpha = 0.20f)
+            )
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        color = Color.Transparent
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF1D1538), Color(0xFF391B66), Color(0xFF5A1E6B))
+                    )
+                )
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            Text(
+                text = "Wallet",
+                color = colors.onGradient.copy(alpha = 0.90f),
+                style = MaterialTheme.typography.labelLarge
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Diamond,
+                    contentDescription = "Diamonds",
+                    tint = AuraCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = diamonds.toString(),
+                    color = colors.onGradient,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactVipCard(
+    modifier: Modifier = Modifier,
+    vipLevel: Int,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -485,20 +469,22 @@ private fun FeatureBannerCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(gradientColors))
-                .padding(horizontal = 12.dp, vertical = 14.dp),
+                .background(
+                    Brush.horizontalGradient(listOf(Color(0xFF47331D), Color(0xFF8C6226)))
+                )
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = title,
+                    text = "VIP",
                     color = colors.onGradient.copy(alpha = 0.90f),
                     style = MaterialTheme.typography.labelLarge
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = subtitle,
+                    text = if (vipLevel > 0) "VIP $vipLevel" else "Not obtained",
                     color = colors.onGradient,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -509,15 +495,15 @@ private fun FeatureBannerCard(
             Spacer(modifier = Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = icon,
-                    contentDescription = title,
+                    imageVector = Icons.Rounded.WorkspacePremium,
+                    contentDescription = "VIP",
                     tint = colors.onGradient,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }

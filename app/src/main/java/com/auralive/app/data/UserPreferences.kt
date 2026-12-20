@@ -40,7 +40,13 @@ data class UserProfile(
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
     val level: Int = 1,
+    val wealthXp: Int = 40,
     val diamonds: Int = 100,
+    val vipLevel: Int = 0,
+    val ownedVipLevels: Set<Int> = emptySet(),
+    val equippedFrameId: String? = null,
+    val equippedEntryId: String? = null,
+    val equippedBubbleId: String? = null,
     val followers: Int = 0,
     val following: Int = 0,
     val friends: Int = 0
@@ -63,7 +69,15 @@ class UserPreferences(private val context: Context) {
         val INTERESTS = stringSetPreferencesKey("interests")
         val AVATAR_INDEX = intPreferencesKey("avatar_index")
         val LEVEL = intPreferencesKey("level")
+        val WEALTH_XP = intPreferencesKey("wealth_xp")
         val DIAMONDS = intPreferencesKey("diamonds")
+        val VIP_LEVEL = intPreferencesKey("vip_level")
+        val OWNED_VIP_LEVELS = stringSetPreferencesKey("owned_vip_levels")
+        val EQUIPPED_FRAME_ID = stringPreferencesKey("equipped_frame_id")
+        val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
+        val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
+        val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
+        val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
         val FRIENDS = intPreferencesKey("friends")
@@ -95,8 +109,20 @@ class UserPreferences(private val context: Context) {
         decodeRoomModeration(rawJson)
     }
 
+    val walletHistoryFlow: Flow<List<WalletTransaction>> = context.auraDataStore.data.map { prefs ->
+        val rawJson = prefs[Keys.WALLET_HISTORY_JSON] ?: return@map emptyList()
+        decodeWalletHistory(rawJson)
+    }
+
+    val backpackItemIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
+        prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+    }
+
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
         val rawUid = prefs[Keys.UID].orEmpty().removePrefix("AURA").ifBlank { "1001" }
+        val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet())
+            .mapNotNull { it.toIntOrNull() }
+            .toSet()
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
@@ -107,7 +133,13 @@ class UserPreferences(private val context: Context) {
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             level = prefs[Keys.LEVEL] ?: 1,
+            wealthXp = prefs[Keys.WEALTH_XP] ?: 40,
             diamonds = prefs[Keys.DIAMONDS] ?: 100,
+            vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
+            ownedVipLevels = ownedVips,
+            equippedFrameId = prefs[Keys.EQUIPPED_FRAME_ID],
+            equippedEntryId = prefs[Keys.EQUIPPED_ENTRY_ID],
+            equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
             following = prefs[Keys.FOLLOWING] ?: 0,
             friends = prefs[Keys.FRIENDS] ?: 0
@@ -118,6 +150,46 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.storageValue
         }
+    }
+
+    suspend fun rechargeDiamonds(amount: Int, packLabel: String) {
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            prefs[Keys.DIAMONDS] = currentDiamonds + amount
+            val currentXp = prefs[Keys.WEALTH_XP] ?: 40
+            val newXp = currentXp + amount
+            prefs[Keys.WEALTH_XP] = newXp
+            prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+            appendWalletTransaction(
+                prefs = prefs,
+                title = "Recharge ($packLabel)",
+                amountDelta = amount
+            )
+        }
+    }
+
+    suspend fun purchaseVip(vipTier: VipTier): Boolean {
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            if (currentDiamonds >= vipTier.priceDiamonds) {
+                prefs[Keys.DIAMONDS] = currentDiamonds - vipTier.priceDiamonds
+                val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
+                owned.add(vipTier.level.toString())
+                prefs[Keys.OWNED_VIP_LEVELS] = owned
+                prefs[Keys.VIP_LEVEL] = maxOf(prefs[Keys.VIP_LEVEL] ?: 0, vipTier.level)
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + vipTier.priceDiamonds
+                prefs[Keys.WEALTH_XP] = newXp
+                prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+                appendWalletTransaction(
+                    prefs = prefs,
+                    title = "VIP ${vipTier.level} Kharidari",
+                    amountDelta = -vipTier.priceDiamonds
+                )
+                success = true
+            }
+        }
+        return success
     }
 
     suspend fun toggleFollowUser(userId: String) {
@@ -167,7 +239,8 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
-            if (prefs[Keys.DIAMONDS] == null || prefs[Keys.DIAMONDS] == 0) prefs[Keys.DIAMONDS] = 100
+            if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 40
+            if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 100
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
@@ -185,13 +258,80 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.INTERESTS)
             prefs.remove(Keys.AVATAR_INDEX)
             prefs.remove(Keys.LEVEL)
+            prefs.remove(Keys.WEALTH_XP)
             prefs.remove(Keys.DIAMONDS)
+            prefs.remove(Keys.VIP_LEVEL)
+            prefs.remove(Keys.OWNED_VIP_LEVELS)
+            prefs.remove(Keys.EQUIPPED_FRAME_ID)
+            prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+            prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
+            prefs.remove(Keys.BACKPACK_ITEM_IDS)
+            prefs.remove(Keys.WALLET_HISTORY_JSON)
             prefs.remove(Keys.FOLLOWERS)
             prefs.remove(Keys.FOLLOWING)
             prefs.remove(Keys.FRIENDS)
             prefs.remove(Keys.FOLLOWED_USER_IDS)
             prefs.remove(Keys.CHAT_THREADS_JSON)
             prefs.remove(Keys.ROOM_MODERATION_JSON)
+        }
+    }
+
+    private fun computeLevelForXp(xp: Int): Int {
+        return ProfileStoreData.wealthLevels
+            .lastOrNull { xp >= it.requiredXp }
+            ?.level ?: 1
+    }
+
+    private fun appendWalletTransaction(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        title: String,
+        amountDelta: Int
+    ) {
+        val current = decodeWalletHistory(prefs[Keys.WALLET_HISTORY_JSON] ?: "[]")
+        val next = listOf(
+            WalletTransaction(
+                id = "tx_${System.currentTimeMillis()}",
+                title = title,
+                amountDelta = amountDelta,
+                timeLabel = "Abhi"
+            )
+        ) + current
+        prefs[Keys.WALLET_HISTORY_JSON] = encodeWalletHistory(next.take(40))
+    }
+
+    private fun encodeWalletHistory(list: List<WalletTransaction>): String {
+        val arr = JSONArray()
+        list.forEach { tx ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", tx.id)
+                    put("title", tx.title)
+                    put("amountDelta", tx.amountDelta)
+                    put("timeLabel", tx.timeLabel)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeWalletHistory(json: String): List<WalletTransaction> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        WalletTransaction(
+                            id = o.getString("id"),
+                            title = o.getString("title"),
+                            amountDelta = o.getInt("amountDelta"),
+                            timeLabel = o.getString("timeLabel")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

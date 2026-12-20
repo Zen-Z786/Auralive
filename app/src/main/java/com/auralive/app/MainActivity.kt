@@ -46,6 +46,8 @@ class MainActivity : ComponentActivity() {
             val followedIdsState by userPreferences.followedUserIdsFlow.collectAsState(initial = null)
             val chatThreadsState by userPreferences.chatThreadsFlow.collectAsState(initial = null)
             val roomModerationState by userPreferences.roomModerationFlow.collectAsState(initial = null)
+            val walletHistoryState by userPreferences.walletHistoryFlow.collectAsState(initial = null)
+            val backpackIdsState by userPreferences.backpackItemIdsFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
             val isDark = isThemeDark(activeThemeMode)
@@ -76,7 +78,9 @@ class MainActivity : ComponentActivity() {
                 val followedIds = followedIdsState
                 val chatThreads = chatThreadsState
                 val roomModerationMap = roomModerationState
-                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null) {
+                val walletHistory = walletHistoryState
+                val backpackIds = backpackIdsState
+                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -92,7 +96,9 @@ class MainActivity : ComponentActivity() {
                         currentThemeMode = activeThemeMode,
                         followedUserIds = followedIds,
                         chatThreads = chatThreads,
-                        roomModerationMap = roomModerationMap
+                        roomModerationMap = roomModerationMap,
+                        walletHistory = walletHistory,
+                        backpackItemIds = backpackIds
                     )
                 }
             }
