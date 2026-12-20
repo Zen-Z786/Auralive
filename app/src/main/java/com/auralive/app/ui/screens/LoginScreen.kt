@@ -35,9 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -50,7 +48,6 @@ import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraTheme
 
 @Composable
@@ -89,21 +86,9 @@ fun LoginScreen(
         ) {
             Spacer(modifier = Modifier.height(12.dp))
 
-            AuraLogo(size = 104.dp)
+            AuraLogo(size = 164.dp, includeWordmark = true)
 
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Aura Live",
-                style = MaterialTheme.typography.headlineLarge.merge(
-                    TextStyle(
-                        brush = Brush.horizontalGradient(AuraGradientColors)
-                    )
-                ),
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = "Live Voice Chat, Naye Dost Banao",

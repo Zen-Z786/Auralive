@@ -134,7 +134,7 @@ fun ProfileScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        AuraLogo(size = 34.dp, animate = false)
+                        AuraLogo(size = 38.dp, includeWordmark = false, animate = false)
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Aura Live",

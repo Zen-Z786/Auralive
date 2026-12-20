@@ -65,7 +65,7 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center
                         ) {
-                            AuraLogo(size = 96.dp)
+                            AuraLogo(size = 156.dp, includeWordmark = true)
                         }
                     }
                 } else {

@@ -106,7 +106,7 @@ fun OtpScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            AuraLogo(size = 80.dp)
+            AuraLogo(size = 92.dp, includeWordmark = false)
 
             Spacer(modifier = Modifier.height(16.dp))
 
