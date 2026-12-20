@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -178,7 +179,7 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             // 2 Tabs: User ID & Room ID (selected tab in gradient)
-            GlassCard(cornerRadius = 18.dp, contentPadding = 6.dp) {
+            GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -207,7 +208,7 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             // Main Search Card
-            GlassCard(cornerRadius = 24.dp, contentPadding = 18.dp) {
+            GlassCard(cornerRadius = 24.dp, contentPadding = PaddingValues(18.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (isRoomTab) "Room ki ID daalo" else "User ki UID daalo",
@@ -287,7 +288,7 @@ fun SearchScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             // Previously Searched IDs Card
-            GlassCard(cornerRadius = 22.dp, contentPadding = 16.dp) {
+            GlassCard(cornerRadius = 22.dp, contentPadding = PaddingValues(16.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
