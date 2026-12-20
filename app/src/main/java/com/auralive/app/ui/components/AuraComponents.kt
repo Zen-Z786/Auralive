@@ -36,39 +36,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.auralive.app.ui.theme.AuraBgDeep
-import com.auralive.app.ui.theme.AuraBgElevated
-import com.auralive.app.ui.theme.AuraBorderBrush
-import com.auralive.app.ui.theme.AuraCardBorder
-import com.auralive.app.ui.theme.AuraCardGlass
-import com.auralive.app.ui.theme.AuraCyan
-import com.auralive.app.ui.theme.AuraError
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
-import com.auralive.app.ui.theme.AuraTextMuted
-import com.auralive.app.ui.theme.AuraTextPrimary
-import com.auralive.app.ui.theme.AuraTextSecondary
+import com.auralive.app.ui.theme.AuraTheme
 
 @Composable
 fun AuraBackground(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val colors = AuraTheme.colors
+    val alphaScale = colors.orbAlphaScale
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AuraBgDeep)
+            .background(colors.background)
     ) {
-        // Ambient glowing orbs for dark premium live-room vibe
         Box(
             modifier = Modifier
                 .size(260.dp)
@@ -76,7 +71,7 @@ fun AuraBackground(
                 .blur(90.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        colors = listOf(AuraPurple.copy(alpha = 0.35f), Color.Transparent)
+                        colors = listOf(AuraPurple.copy(alpha = 0.34f * alphaScale), Color.Transparent)
                     ),
                     shape = CircleShape
                 )
@@ -89,7 +84,7 @@ fun AuraBackground(
                 .blur(95.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        colors = listOf(AuraPink.copy(alpha = 0.28f), Color.Transparent)
+                        colors = listOf(AuraPink.copy(alpha = 0.28f * alphaScale), Color.Transparent)
                     ),
                     shape = CircleShape
                 )
@@ -102,7 +97,7 @@ fun AuraBackground(
                 .blur(100.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        colors = listOf(AuraOrange.copy(alpha = 0.22f), Color.Transparent)
+                        colors = listOf(AuraOrange.copy(alpha = 0.22f * alphaScale), Color.Transparent)
                     ),
                     shape = CircleShape
                 )
@@ -115,20 +110,45 @@ fun AuraBackground(
 fun GlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 24.dp,
-    borderBrush: Brush = AuraBorderBrush,
     contentPadding: PaddingValues = PaddingValues(20.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = AuraTheme.colors
+    val shape = RoundedCornerShape(cornerRadius)
+    val borderBrush = if (colors.isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                AuraPurple.copy(alpha = 0.55f),
+                AuraPink.copy(alpha = 0.45f),
+                AuraOrange.copy(alpha = 0.40f)
+            )
+        )
+    } else {
+        SolidColor(colors.cardBorder)
+    }
+
+    val shadowModifier = if (colors.cardShadowElevation > 0.dp) {
+        Modifier.shadow(
+            elevation = colors.cardShadowElevation,
+            shape = shape,
+            ambientColor = AuraPurple.copy(alpha = 0.14f),
+            spotColor = AuraPurple.copy(alpha = 0.18f)
+        )
+    } else {
+        Modifier
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .then(shadowModifier)
             .border(
                 width = 1.dp,
                 brush = borderBrush,
-                shape = RoundedCornerShape(cornerRadius)
+                shape = shape
             ),
-        shape = RoundedCornerShape(cornerRadius),
-        color = AuraCardGlass
+        shape = shape,
+        color = colors.cardBackground
     ) {
         Column(
             modifier = Modifier.padding(contentPadding),
@@ -145,6 +165,8 @@ fun AuraGradientButton(
     enabled: Boolean = true,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
+    val onGradientColor = AuraTheme.colors.onGradient
+
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -155,7 +177,7 @@ fun AuraGradientButton(
         colors = ButtonDefaults.buttonColors(
             containerColor = Color.Transparent,
             disabledContainerColor = Color.Transparent,
-            contentColor = AuraTextPrimary
+            contentColor = onGradientColor
         ),
         contentPadding = PaddingValues(0.dp)
     ) {
@@ -168,8 +190,8 @@ fun AuraGradientButton(
                     } else {
                         Brush.horizontalGradient(
                             listOf(
-                                AuraPurple.copy(alpha = 0.4f),
-                                AuraPink.copy(alpha = 0.4f)
+                                AuraPurple.copy(alpha = 0.45f),
+                                AuraPink.copy(alpha = 0.45f)
                             )
                         )
                     },
@@ -188,7 +210,7 @@ fun AuraGradientButton(
                 Text(
                     text = text,
                     style = MaterialTheme.typography.labelLarge,
-                    color = AuraTextPrimary
+                    color = onGradientColor
                 )
             }
         }
@@ -200,19 +222,33 @@ fun AuraGlassButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    borderColor: Color = AuraCardBorder,
-    contentColor: Color = AuraTextPrimary,
+    borderColor: Color = AuraTheme.colors.cardBorder,
+    contentColor: Color = AuraTheme.colors.textPrimary,
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
+    val colors = AuraTheme.colors
+    val shape = RoundedCornerShape(16.dp)
+    val shadowModifier = if (!colors.isDark) {
+        Modifier.shadow(
+            elevation = 3.dp,
+            shape = shape,
+            ambientColor = AuraPurple.copy(alpha = 0.10f),
+            spotColor = AuraPurple.copy(alpha = 0.12f)
+        )
+    } else {
+        Modifier
+    }
+
     OutlinedButton(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .height(52.dp),
-        shape = RoundedCornerShape(16.dp),
+            .height(52.dp)
+            .then(shadowModifier),
+        shape = shape,
         border = BorderStroke(1.dp, borderColor),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = AuraCardGlass,
+            containerColor = colors.cardBackground,
             contentColor = contentColor
         )
     ) {
@@ -249,13 +285,15 @@ fun AuraInputField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
+    val colors = AuraTheme.colors
+
     Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text(label) },
-            placeholder = { Text(placeholder, color = AuraTextMuted) },
+            placeholder = { Text(placeholder, color = colors.textMuted) },
             leadingIcon = leadingContent,
             isError = isError,
             singleLine = singleLine,
@@ -265,25 +303,28 @@ fun AuraInputField(
             keyboardActions = keyboardActions,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = AuraBgElevated.copy(alpha = 0.72f),
-                unfocusedContainerColor = AuraBgElevated.copy(alpha = 0.50f),
-                errorContainerColor = AuraError.copy(alpha = 0.08f),
-                focusedBorderColor = AuraPink,
-                unfocusedBorderColor = AuraCardBorder,
-                errorBorderColor = AuraError,
-                focusedTextColor = AuraTextPrimary,
-                unfocusedTextColor = AuraTextPrimary,
-                focusedLabelColor = AuraPink,
-                unfocusedLabelColor = AuraTextSecondary,
-                cursorColor = AuraOrange
+                focusedContainerColor = colors.inputBackground,
+                unfocusedContainerColor = colors.inputBackground,
+                errorContainerColor = colors.error.copy(alpha = 0.08f),
+                focusedBorderColor = colors.accentPink,
+                unfocusedBorderColor = colors.cardBorder,
+                errorBorderColor = colors.error,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                errorTextColor = colors.textPrimary,
+                focusedLabelColor = colors.accentPink,
+                unfocusedLabelColor = colors.textSecondary,
+                errorLabelColor = colors.error,
+                cursorColor = colors.accentOrange
             )
         )
         if (!errorText.isNullOrBlank()) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = errorText,
-                color = AuraError,
+                color = colors.error,
                 style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 6.dp)
             )
         }
@@ -307,6 +348,7 @@ fun GradientRingAvatar(
     size: Dp = 96.dp,
     onClick: (() -> Unit)? = null
 ) {
+    val colors = AuraTheme.colors
     val palette = AvatarPalettes[avatarIndex.mod(AvatarPalettes.size)]
     val initials = name.trim()
         .split(" ")
@@ -322,7 +364,7 @@ fun GradientRingAvatar(
             .background(AuraPrimaryBrush)
             .padding(3.5.dp)
             .clip(CircleShape)
-            .background(AuraBgDeep)
+            .background(colors.background)
             .padding(3.dp)
             .clip(CircleShape)
             .background(Brush.linearGradient(palette))
@@ -333,7 +375,7 @@ fun GradientRingAvatar(
     ) {
         Text(
             text = initials,
-            color = AuraTextPrimary,
+            color = colors.onGradient,
             fontSize = (size.value * 0.34f).sp,
             fontWeight = FontWeight.ExtraBold
         )
@@ -344,17 +386,18 @@ fun GradientRingAvatar(
 fun AuraTagPill(
     text: String,
     modifier: Modifier = Modifier,
-    accentColor: Color = AuraCyan
+    accentColor: Color = AuraTheme.colors.accentCyan
 ) {
+    val colors = AuraTheme.colors
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
-        color = accentColor.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+        color = accentColor.copy(alpha = if (colors.isDark) 0.14f else 0.10f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
     ) {
         Text(
             text = text,
-            color = AuraTextPrimary,
+            color = colors.textPrimary,
             style = MaterialTheme.typography.labelMedium,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
         )

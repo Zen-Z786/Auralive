@@ -14,6 +14,18 @@ import kotlinx.coroutines.flow.map
 
 private val Context.auraDataStore: DataStore<Preferences> by preferencesDataStore(name = "aura_live_prefs")
 
+enum class AppThemeMode(val storageValue: String, val label: String) {
+    SYSTEM("system", "System"),
+    DARK("dark", "Dark"),
+    LIGHT("light", "Light");
+
+    companion object {
+        fun fromStorage(value: String?): AppThemeMode {
+            return entries.firstOrNull { it.storageValue == value } ?: SYSTEM
+        }
+    }
+}
+
 data class UserProfile(
     val isLoggedIn: Boolean = false,
     val phone: String = "",
@@ -50,6 +62,11 @@ class UserPreferences(private val context: Context) {
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
         val FRIENDS = intPreferencesKey("friends")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+    }
+
+    val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
+        AppThemeMode.fromStorage(prefs[Keys.THEME_MODE])
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -70,6 +87,12 @@ class UserPreferences(private val context: Context) {
             following = prefs[Keys.FOLLOWING] ?: 0,
             friends = prefs[Keys.FRIENDS] ?: 0
         )
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.THEME_MODE] = mode.storageValue
+        }
     }
 
     suspend fun saveProfile(
@@ -104,7 +127,21 @@ class UserPreferences(private val context: Context) {
 
     suspend fun clearSession() {
         context.auraDataStore.edit { prefs ->
-            prefs.clear()
+            prefs.remove(Keys.IS_LOGGED_IN)
+            prefs.remove(Keys.PHONE)
+            prefs.remove(Keys.LOGIN_METHOD)
+            prefs.remove(Keys.NAME)
+            prefs.remove(Keys.USERNAME)
+            prefs.remove(Keys.BIO)
+            prefs.remove(Keys.AURA_ID)
+            prefs.remove(Keys.INTERESTS)
+            prefs.remove(Keys.AVATAR_INDEX)
+            prefs.remove(Keys.LEVEL)
+            prefs.remove(Keys.COINS)
+            prefs.remove(Keys.DIAMONDS)
+            prefs.remove(Keys.FOLLOWERS)
+            prefs.remove(Keys.FOLLOWING)
+            prefs.remove(Keys.FRIENDS)
         }
     }
 }

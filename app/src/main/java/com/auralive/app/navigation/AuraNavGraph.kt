@@ -8,6 +8,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.screens.LoginScreen
@@ -34,7 +35,8 @@ sealed class Screen(val route: String) {
 @Composable
 fun AuraNavGraph(
     userPreferences: UserPreferences,
-    currentProfile: UserProfile
+    currentProfile: UserProfile,
+    currentThemeMode: AppThemeMode
 ) {
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
@@ -157,6 +159,12 @@ fun AuraNavGraph(
         composable(Screen.Profile.route) {
             ProfileScreen(
                 profile = currentProfile,
+                themeMode = currentThemeMode,
+                onThemeModeChange = { newMode ->
+                    coroutineScope.launch {
+                        userPreferences.setThemeMode(newMode)
+                    }
+                },
                 onEditProfile = {
                     navController.navigate(
                         Screen.ProfileSetup.createRoute(

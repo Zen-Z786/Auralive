@@ -49,15 +49,7 @@ import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AuraTagPill
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.theme.AuraBgElevated
-import com.auralive.app.ui.theme.AuraCardBorder
-import com.auralive.app.ui.theme.AuraCardGlass
-import com.auralive.app.ui.theme.AuraCyan
-import com.auralive.app.ui.theme.AuraError
-import com.auralive.app.ui.theme.AuraOrange
-import com.auralive.app.ui.theme.AuraPink
-import com.auralive.app.ui.theme.AuraTextPrimary
-import com.auralive.app.ui.theme.AuraTextSecondary
+import com.auralive.app.ui.theme.AuraTheme
 
 private const val DEMO_OTP = "1234"
 
@@ -67,6 +59,7 @@ fun OtpScreen(
     onBack: () -> Unit,
     onOtpVerified: () -> Unit
 ) {
+    val colors = AuraTheme.colors
     var otpValue by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val focusManager = LocalFocusManager.current
@@ -100,13 +93,13 @@ fun OtpScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .size(44.dp)
-                        .background(AuraCardGlass, CircleShape)
-                        .border(1.dp, AuraCardBorder, CircleShape)
+                        .background(colors.cardBackground, CircleShape)
+                        .border(1.dp, colors.cardBorder, CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Back",
-                        tint = AuraTextPrimary
+                        tint = colors.textPrimary
                     )
                 }
             }
@@ -120,7 +113,7 @@ fun OtpScreen(
             Text(
                 text = "OTP Verify Karo",
                 style = MaterialTheme.typography.headlineMedium,
-                color = AuraTextPrimary
+                color = colors.textPrimary
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -128,7 +121,7 @@ fun OtpScreen(
             Text(
                 text = "+91 $phone par 4-digit OTP bheja gaya hai",
                 style = MaterialTheme.typography.bodyMedium,
-                color = AuraTextSecondary,
+                color = colors.textSecondary,
                 textAlign = TextAlign.Center
             )
 
@@ -136,7 +129,7 @@ fun OtpScreen(
 
             AuraTagPill(
                 text = "Demo OTP: 1234",
-                accentColor = AuraCyan
+                accentColor = colors.accentCyan
             )
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -145,7 +138,7 @@ fun OtpScreen(
                 Text(
                     text = "4-Digit Code Daalo",
                     style = MaterialTheme.typography.titleMedium,
-                    color = AuraTextPrimary
+                    color = colors.textPrimary
                 )
 
                 Spacer(modifier = Modifier.height(18.dp))
@@ -166,7 +159,7 @@ fun OtpScreen(
                     keyboardActions = KeyboardActions(
                         onDone = { verifyOtp() }
                     ),
-                    cursorBrush = SolidColor(AuraOrange),
+                    cursorBrush = SolidColor(colors.accentOrange),
                     decorationBox = {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -177,17 +170,17 @@ fun OtpScreen(
                                 val isFocused = otpValue.length == index ||
                                     (otpValue.length == 4 && index == 3)
                                 val borderColor = when {
-                                    errorMessage != null -> AuraError
-                                    isFocused -> AuraPink
-                                    char.isNotEmpty() -> AuraOrange.copy(alpha = 0.7f)
-                                    else -> AuraCardBorder
+                                    errorMessage != null -> colors.error
+                                    isFocused -> colors.accentPink
+                                    char.isNotEmpty() -> colors.accentOrange.copy(alpha = 0.75f)
+                                    else -> colors.cardBorder
                                 }
 
                                 Box(
                                     modifier = Modifier
                                         .size(width = 58.dp, height = 64.dp)
                                         .background(
-                                            color = AuraBgElevated.copy(alpha = 0.78f),
+                                            color = colors.inputBackground,
                                             shape = RoundedCornerShape(16.dp)
                                         )
                                         .border(
@@ -199,7 +192,7 @@ fun OtpScreen(
                                 ) {
                                     Text(
                                         text = if (char.isEmpty()) "•" else char,
-                                        color = if (char.isEmpty()) AuraTextSecondary.copy(alpha = 0.45f) else AuraTextPrimary,
+                                        color = if (char.isEmpty()) colors.textMuted else colors.textPrimary,
                                         fontSize = 24.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     )
@@ -213,7 +206,7 @@ fun OtpScreen(
                     Spacer(modifier = Modifier.height(14.dp))
                     Text(
                         text = errorMessage!!,
-                        color = AuraError,
+                        color = colors.error,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.fillMaxWidth(),
@@ -239,7 +232,7 @@ fun OtpScreen(
                 ) {
                     Text(
                         text = "Demo OTP: 1234 auto-fill karo",
-                        color = AuraCyan,
+                        color = colors.accentCyan,
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

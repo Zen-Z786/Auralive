@@ -1,5 +1,6 @@
 package com.auralive.app
 
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -7,35 +8,58 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
+import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.navigation.AuraNavGraph
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraLogo
-import com.auralive.app.ui.theme.AuraBgDeep
 import com.auralive.app.ui.theme.AuraLiveTheme
+import com.auralive.app.ui.theme.isThemeDark
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(AuraBgDeep.toArgb()),
-            navigationBarStyle = SystemBarStyle.dark(AuraBgDeep.toArgb())
-        )
+        enableEdgeToEdge()
 
         setContent {
-            AuraLiveTheme {
-                val userPreferences = remember { UserPreferences(applicationContext) }
-                val profileState by userPreferences.userProfileFlow.collectAsState(initial = null)
-                val profile = profileState
+            val userPreferences = remember { UserPreferences(applicationContext) }
+            val profileState by userPreferences.userProfileFlow.collectAsState(initial = null)
+            val themeModeState by userPreferences.themeModeFlow.collectAsState(initial = null)
 
-                if (profile == null) {
+            val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
+            val isDark = isThemeDark(activeThemeMode)
+
+            LaunchedEffect(isDark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT
+                        )
+                    },
+                    navigationBarStyle = if (isDark) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(
+                            AndroidColor.TRANSPARENT,
+                            AndroidColor.TRANSPARENT
+                        )
+                    }
+                )
+            }
+
+            AuraLiveTheme(themeMode = activeThemeMode) {
+                val profile = profileState
+                if (profile == null || themeModeState == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -47,7 +71,8 @@ class MainActivity : ComponentActivity() {
                 } else {
                     AuraNavGraph(
                         userPreferences = userPreferences,
-                        currentProfile = profile
+                        currentProfile = profile,
+                        currentThemeMode = activeThemeMode
                     )
                 }
             }

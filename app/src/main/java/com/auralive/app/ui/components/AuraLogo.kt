@@ -11,6 +11,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -23,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
+import com.auralive.app.ui.theme.AuraTheme
 import kotlin.math.sin
 
 @Composable
@@ -31,6 +34,8 @@ fun AuraLogo(
     size: Dp = 96.dp,
     animate: Boolean = true
 ) {
+    val logoInnerSurface = AuraTheme.colors.logoInnerSurface
+    val wavePrimary = AuraTheme.colors.onGradient
     val transition = rememberInfiniteTransition(label = "aura_logo")
 
     val rotation by if (animate) {
@@ -44,7 +49,7 @@ fun AuraLogo(
             label = "aura_rotation"
         )
     } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        remember { mutableFloatStateOf(0f) }
     }
 
     val wavePhase by if (animate) {
@@ -58,7 +63,7 @@ fun AuraLogo(
             label = "wave_phase"
         )
     } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        remember { mutableFloatStateOf(0f) }
     }
 
     val glowPulse by if (animate) {
@@ -72,7 +77,7 @@ fun AuraLogo(
             label = "glow_pulse"
         )
     } else {
-        androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+        remember { mutableFloatStateOf(1f) }
     }
 
     Canvas(modifier = modifier.size(size)) {
@@ -95,14 +100,14 @@ fun AuraLogo(
             center = center
         )
 
-        // Inner dark glass disc
+        // Inner dark disc so the glowing wave pops equally in Dark and Light themes
         drawCircle(
-            color = Color(0xFF140E29),
+            color = logoInnerSurface,
             radius = mainRadius,
             center = center
         )
 
-        // Outer soft halo ring + crisp rotating gradient ring
+        // Outer soft halo ring + crisp rotating purple-pink-orange aura ring
         rotate(degrees = rotation, pivot = center) {
             val ringBrush = Brush.sweepGradient(
                 colors = listOf(
@@ -119,7 +124,7 @@ fun AuraLogo(
                 brush = ringBrush,
                 radius = mainRadius + canvasMin * 0.035f,
                 center = center,
-                alpha = 0.25f,
+                alpha = 0.28f,
                 style = Stroke(width = canvasMin * 0.085f)
             )
 
@@ -137,7 +142,7 @@ fun AuraLogo(
         val barStroke = canvasMin * 0.048f
         val waveBrush = Brush.verticalGradient(
             colors = listOf(
-                Color.White,
+                wavePrimary,
                 Color(0xFFFBCFE8),
                 Color(0xFFFDBA74)
             )

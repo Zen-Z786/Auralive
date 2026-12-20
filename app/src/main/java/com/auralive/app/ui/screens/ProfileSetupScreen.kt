@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -56,15 +55,8 @@ import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
-import com.auralive.app.ui.theme.AuraBgDeep
-import com.auralive.app.ui.theme.AuraCardBorder
-import com.auralive.app.ui.theme.AuraCardGlass
 import com.auralive.app.ui.theme.AuraHorizontalBrush
-import com.auralive.app.ui.theme.AuraOrange
-import com.auralive.app.ui.theme.AuraPink
-import com.auralive.app.ui.theme.AuraPurple
-import com.auralive.app.ui.theme.AuraTextPrimary
-import com.auralive.app.ui.theme.AuraTextSecondary
+import com.auralive.app.ui.theme.AuraTheme
 
 private val InterestOptions = listOf(
     "Music",
@@ -89,6 +81,7 @@ fun ProfileSetupScreen(
         avatarIndex: Int
     ) -> Unit
 ) {
+    val colors = AuraTheme.colors
     var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
     var username by remember(initialProfile) { mutableStateOf(initialProfile.username) }
     var bio by remember(initialProfile) { mutableStateOf(initialProfile.bio) }
@@ -140,13 +133,13 @@ fun ProfileSetupScreen(
                         onClick = onBack,
                         modifier = Modifier
                             .size(42.dp)
-                            .background(AuraCardGlass, CircleShape)
-                            .border(1.dp, AuraCardBorder, CircleShape)
+                            .background(colors.cardBackground, CircleShape)
+                            .border(1.dp, colors.cardBorder, CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = AuraTextPrimary
+                            tint = colors.textPrimary
                         )
                     }
                 }
@@ -158,12 +151,12 @@ fun ProfileSetupScreen(
                     Text(
                         text = if (isEditMode) "Profile Edit Karo" else "Apna Profile Banao",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = AuraTextPrimary
+                        color = colors.textPrimary
                     )
                     Text(
                         text = "Voice rooms me apni pehchan set karo",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = AuraTextSecondary
+                        color = colors.textSecondary
                     )
                 }
             }
@@ -182,14 +175,14 @@ fun ProfileSetupScreen(
                         .size(34.dp)
                         .clip(CircleShape)
                         .background(AuraHorizontalBrush)
-                        .border(2.dp, AuraBgDeep, CircleShape)
+                        .border(2.dp, colors.background, CircleShape)
                         .clickable { avatarIndex = (avatarIndex + 1) % 6 },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Change Avatar Style",
-                        tint = AuraTextPrimary,
+                        tint = colors.onGradient,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -200,7 +193,7 @@ fun ProfileSetupScreen(
             Text(
                 text = "Avatar par tap karke style badlo",
                 style = MaterialTheme.typography.bodyMedium,
-                color = AuraTextSecondary
+                color = colors.textSecondary
             )
 
             Spacer(modifier = Modifier.height(18.dp))
@@ -220,7 +213,7 @@ fun ProfileSetupScreen(
                         Icon(
                             imageVector = Icons.Rounded.Person,
                             contentDescription = null,
-                            tint = AuraPurple
+                            tint = colors.accentPurple
                         )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -242,7 +235,7 @@ fun ProfileSetupScreen(
                         Icon(
                             imageVector = Icons.Rounded.AlternateEmail,
                             contentDescription = null,
-                            tint = AuraPink
+                            tint = colors.accentPink
                         )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
@@ -262,7 +255,7 @@ fun ProfileSetupScreen(
                         Icon(
                             imageVector = Icons.Rounded.Edit,
                             contentDescription = null,
-                            tint = AuraOrange
+                            tint = colors.accentOrange
                         )
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
@@ -273,13 +266,13 @@ fun ProfileSetupScreen(
                 Text(
                     text = "Apne Interests Chuno",
                     style = MaterialTheme.typography.titleMedium,
-                    color = AuraTextPrimary
+                    color = colors.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Pasandida topics select karo",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AuraTextSecondary
+                    color = colors.textSecondary
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -302,19 +295,17 @@ fun ProfileSetupScreen(
                                     }
                                 },
                             shape = RoundedCornerShape(50),
-                            color = if (isSelected) Color.Transparent else AuraCardGlass,
+                            color = if (isSelected) Color.Transparent else colors.statContainerBackground,
                             border = if (isSelected) {
                                 null
                             } else {
-                                BorderStroke(1.dp, AuraCardBorder)
+                                BorderStroke(1.dp, colors.cardBorder)
                             }
                         ) {
                             Box(
                                 modifier = if (isSelected) {
                                     Modifier.background(
-                                        brush = Brush.horizontalGradient(
-                                            listOf(AuraPurple, AuraPink, AuraOrange)
-                                        ),
+                                        brush = AuraHorizontalBrush,
                                         shape = RoundedCornerShape(50)
                                     )
                                 } else {
@@ -330,13 +321,13 @@ fun ProfileSetupScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
-                                            tint = AuraTextPrimary,
+                                            tint = colors.onGradient,
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
                                     Text(
                                         text = interest,
-                                        color = AuraTextPrimary,
+                                        color = if (isSelected) colors.onGradient else colors.textPrimary,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )

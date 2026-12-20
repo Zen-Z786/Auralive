@@ -3,33 +3,35 @@ package com.auralive.app.ui.theme
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
-val AuraBgDeep = Color(0xFF070510)
-val AuraBgSurface = Color(0xFF110D22)
-val AuraBgElevated = Color(0xFF191331)
-
-val AuraCardGlass = Color(0x16FFFFFF)
-val AuraCardGlassStrong = Color(0x22FFFFFF)
-val AuraCardBorder = Color(0x2EFFFFFF)
-
+// Shared Brand Gradients (Identical in Dark & Light themes)
 val AuraPurple = Color(0xFF8B5CF6)
 val AuraPink = Color(0xFFEC4899)
 val AuraOrange = Color(0xFFF97316)
-val AuraCyan = Color(0xFF22D3EE)
-val AuraGold = Color(0xFFFACC15)
-
-val AuraTextPrimary = Color(0xFFF9FAFB)
-val AuraTextSecondary = Color(0xFFB3AED0)
-val AuraTextMuted = Color(0xFF7D789B)
-val AuraError = Color(0xFFFF5C7A)
+val AuraCyan = Color(0xFF06B6D4)
+val AuraGold = Color(0xFFF59E0B)
 
 val AuraGradientColors = listOf(AuraPurple, AuraPink, AuraOrange)
-
 val AuraPrimaryBrush = Brush.linearGradient(colors = AuraGradientColors)
 val AuraHorizontalBrush = Brush.horizontalGradient(colors = AuraGradientColors)
-val AuraBorderBrush = Brush.linearGradient(
-    colors = listOf(
-        AuraPurple.copy(alpha = 0.55f),
-        AuraPink.copy(alpha = 0.45f),
-        AuraOrange.copy(alpha = 0.40f)
-    )
-)
+
+// Dark Theme Palette
+val AuraDarkBackground = Color(0xFF0B0614)
+val AuraDarkSurface = Color(0xFF140D24)
+val AuraDarkElevated = Color(0xFF1C1333)
+val AuraDarkCard = Color(0x16FFFFFF)
+val AuraDarkCardBorder = Color(0x30FFFFFF)
+val AuraDarkTextPrimary = Color(0xFFF9FAFB)
+val AuraDarkTextSecondary = Color(0xFFB3AED0)
+val AuraDarkTextMuted = Color(0xFF8680A6)
+val AuraDarkError = Color(0xFFFF5C7A)
+
+// Light Theme Palette
+val AuraLightBackground = Color(0xFFF7F3FF)
+val AuraLightSurface = Color(0xFFFFFFFF)
+val AuraLightElevated = Color(0xFFF1EBFB)
+val AuraLightCard = Color(0xFFFFFFFF)
+val AuraLightCardBorder = Color(0xFFE3DAF5)
+val AuraLightTextPrimary = Color(0xFF1A102E)
+val AuraLightTextSecondary = Color(0xFF5E5577)
+val AuraLightTextMuted = Color(0xFF7E7596)
+val AuraLightError = Color(0xFFDC2646)
