@@ -38,11 +38,14 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.auralive.app.audio.DummyVoiceEngine
 import com.auralive.app.audio.RoomMusicPlayer
+import com.auralive.app.data.AgencyState
+import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.DummyData
+import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomModerationState
@@ -62,19 +65,27 @@ import com.auralive.app.ui.components.CreateRoomSheet
 import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
+import com.auralive.app.ui.screens.AccountSecurityScreen
 import com.auralive.app.ui.screens.BackpackScreen
+import com.auralive.app.ui.screens.BlacklistScreen
 import com.auralive.app.ui.screens.ChatScreen
+import com.auralive.app.ui.screens.DataCenterScreen
 import com.auralive.app.ui.screens.DiscoverScreen
+import com.auralive.app.ui.screens.FamilyScreen
+import com.auralive.app.ui.screens.HelpFeedbackScreen
 import com.auralive.app.ui.screens.HomeScreen
 import com.auralive.app.ui.screens.LoginScreen
 import com.auralive.app.ui.screens.MessagesScreen
+import com.auralive.app.ui.screens.NotificationsSettingsScreen
 import com.auralive.app.ui.screens.OtpScreen
+import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SettingsScreen
 import com.auralive.app.ui.screens.ShopScreen
+import com.auralive.app.ui.screens.SoundQualityScreen
 import com.auralive.app.ui.screens.UserProfileScreen
 import com.auralive.app.ui.screens.VipScreen
 import com.auralive.app.ui.screens.WalletScreen
@@ -100,11 +111,19 @@ sealed class Screen(val route: String) {
     data object Messages : Screen("messages")
     data object Profile : Screen("profile")
     data object Settings : Screen("settings")
+    data object AccountSecurity : Screen("account_security")
+    data object PrivacySettings : Screen("privacy_settings")
+    data object Blacklist : Screen("blacklist")
+    data object NotificationsSettings : Screen("notifications_settings")
+    data object SoundQuality : Screen("sound_quality")
+    data object HelpFeedback : Screen("help_feedback")
     data object WealthLevel : Screen("wealth_level")
     data object Wallet : Screen("wallet")
     data object Vip : Screen("vip")
     data object Shop : Screen("shop")
     data object Backpack : Screen("backpack")
+    data object DataCenter : Screen("data_center")
+    data object Family : Screen("family")
 
     data object Room : Screen("room/{roomId}") {
         fun createRoute(roomId: String): String = "room/$roomId"
@@ -130,11 +149,15 @@ fun AuraNavGraph(
     chatThreads: List<ChatThread>,
     roomModerationMap: Map<String, RoomModerationState>,
     walletHistory: List<WalletTransaction>,
-    backpackItemIds: Set<String>
+    backpackItemIds: Set<String>,
+    agencyState: AgencyState,
+    appSettings: AppSettingsState,
+    feedbackList: List<FeedbackEntry>
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
+    val familyState by userPreferences.familyStateFlow.collectAsState(initial = null)
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
@@ -667,10 +690,10 @@ fun AuraNavGraph(
                         navController.navigate(Screen.Backpack.route)
                     },
                     onOpenDataCenter = {
-                        Toast.makeText(context, "Data Center Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
+                        navController.navigate(Screen.DataCenter.route)
                     },
                     onOpenFamily = {
-                        Toast.makeText(context, "Family Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
+                        navController.navigate(Screen.Family.route)
                     },
                     onOpenSettings = {
                         navController.navigate(Screen.Settings.route)
@@ -769,6 +792,24 @@ fun AuraNavGraph(
                             )
                         )
                     },
+                    onOpenAccountSecurity = {
+                        navController.navigate(Screen.AccountSecurity.route)
+                    },
+                    onOpenPrivacy = {
+                        navController.navigate(Screen.PrivacySettings.route)
+                    },
+                    onOpenBlacklist = {
+                        navController.navigate(Screen.Blacklist.route)
+                    },
+                    onOpenNotifications = {
+                        navController.navigate(Screen.NotificationsSettings.route)
+                    },
+                    onOpenSoundQuality = {
+                        navController.navigate(Screen.SoundQuality.route)
+                    },
+                    onOpenHelpFeedback = {
+                        navController.navigate(Screen.HelpFeedback.route)
+                    },
                     onLogout = {
                         closeActiveRoomCompletely()
                         coroutineScope.launch {
@@ -776,6 +817,137 @@ fun AuraNavGraph(
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0) { inclusive = true }
                             }
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.DataCenter.route) {
+                DataCenterScreen(
+                    profile = currentProfile,
+                    agencyState = agencyState,
+                    onBack = { navController.popBackStack() },
+                    onJoinAgency = { name, code ->
+                        coroutineScope.launch {
+                            userPreferences.joinAgency(name = name, code = code)
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.Family.route) {
+                FamilyScreen(
+                    familyState = familyState,
+                    onBack = { navController.popBackStack() },
+                    onCreateOrJoinFamily = { familyName ->
+                        coroutineScope.launch {
+                            userPreferences.createOrJoinFamily(
+                                familyName = familyName,
+                                userProfile = currentProfile
+                            )
+                        }
+                    },
+                    onCompleteTask = { taskId, points ->
+                        coroutineScope.launch {
+                            userPreferences.completeFamilyTask(taskId, points)
+                        }
+                    },
+                    onLeaveFamily = {
+                        coroutineScope.launch {
+                            userPreferences.leaveFamily()
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.AccountSecurity.route) {
+                AccountSecurityScreen(
+                    profile = currentProfile,
+                    onBack = { navController.popBackStack() },
+                    onLogout = {
+                        closeActiveRoomCompletely()
+                        coroutineScope.launch {
+                            userPreferences.clearSession()
+                            navController.navigate(Screen.Login.route) {
+                                popUpTo(0) { inclusive = true }
+                            }
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.PrivacySettings.route) {
+                PrivacySettingsScreen(
+                    settings = appSettings,
+                    onBack = { navController.popBackStack() },
+                    onUpdateSettings = { transform ->
+                        coroutineScope.launch {
+                            userPreferences.updateAppSettings(transform)
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.Blacklist.route) {
+                val blockedEntries = remember(roomModerationMap) {
+                    roomModerationMap.entries.flatMap { (roomId, state) ->
+                        state.blockedUsers.map { roomId to it }
+                    }
+                }
+                BlacklistScreen(
+                    blockedEntries = blockedEntries,
+                    onBack = { navController.popBackStack() },
+                    onUnblock = { roomId, userId ->
+                        if (activeRoomSession?.room?.id == roomId) {
+                            val msg = roomController.unblockUser(userId)
+                            if (msg != null) {
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                        } else {
+                            val currentMod = latestModerationMap[roomId] ?: RoomModerationState()
+                            val updatedMod = currentMod.copy(
+                                blockedUsers = currentMod.blockedUsers.filterNot { it.userId == userId }
+                            )
+                            coroutineScope.launch {
+                                userPreferences.saveRoomModeration(roomId, updatedMod)
+                            }
+                            Toast.makeText(context, "User unblock ho gaya", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.NotificationsSettings.route) {
+                NotificationsSettingsScreen(
+                    settings = appSettings,
+                    onBack = { navController.popBackStack() },
+                    onUpdateSettings = { transform ->
+                        coroutineScope.launch {
+                            userPreferences.updateAppSettings(transform)
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.SoundQuality.route) {
+                SoundQualityScreen(
+                    settings = appSettings,
+                    onBack = { navController.popBackStack() },
+                    onUpdateSettings = { transform ->
+                        coroutineScope.launch {
+                            userPreferences.updateAppSettings(transform)
+                        }
+                    }
+                )
+            }
+
+            composable(Screen.HelpFeedback.route) {
+                HelpFeedbackScreen(
+                    feedbackList = feedbackList,
+                    onBack = { navController.popBackStack() },
+                    onSubmitFeedback = { category, message ->
+                        coroutineScope.launch {
+                            userPreferences.submitFeedback(category, message)
                         }
                     }
                 )

@@ -74,14 +74,22 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
     onEditProfile: () -> Unit,
+    onOpenAccountSecurity: () -> Unit,
+    onOpenPrivacy: () -> Unit,
+    onOpenBlacklist: () -> Unit,
+    onOpenNotifications: () -> Unit,
+    onOpenSoundQuality: () -> Unit,
+    onOpenHelpFeedback: () -> Unit,
     onLogout: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
-    fun showComingSoon() {
-        Toast.makeText(context, "Coming Soon", Toast.LENGTH_SHORT).show()
+    val loginLabel = when (profile.loginMethod) {
+        "google" -> "Google Login"
+        "guest" -> "Guest Login"
+        else -> if (profile.phone.isNotBlank()) "+91 ${profile.phone}" else "Mobile OTP"
     }
 
     AuraBackground {
@@ -92,7 +100,6 @@ fun SettingsScreen(
                 .navigationBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 14.dp)
         ) {
-            // Top Bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -145,29 +152,29 @@ fun SettingsScreen(
                     SettingsRowItem(
                         icon = Icons.Rounded.Security,
                         title = "Account & Security",
-                        subtitle = if (profile.phone.isNotBlank()) "+91 ${profile.phone}" else "Demo Account",
+                        subtitle = loginLabel,
                         iconTint = colors.accentCyan,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenAccountSecurity
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Lock,
                         title = "Privacy Settings",
-                        subtitle = "Room & profile visibility",
+                        subtitle = "Profile, room entry aur message controls",
                         iconTint = colors.accentOrange,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenPrivacy
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Block,
                         title = "Blacklist",
-                        subtitle = "Blocked users manage karein",
+                        subtitle = "Blocked users dekhein aur unblock karein",
                         iconTint = colors.error,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenBlacklist
                     )
                 }
 
-                // App Preferences (Theme + Audio + Notifications)
+                // App Preferences
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                     Text(
                         text = "Preferences",
@@ -233,21 +240,21 @@ fun SettingsScreen(
                     SettingsRowItem(
                         icon = Icons.Rounded.NotificationsNone,
                         title = "Notifications",
-                        subtitle = "Message aur live alerts",
+                        subtitle = "Message, live aur family task switches",
                         iconTint = colors.accentPink,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenNotifications
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.GraphicEq,
                         title = "Voice & Sound Quality",
-                        subtitle = "Room audio settings",
+                        subtitle = "Awaaz ki quality aur volume slider",
                         iconTint = colors.accentPurple,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenSoundQuality
                     )
                 }
 
-                // Support & About
+                // Support & Info
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                     Text(
                         text = "Support & Info",
@@ -258,9 +265,9 @@ fun SettingsScreen(
                     SettingsRowItem(
                         icon = Icons.AutoMirrored.Rounded.HelpOutline,
                         title = "Help & Feedback",
-                        subtitle = "Koi problem ho to batayein",
+                        subtitle = "Apna sawal ya sujhav bhejein",
                         iconTint = colors.accentCyan,
-                        onClick = { showComingSoon() }
+                        onClick = onOpenHelpFeedback
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
@@ -276,7 +283,6 @@ fun SettingsScreen(
                     )
                 }
 
-                // Logout Button inside Settings
                 AuraGlassButton(
                     text = "Logout",
                     onClick = { showLogoutConfirm = true },
@@ -303,12 +309,8 @@ fun SettingsScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = {
-                Text("Logout Karein?", fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Text("Pakka logout karna hai? Dobara login karna padega.")
-            },
+            title = { Text("Logout Karein?", fontWeight = FontWeight.Bold) },
+            text = { Text("Pakka logout karna hai? Dobara login karna padega.") },
             confirmButton = {
                 TextButton(
                     onClick = {

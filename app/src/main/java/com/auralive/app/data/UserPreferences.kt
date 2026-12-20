@@ -57,6 +57,44 @@ data class RoomModerationState(
     val blockedUsers: List<RoomParticipant> = emptyList()
 )
 
+data class FamilyMember(
+    val uid: String,
+    val name: String,
+    val roleLabel: String,
+    val avatarIndex: Int
+)
+
+data class FamilyState(
+    val name: String = "",
+    val points: Int = 0,
+    val completedTaskIds: Set<String> = emptySet(),
+    val members: List<FamilyMember> = emptyList()
+)
+
+data class AgencyState(
+    val joinedAgencyName: String = "",
+    val joinedAgencyCode: String = ""
+)
+
+data class AppSettingsState(
+    val profileVisibleToAll: Boolean = true,
+    val showRoomJoinNotice: Boolean = true,
+    val whoCanMessage: String = "Sabhi",
+    val notifyMessages: Boolean = true,
+    val notifyLiveAlerts: Boolean = true,
+    val notifyFamilyTasks: Boolean = true,
+    val voiceQuality: String = "HD Voice (96 kbps)",
+    val voiceVolume: Float = 0.85f,
+    val noiseCancellation: Boolean = true
+)
+
+data class FeedbackEntry(
+    val id: String,
+    val category: String,
+    val message: String,
+    val timeLabel: String
+)
+
 class UserPreferences(private val context: Context) {
 
     private object Keys {
@@ -85,6 +123,11 @@ class UserPreferences(private val context: Context) {
         val FOLLOWED_USER_IDS = stringSetPreferencesKey("followed_user_ids")
         val CHAT_THREADS_JSON = stringPreferencesKey("chat_threads_json")
         val ROOM_MODERATION_JSON = stringPreferencesKey("room_moderation_json")
+        val FAMILY_JSON = stringPreferencesKey("family_json")
+        val AGENCY_NAME = stringPreferencesKey("agency_name")
+        val AGENCY_CODE = stringPreferencesKey("agency_code")
+        val SETTINGS_JSON = stringPreferencesKey("app_settings_json")
+        val FEEDBACK_JSON = stringPreferencesKey("feedback_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -116,6 +159,28 @@ class UserPreferences(private val context: Context) {
 
     val backpackItemIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
         prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+    }
+
+    val familyStateFlow: Flow<FamilyState?> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.FAMILY_JSON] ?: return@map null
+        decodeFamily(raw)
+    }
+
+    val agencyStateFlow: Flow<AgencyState> = context.auraDataStore.data.map { prefs ->
+        AgencyState(
+            joinedAgencyName = prefs[Keys.AGENCY_NAME] ?: "",
+            joinedAgencyCode = prefs[Keys.AGENCY_CODE] ?: ""
+        )
+    }
+
+    val appSettingsFlow: Flow<AppSettingsState> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.SETTINGS_JSON] ?: return@map AppSettingsState()
+        decodeAppSettings(raw)
+    }
+
+    val feedbackListFlow: Flow<List<FeedbackEntry>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.FEEDBACK_JSON] ?: return@map emptyList()
+        decodeFeedback(raw)
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -250,6 +315,76 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun joinAgency(name: String, code: String) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.AGENCY_NAME] = name.trim()
+            prefs[Keys.AGENCY_CODE] = code.trim()
+        }
+    }
+
+    suspend fun createOrJoinFamily(familyName: String, userProfile: UserProfile) {
+        context.auraDataStore.edit { prefs ->
+            val members = listOf(
+                FamilyMember(
+                    uid = userProfile.uid.ifBlank { "1001" },
+                    name = userProfile.name.ifBlank { "Aap" },
+                    roleLabel = "Leader",
+                    avatarIndex = userProfile.avatarIndex
+                ),
+                FamilyMember("1002", "Aarav Sharma", "Member", 0),
+                FamilyMember("1003", "Kabir Khan", "Member", 2),
+                FamilyMember("1005", "Zoya Sheikh", "Member", 5)
+            )
+            val state = FamilyState(
+                name = familyName.trim(),
+                points = 0,
+                completedTaskIds = emptySet(),
+                members = members
+            )
+            prefs[Keys.FAMILY_JSON] = encodeFamily(state)
+        }
+    }
+
+    suspend fun completeFamilyTask(taskId: String, rewardPoints: Int) {
+        context.auraDataStore.edit { prefs ->
+            val current = decodeFamily(prefs[Keys.FAMILY_JSON] ?: return@edit) ?: return@edit
+            if (!current.completedTaskIds.contains(taskId)) {
+                val updated = current.copy(
+                    points = current.points + rewardPoints,
+                    completedTaskIds = current.completedTaskIds + taskId
+                )
+                prefs[Keys.FAMILY_JSON] = encodeFamily(updated)
+            }
+        }
+    }
+
+    suspend fun leaveFamily() {
+        context.auraDataStore.edit { prefs ->
+            prefs.remove(Keys.FAMILY_JSON)
+        }
+    }
+
+    suspend fun updateAppSettings(transform: (AppSettingsState) -> AppSettingsState) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.SETTINGS_JSON]?.let { decodeAppSettings(it) } ?: AppSettingsState()
+            val updated = transform(current)
+            prefs[Keys.SETTINGS_JSON] = encodeAppSettings(updated)
+        }
+    }
+
+    suspend fun submitFeedback(category: String, message: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = decodeFeedback(prefs[Keys.FEEDBACK_JSON] ?: "[]")
+            val entry = FeedbackEntry(
+                id = "fb_${System.currentTimeMillis()}",
+                category = category,
+                message = message.trim(),
+                timeLabel = "Abhi"
+            )
+            prefs[Keys.FEEDBACK_JSON] = encodeFeedback(listOf(entry) + current)
+        }
+    }
+
     suspend fun toggleFollowUser(userId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.FOLLOWED_USER_IDS] ?: emptySet()
@@ -331,6 +466,135 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.FOLLOWED_USER_IDS)
             prefs.remove(Keys.CHAT_THREADS_JSON)
             prefs.remove(Keys.ROOM_MODERATION_JSON)
+            prefs.remove(Keys.FAMILY_JSON)
+            prefs.remove(Keys.AGENCY_NAME)
+            prefs.remove(Keys.AGENCY_CODE)
+            prefs.remove(Keys.SETTINGS_JSON)
+            prefs.remove(Keys.FEEDBACK_JSON)
+        }
+    }
+
+    private fun encodeFamily(state: FamilyState): String {
+        val obj = JSONObject().apply {
+            put("name", state.name)
+            put("points", state.points)
+            val tasks = JSONArray()
+            state.completedTaskIds.forEach { tasks.put(it) }
+            put("completedTaskIds", tasks)
+            val members = JSONArray()
+            state.members.forEach { m ->
+                members.put(
+                    JSONObject().apply {
+                        put("uid", m.uid)
+                        put("name", m.name)
+                        put("roleLabel", m.roleLabel)
+                        put("avatarIndex", m.avatarIndex)
+                    }
+                )
+            }
+            put("members", members)
+        }
+        return obj.toString()
+    }
+
+    private fun decodeFamily(json: String): FamilyState? {
+        return try {
+            val obj = JSONObject(json)
+            val tasksArr = obj.optJSONArray("completedTaskIds") ?: JSONArray()
+            val taskIds = buildSet {
+                for (i in 0 until tasksArr.length()) add(tasksArr.getString(i))
+            }
+            val membersArr = obj.optJSONArray("members") ?: JSONArray()
+            val members = buildList {
+                for (i in 0 until membersArr.length()) {
+                    val m = membersArr.getJSONObject(i)
+                    add(
+                        FamilyMember(
+                            uid = m.getString("uid"),
+                            name = m.getString("name"),
+                            roleLabel = m.optString("roleLabel", "Member"),
+                            avatarIndex = m.optInt("avatarIndex", 0)
+                        )
+                    )
+                }
+            }
+            FamilyState(
+                name = obj.getString("name"),
+                points = obj.optInt("points", 0),
+                completedTaskIds = taskIds,
+                members = members
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun encodeAppSettings(s: AppSettingsState): String {
+        return JSONObject().apply {
+            put("profileVisibleToAll", s.profileVisibleToAll)
+            put("showRoomJoinNotice", s.showRoomJoinNotice)
+            put("whoCanMessage", s.whoCanMessage)
+            put("notifyMessages", s.notifyMessages)
+            put("notifyLiveAlerts", s.notifyLiveAlerts)
+            put("notifyFamilyTasks", s.notifyFamilyTasks)
+            put("voiceQuality", s.voiceQuality)
+            put("voiceVolume", s.voiceVolume.toDouble())
+            put("noiseCancellation", s.noiseCancellation)
+        }.toString()
+    }
+
+    private fun decodeAppSettings(json: String): AppSettingsState {
+        return try {
+            val o = JSONObject(json)
+            AppSettingsState(
+                profileVisibleToAll = o.optBoolean("profileVisibleToAll", true),
+                showRoomJoinNotice = o.optBoolean("showRoomJoinNotice", true),
+                whoCanMessage = o.optString("whoCanMessage", "Sabhi"),
+                notifyMessages = o.optBoolean("notifyMessages", true),
+                notifyLiveAlerts = o.optBoolean("notifyLiveAlerts", true),
+                notifyFamilyTasks = o.optBoolean("notifyFamilyTasks", true),
+                voiceQuality = o.optString("voiceQuality", "HD Voice (96 kbps)"),
+                voiceVolume = o.optDouble("voiceVolume", 0.85).toFloat(),
+                noiseCancellation = o.optBoolean("noiseCancellation", true)
+            )
+        } catch (_: Exception) {
+            AppSettingsState()
+        }
+    }
+
+    private fun encodeFeedback(list: List<FeedbackEntry>): String {
+        val arr = JSONArray()
+        list.forEach { f ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", f.id)
+                    put("category", f.category)
+                    put("message", f.message)
+                    put("timeLabel", f.timeLabel)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeFeedback(json: String): List<FeedbackEntry> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    add(
+                        FeedbackEntry(
+                            id = o.getString("id"),
+                            category = o.getString("category"),
+                            message = o.getString("message"),
+                            timeLabel = o.getString("timeLabel")
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

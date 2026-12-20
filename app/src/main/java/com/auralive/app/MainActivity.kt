@@ -48,6 +48,9 @@ class MainActivity : ComponentActivity() {
             val roomModerationState by userPreferences.roomModerationFlow.collectAsState(initial = null)
             val walletHistoryState by userPreferences.walletHistoryFlow.collectAsState(initial = null)
             val backpackIdsState by userPreferences.backpackItemIdsFlow.collectAsState(initial = null)
+            val agencyStateLoaded by userPreferences.agencyStateFlow.collectAsState(initial = null)
+            val appSettingsLoaded by userPreferences.appSettingsFlow.collectAsState(initial = null)
+            val feedbackListLoaded by userPreferences.feedbackListFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
             val isDark = isThemeDark(activeThemeMode)
@@ -80,7 +83,10 @@ class MainActivity : ComponentActivity() {
                 val roomModerationMap = roomModerationState
                 val walletHistory = walletHistoryState
                 val backpackIds = backpackIdsState
-                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null) {
+                val agencyState = agencyStateLoaded
+                val appSettings = appSettingsLoaded
+                val feedbackList = feedbackListLoaded
+                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null || agencyState == null || appSettings == null || feedbackList == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -98,7 +104,10 @@ class MainActivity : ComponentActivity() {
                         chatThreads = chatThreads,
                         roomModerationMap = roomModerationMap,
                         walletHistory = walletHistory,
-                        backpackItemIds = backpackIds
+                        backpackItemIds = backpackIds,
+                        agencyState = agencyState,
+                        appSettings = appSettings,
+                        feedbackList = feedbackList
                     )
                 }
             }
