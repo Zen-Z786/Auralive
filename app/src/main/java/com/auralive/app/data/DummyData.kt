@@ -24,7 +24,12 @@ data class LiveRoom(
     val gradientIndex: Int,
     val badge: String? = null,
     val hostAvatarIndex: Int = 0,
-    val isUserCreated: Boolean = false
+    val isUserCreated: Boolean = false,
+    val seatCount: Int = 8,
+    val hasPassword: Boolean = false,
+    val password: String = "",
+    val auraId: String = "AURA5001",
+    val ownerId: String = "user_1"
 )
 
 data class DiscoverUser(
@@ -127,7 +132,10 @@ object DummyData {
             emoji = "🎵",
             gradientIndex = 0,
             badge = "Hot",
-            hostAvatarIndex = 0
+            hostAvatarIndex = 0,
+            seatCount = 8,
+            auraId = "AURA5001",
+            ownerId = "user_1"
         ),
         LiveRoom(
             id = "room_2",
@@ -139,7 +147,10 @@ object DummyData {
             emoji = "😂",
             gradientIndex = 1,
             badge = "New",
-            hostAvatarIndex = 1
+            hostAvatarIndex = 1,
+            seatCount = 8,
+            auraId = "AURA5002",
+            ownerId = "user_3"
         ),
         LiveRoom(
             id = "room_3",
@@ -151,7 +162,10 @@ object DummyData {
             emoji = "🎙️",
             gradientIndex = 4,
             badge = "Hot",
-            hostAvatarIndex = 2
+            hostAvatarIndex = 2,
+            seatCount = 12,
+            auraId = "AURA5003",
+            ownerId = "user_2"
         ),
         LiveRoom(
             id = "room_4",
@@ -163,7 +177,10 @@ object DummyData {
             emoji = "🎮",
             gradientIndex = 2,
             badge = null,
-            hostAvatarIndex = 3
+            hostAvatarIndex = 3,
+            seatCount = 8,
+            auraId = "AURA5004",
+            ownerId = "user_5"
         ),
         LiveRoom(
             id = "room_5",
@@ -175,7 +192,10 @@ object DummyData {
             emoji = "☕",
             gradientIndex = 3,
             badge = "Hot",
-            hostAvatarIndex = 4
+            hostAvatarIndex = 4,
+            seatCount = 12,
+            auraId = "AURA5005",
+            ownerId = "user_8"
         ),
         LiveRoom(
             id = "room_6",
@@ -187,7 +207,10 @@ object DummyData {
             emoji = "🎤",
             gradientIndex = 5,
             badge = "New",
-            hostAvatarIndex = 5
+            hostAvatarIndex = 5,
+            seatCount = 8,
+            auraId = "AURA5006",
+            ownerId = "user_4"
         ),
         LiveRoom(
             id = "room_7",
@@ -199,7 +222,10 @@ object DummyData {
             emoji = "💜",
             gradientIndex = 0,
             badge = "Hot",
-            hostAvatarIndex = 1
+            hostAvatarIndex = 1,
+            seatCount = 8,
+            auraId = "AURA5007",
+            ownerId = "user_7"
         ),
         LiveRoom(
             id = "room_8",
@@ -211,7 +237,10 @@ object DummyData {
             emoji = "🎧",
             gradientIndex = 2,
             badge = null,
-            hostAvatarIndex = 2
+            hostAvatarIndex = 2,
+            seatCount = 8,
+            auraId = "AURA5008",
+            ownerId = "user_6"
         ),
         LiveRoom(
             id = "room_9",
@@ -223,7 +252,10 @@ object DummyData {
             emoji = "✨",
             gradientIndex = 1,
             badge = "New",
-            hostAvatarIndex = 4
+            hostAvatarIndex = 4,
+            seatCount = 12,
+            auraId = "AURA5009",
+            ownerId = "user_9"
         ),
         LiveRoom(
             id = "room_10",
@@ -235,7 +267,10 @@ object DummyData {
             emoji = "🔥",
             gradientIndex = 3,
             badge = null,
-            hostAvatarIndex = 0
+            hostAvatarIndex = 0,
+            seatCount = 8,
+            auraId = "AURA5010",
+            ownerId = "user_7"
         )
     )
 

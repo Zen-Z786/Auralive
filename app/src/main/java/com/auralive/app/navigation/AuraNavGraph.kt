@@ -1,20 +1,29 @@
 package com.auralive.app.navigation
 
+import android.widget.Toast
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.auralive.app.audio.DummyVoiceEngine
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
@@ -23,6 +32,8 @@ import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
+import com.auralive.app.room.RoomController
+import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
 import com.auralive.app.ui.screens.ChatScreen
 import com.auralive.app.ui.screens.DiscoverScreen
@@ -34,6 +45,7 @@ import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.UserProfileScreen
+import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -75,18 +87,25 @@ fun AuraNavGraph(
     followedUserIds: Set<String>,
     chatThreads: List<ChatThread>
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
 
-    // Hoisted scroll states & room list so scroll position stays intact across tabs
+    val voiceEngine = remember { DummyVoiceEngine(coroutineScope) }
+    val roomController = remember { RoomController(coroutineScope, voiceEngine) }
+    val activeRoomSession by roomController.session.collectAsState()
+    val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
+    val activeSpeakers by roomController.activeSpeakers.collectAsState()
+
     val homeGridState = rememberLazyGridState()
     val discoverGridState = rememberLazyGridState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(DummyData.initialLiveRooms) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
+    var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
 
     val latestChatThreads by rememberUpdatedState(chatThreads)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
@@ -106,6 +125,15 @@ fun AuraNavGraph(
             }
             launchSingleTop = true
             restoreState = true
+        }
+    }
+
+    fun joinRoomWithChecks(room: LiveRoom) {
+        if (room.hasPassword && room.ownerId != RoomController.LOCAL_USER_ID) {
+            passwordPromptRoom = room
+        } else {
+            roomController.enterRoom(room, currentProfile)
+            navController.navigate(Screen.Room.createRoute(room.id))
         }
     }
 
@@ -311,9 +339,7 @@ fun AuraNavGraph(
                 onRefreshRooms = {
                     rooms = rooms.shuffled()
                 },
-                onRoomClick = { room ->
-                    navController.navigate(Screen.Room.createRoute(room.id))
-                },
+                onRoomClick = { room -> joinRoomWithChecks(room) },
                 onOpenCreateRoom = {
                     showCreateRoomSheet = true
                 },
@@ -344,9 +370,7 @@ fun AuraNavGraph(
                 onUserClick = { user ->
                     navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
                 },
-                onRoomClick = { room ->
-                    navController.navigate(Screen.Room.createRoute(room.id))
-                },
+                onRoomClick = { room -> joinRoomWithChecks(room) },
                 onHomeClick = {
                     navigateTopTab(Screen.Home.route)
                 },
@@ -422,6 +446,7 @@ fun AuraNavGraph(
                     )
                 },
                 onLogout = {
+                    roomController.leaveRoom()
                     coroutineScope.launch {
                         userPreferences.clearSession()
                         navController.navigate(Screen.Login.route) {
@@ -439,11 +464,57 @@ fun AuraNavGraph(
             )
         ) { backStackEntry ->
             val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
-            val selectedRoom = rooms.firstOrNull { it.id == roomId }
+            val fallbackRoom = rooms.firstOrNull { it.id == roomId }
                 ?: DummyData.initialLiveRooms.first()
+            val session = activeRoomSession?.takeIf { it.room.id == roomId }
+                ?: run {
+                    roomController.enterRoom(fallbackRoom, currentProfile)
+                    return@composable
+                }
+
             RoomScreen(
-                room = selectedRoom,
-                onBack = { navController.popBackStack() }
+                session = session,
+                isSpeakerOn = isSpeakerOn,
+                activeSpeakers = activeSpeakers,
+                onSeatClick = { seat ->
+                    val feedback = roomController.tapSeat(seat.seatNumber)
+                    if (feedback != null) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onToggleMic = {
+                    val feedback = roomController.toggleMyMic()
+                    if (feedback != null) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onToggleSpeaker = {
+                    val nowOn = roomController.toggleSpeaker()
+                    Toast.makeText(
+                        context,
+                        if (nowOn) "Speaker On" else "Speaker Off",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onSendChat = { msg ->
+                    roomController.sendRoomChat(
+                        text = msg,
+                        senderName = currentProfile.name.ifBlank { "Aap" }
+                    )
+                },
+                onOpenGift = {
+                    Toast.makeText(context, "Gift system jald aa raha hai", Toast.LENGTH_SHORT).show()
+                },
+                onOpenMusic = {
+                    Toast.makeText(context, "Music player Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
+                },
+                onOpenSettings = {
+                    Toast.makeText(context, "Room settings Hissa 2 me aa rahe hain", Toast.LENGTH_SHORT).show()
+                },
+                onLeaveRoom = {
+                    roomController.leaveRoom()
+                    navController.popBackStack()
+                }
             )
         }
 
@@ -506,7 +577,7 @@ fun AuraNavGraph(
     if (showCreateRoomSheet) {
         CreateRoomSheet(
             onDismiss = { showCreateRoomSheet = false },
-            onStartRoom = { roomName, category ->
+            onStartRoom = { roomName, category, gradientIndex, hasPassword, password, seatCount ->
                 val newRoomId = "user_room_${System.currentTimeMillis()}"
                 val createdRoom = LiveRoom(
                     id = newRoomId,
@@ -516,14 +587,70 @@ fun AuraNavGraph(
                     category = category,
                     listenerCount = "1",
                     emoji = DummyData.emojiForCategory(category),
-                    gradientIndex = (rooms.size + currentProfile.avatarIndex) % DummyData.roomCardGradients.size,
+                    gradientIndex = gradientIndex,
                     badge = "New",
                     hostAvatarIndex = currentProfile.avatarIndex,
-                    isUserCreated = true
+                    isUserCreated = true,
+                    seatCount = seatCount,
+                    hasPassword = hasPassword,
+                    password = password,
+                    auraId = "AURA${(6000 + rooms.size)}",
+                    ownerId = RoomController.LOCAL_USER_ID
                 )
                 rooms = listOf(createdRoom) + rooms
                 showCreateRoomSheet = false
+                roomController.enterRoom(createdRoom, currentProfile)
                 navController.navigate(Screen.Room.createRoute(newRoomId))
+            }
+        )
+    }
+
+    val promptRoom = passwordPromptRoom
+    if (promptRoom != null) {
+        val colors = AuraTheme.colors
+        var enteredPass by remember(promptRoom.id) { mutableStateOf("") }
+        var passError by remember(promptRoom.id) { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { passwordPromptRoom = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text("Private Room", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                AuraInputField(
+                    value = enteredPass,
+                    onValueChange = {
+                        enteredPass = it
+                        passError = null
+                    },
+                    label = "Password",
+                    placeholder = "Room password daalo",
+                    isError = passError != null,
+                    errorText = passError
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (enteredPass.trim() == promptRoom.password) {
+                            passwordPromptRoom = null
+                            roomController.enterRoom(promptRoom, currentProfile)
+                            navController.navigate(Screen.Room.createRoute(promptRoom.id))
+                        } else {
+                            passError = "Password galat hai"
+                        }
+                    }
+                ) {
+                    Text("Join Karo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { passwordPromptRoom = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
             }
         )
     }

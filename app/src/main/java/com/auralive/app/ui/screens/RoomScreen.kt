@@ -1,6 +1,14 @@
 package com.auralive.app.ui.screens
 
+import android.content.Intent
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,61 +16,125 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.MicNone
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VolumeOff
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.DummyData
+import com.auralive.app.room.RoomChatMessage
+import com.auralive.app.room.RoomController
+import com.auralive.app.room.RoomParticipant
+import com.auralive.app.room.RoomRole
+import com.auralive.app.room.RoomSeat
+import com.auralive.app.room.RoomSessionState
 import com.auralive.app.ui.components.AuraBackground
-import com.auralive.app.ui.components.AuraGlassButton
-import com.auralive.app.ui.components.AuraGradientButton
-import com.auralive.app.ui.components.AuraTagPill
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraHorizontalBrush
+import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
+import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 
 @Composable
 fun RoomScreen(
-    room: LiveRoom,
-    onBack: () -> Unit
+    session: RoomSessionState,
+    isSpeakerOn: Boolean,
+    activeSpeakers: Set<String>,
+    onSeatClick: (RoomSeat) -> Unit,
+    onToggleMic: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onSendChat: (String) -> Unit,
+    onOpenGift: () -> Unit,
+    onOpenMusic: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onLeaveRoom: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
+    val chatListState = rememberLazyListState()
+    var showChatInput by remember { mutableStateOf(false) }
+    var chatInput by remember { mutableStateOf("") }
 
-    fun showVoiceToast() {
-        Toast.makeText(context, "Voice jald aa raha hai", Toast.LENGTH_SHORT).show()
+    val room = session.room
+    val myParticipant = session.findParticipant(RoomController.LOCAL_USER_ID)
+    val isMyMicOn = myParticipant?.isMicOn == true && !myParticipant.isMutedByMod
+    val headerGradient = DummyData.roomCardGradients[room.gradientIndex.mod(DummyData.roomCardGradients.size)]
+
+    LaunchedEffect(session.messages.size) {
+        if (session.messages.isNotEmpty()) {
+            chatListState.animateScrollToItem(session.messages.lastIndex)
+        }
+    }
+
+    fun shareRoom() {
+        val shareText = "Aura Live par mere saath join karo! Room: ${room.name} (Aura ID: ${room.auraId})"
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }
+        context.startActivity(Intent.createChooser(intent, "Room Share Karo"))
     }
 
     AuraBackground {
@@ -71,308 +143,568 @@ fun RoomScreen(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .imePadding()
         ) {
-            // Top Bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Top Gradient Header Card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Brush.horizontalGradient(headerGradient))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(colors.cardBackground, CircleShape)
-                        .border(1.dp, colors.cardBorder, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to Home",
-                        tint = colors.textPrimary
-                    )
-                }
-
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .background(colors.error, RoundedCornerShape(50))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(colors.onGradient, CircleShape)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "LIVE",
-                            color = colors.onGradient,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = room.emoji,
+                                fontSize = 18.sp
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = room.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.onGradient,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "ID: ${room.auraId}",
+                                color = colors.onGradient.copy(alpha = 0.92f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .background(Color(0x36000000), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .background(Color(0x36000000), RoundedCornerShape(50))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Headphones,
+                                    contentDescription = null,
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${session.totalPeopleCount} andar",
+                                    color = colors.onGradient,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (room.hasPassword) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = "Locked",
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = colors.cardBackground,
-                        border = BorderStroke(1.dp, colors.cardBorder)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(
+                            onClick = { shareRoom() },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0x38000000), CircleShape)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Headphones,
-                                contentDescription = null,
-                                tint = colors.accentPink,
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "Share Room",
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = room.listenerCount,
-                                color = colors.textPrimary,
-                                style = MaterialTheme.typography.labelMedium
+                        }
+                        IconButton(
+                            onClick = onLeaveRoom,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(Color(0x38000000), CircleShape)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Band Karein",
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
 
+            // Middle Scrollable Stage: Seats + Audience + Room Chat
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // Room Title + Category
-                Text(
-                    text = room.emoji,
-                    fontSize = 40.sp
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = room.name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.textPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                AuraTagPill(text = room.category, accentColor = colors.accentPurple)
-
-                Spacer(modifier = Modifier.height(18.dp))
-
-                // Host Card
-                GlassCard {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        GradientRingAvatar(
-                            name = room.hostName,
-                            avatarIndex = room.hostAvatarIndex,
-                            size = 64.dp
-                        )
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = "HOST",
-                                    color = colors.onGradient,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier
-                                        .background(AuraHorizontalBrush, RoundedCornerShape(50))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                )
+                // 8 or 12 Circular Mic Seats
+                GlassCard(
+                    cornerRadius = 22.dp,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
+                ) {
+                    val rows = session.seats.chunked(4)
+                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        rows.forEach { rowSeats ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                rowSeats.forEach { seat ->
+                                    val isSpeaking = seat.occupant != null &&
+                                        seat.occupant.isMicOn &&
+                                        !seat.occupant.isMutedByMod &&
+                                        activeSpeakers.contains(seat.occupant.userId)
+                                    RoomMicSeatItem(
+                                        seat = seat,
+                                        isSpeaking = isSpeaking,
+                                        onClick = { onSeatClick(seat) }
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = room.hostName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "@${room.hostUsername}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.accentPink
-                            )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                // 8 Mic Seats in Circular Rings (2 rows of 4)
-                GlassCard {
+                // Audience Strip
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+                ) {
                     Text(
-                        text = "Live Mic Seats (8)",
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "Audience (${session.audience.size})",
+                        style = MaterialTheme.typography.labelLarge,
                         color = colors.textPrimary
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Kisi bhi mic seat par tap karein",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary
-                    )
-
-                    Spacer(modifier = Modifier.height(18.dp))
-
-                    val seats = listOf(
-                        MicSeatData(1, room.hostName.split(" ").firstOrNull() ?: "Host", isHost = true, occupied = true),
-                        MicSeatData(2, "Seat 2", isHost = false, occupied = false),
-                        MicSeatData(3, "Seat 3", isHost = false, occupied = false),
-                        MicSeatData(4, "Seat 4", isHost = false, occupied = false),
-                        MicSeatData(5, "Seat 5", isHost = false, occupied = false),
-                        MicSeatData(6, "Seat 6", isHost = false, occupied = false),
-                        MicSeatData(7, "Seat 7", isHost = false, occupied = false),
-                        MicSeatData(8, "Seat 8", isHost = false, occupied = false)
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            seats.take(4).forEach { seat ->
-                                MicSeatCircle(
-                                    seat = seat,
-                                    hostName = room.hostName,
-                                    hostAvatarIndex = room.hostAvatarIndex,
-                                    onClick = { showVoiceToast() }
-                                )
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            seats.drop(4).forEach { seat ->
-                                MicSeatCircle(
-                                    seat = seat,
-                                    hostName = room.hostName,
-                                    hostAvatarIndex = room.hostAvatarIndex,
-                                    onClick = { showVoiceToast() }
-                                )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (session.audience.isEmpty()) {
+                        Text(
+                            text = "Sabhi log mic seats par baithe hain",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(session.audience, key = { it.userId }) { listener ->
+                                AudienceAvatarChip(participant = listener)
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                // In-Room Chat Feed
+                GlassCard(
+                    cornerRadius = 18.dp,
+                    contentPadding = PaddingValues(12.dp)
+                ) {
+                    Text(
+                        text = "Room Chat",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    LazyColumn(
+                        state = chatListState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(148.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(session.messages, key = { it.id }) { msg ->
+                            RoomChatRow(message = msg)
+                        }
+                    }
+                }
             }
 
-            // Bottom Actions
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                AuraGradientButton(
-                    text = "Mic Join Karo",
-                    onClick = { showVoiceToast() },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = null,
-                            tint = colors.onGradient,
-                            modifier = Modifier.size(20.dp)
+            // Expandable Inline Room Chat Input
+            AnimatedVisibility(visible = showChatInput) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = colors.navBarBackground,
+                    border = BorderStroke(0.5.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedTextField(
+                            value = chatInput,
+                            onValueChange = { chatInput = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = {
+                                Text("Room me message likho...", color = colors.textMuted)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(
+                                onSend = {
+                                    if (chatInput.isNotBlank()) {
+                                        onSendChat(chatInput)
+                                        chatInput = ""
+                                    }
+                                }
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.inputBackground,
+                                unfocusedContainerColor = colors.inputBackground,
+                                focusedBorderColor = colors.accentPink,
+                                unfocusedBorderColor = colors.cardBorder,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary
+                            )
                         )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(AuraPrimaryBrush)
+                                .clickable {
+                                    if (chatInput.isNotBlank()) {
+                                        onSendChat(chatInput)
+                                        chatInput = ""
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send",
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
-                )
-                AuraGlassButton(
-                    text = "Room Chhodo",
-                    onClick = onBack,
-                    borderColor = colors.cardBorder,
-                    contentColor = colors.textPrimary
-                )
+                }
+            }
+
+            // Bottom Room Action Bar (Mic, Speaker, Chat, Gift, Music, Setting, Leave)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = colors.navBarBackground,
+                shadowElevation = if (colors.isDark) 0.dp else 8.dp,
+                border = BorderStroke(0.5.dp, colors.cardBorder)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RoomControlIconButton(
+                        icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                        label = if (isMyMicOn) "Mic On" else "Mic Off",
+                        isActive = isMyMicOn,
+                        onClick = onToggleMic
+                    )
+                    RoomControlIconButton(
+                        icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                        label = "Speaker",
+                        isActive = isSpeakerOn,
+                        onClick = onToggleSpeaker
+                    )
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        label = "Chat",
+                        isActive = showChatInput,
+                        onClick = { showChatInput = !showChatInput }
+                    )
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.CardGiftcard,
+                        label = "Gift",
+                        isActive = false,
+                        onClick = onOpenGift
+                    )
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.MusicNote,
+                        label = "Music",
+                        isActive = false,
+                        onClick = onOpenMusic
+                    )
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.Settings,
+                        label = "Setting",
+                        isActive = false,
+                        onClick = onOpenSettings
+                    )
+                    RoomControlIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ExitToApp,
+                        label = "Chhodo",
+                        isDestructive = true,
+                        onClick = onLeaveRoom
+                    )
+                }
             }
         }
     }
 }
 
-private data class MicSeatData(
-    val number: Int,
-    val label: String,
-    val isHost: Boolean,
-    val occupied: Boolean
-)
-
 @Composable
-private fun MicSeatCircle(
-    seat: MicSeatData,
-    hostName: String,
-    hostAvatarIndex: Int,
+private fun RoomMicSeatItem(
+    seat: RoomSeat,
+    isSpeaking: Boolean,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
+    val occupant = seat.occupant
+
+    val waveTransition = rememberInfiniteTransition(label = "seat_wave_${seat.seatNumber}")
+    val pulseScale by waveTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
 
     Column(
         modifier = Modifier
-            .width(68.dp)
+            .width(74.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (seat.isHost) {
-            Box(contentAlignment = Alignment.BottomEnd) {
+        Box(
+            modifier = Modifier.size(60.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (occupant != null) {
+                if (isSpeaking) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .scale(pulseScale)
+                            .border(
+                                width = 2.dp,
+                                brush = AuraPrimaryBrush,
+                                shape = CircleShape
+                            )
+                            .background(AuraPink.copy(alpha = 0.14f), CircleShape)
+                    )
+                }
+
                 GradientRingAvatar(
-                    name = hostName,
-                    avatarIndex = hostAvatarIndex,
-                    size = 56.dp
+                    name = occupant.name,
+                    avatarIndex = occupant.avatarIndex,
+                    size = 54.dp
                 )
+
+                val micOn = occupant.isMicOn && !occupant.isMutedByMod
                 Box(
                     modifier = Modifier
+                        .align(Alignment.BottomEnd)
                         .size(20.dp)
-                        .background(AuraPrimaryBrush, CircleShape)
+                        .background(
+                            brush = if (micOn) AuraPrimaryBrush else Brush.linearGradient(listOf(colors.surfaceElevated, colors.surfaceElevated)),
+                            shape = CircleShape
+                        )
                         .border(1.5.dp, colors.background, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Mic,
+                        imageVector = if (micOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
                         contentDescription = null,
-                        tint = colors.onGradient,
-                        modifier = Modifier.size(12.dp)
+                        tint = if (micOn) colors.onGradient else colors.error,
+                        modifier = Modifier.size(11.dp)
+                    )
+                }
+
+                if (occupant.role != RoomRole.MEMBER) {
+                    Text(
+                        text = if (occupant.role == RoomRole.OWNER) "HOST" else "ADM",
+                        color = colors.onGradient,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .background(
+                                brush = if (occupant.role == RoomRole.OWNER) AuraHorizontalBrush else Brush.linearGradient(listOf(AuraPurple, AuraPurple)),
+                                shape = RoundedCornerShape(50)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(colors.statContainerBackground)
+                        .border(
+                            width = 1.4.dp,
+                            brush = if (seat.isLocked) {
+                                Brush.linearGradient(listOf(colors.textMuted, colors.textMuted))
+                            } else {
+                                AuraPrimaryBrush
+                            },
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Add,
+                        contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
+                        tint = if (seat.isLocked) colors.textMuted else colors.accentPink,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(colors.statContainerBackground)
-                    .border(
-                        width = 1.5.dp,
-                        brush = AuraPrimaryBrush,
-                        shape = CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.MicNone,
-                    contentDescription = seat.label,
-                    tint = colors.accentPink,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
-            text = seat.label,
+            text = occupant?.name?.split(" ")?.firstOrNull() ?: "Seat ${seat.seatNumber}",
             style = MaterialTheme.typography.labelMedium,
-            color = if (seat.isHost) colors.accentPink else colors.textSecondary,
-            fontWeight = if (seat.isHost) FontWeight.Bold else FontWeight.Medium,
+            color = if (occupant != null) colors.textPrimary else colors.textSecondary,
+            fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun AudienceAvatarChip(participant: RoomParticipant) {
+    val colors = AuraTheme.colors
+    Column(
+        modifier = Modifier.width(52.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        GradientRingAvatar(
+            name = participant.name,
+            avatarIndex = participant.avatarIndex,
+            size = 40.dp
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = participant.name.split(" ").firstOrNull() ?: participant.name,
+            style = MaterialTheme.typography.labelMedium,
+            fontSize = 10.sp,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun RoomChatRow(message: RoomChatMessage) {
+    val colors = AuraTheme.colors
+    if (message.isSystem) {
+        Text(
+            text = message.text,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.accentCyan,
+            modifier = Modifier
+                .background(colors.statContainerBackground, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Text(
+                text = "${message.senderName}: ",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (message.isFromMe) colors.accentPink else colors.accentOrange
+            )
+            Text(
+                text = message.text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun RoomControlIconButton(
+    icon: ImageVector,
+    label: String,
+    isActive: Boolean = false,
+    isDestructive: Boolean = false,
+    onClick: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val tint = when {
+        isDestructive -> colors.error
+        isActive -> colors.onGradient
+        else -> colors.textPrimary
+    }
+
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = if (isActive) {
+                        AuraPrimaryBrush
+                    } else {
+                        Brush.linearGradient(
+                            listOf(colors.statContainerBackground, colors.statContainerBackground)
+                        )
+                    }
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (isDestructive) colors.error.copy(alpha = 0.45f) else colors.cardBorder,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isDestructive) colors.error else colors.textSecondary,
+            maxLines = 1
         )
     }
 }
