@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
             val themeModeState by userPreferences.themeModeFlow.collectAsState(initial = null)
             val followedIdsState by userPreferences.followedUserIdsFlow.collectAsState(initial = null)
             val chatThreadsState by userPreferences.chatThreadsFlow.collectAsState(initial = null)
+            val roomModerationState by userPreferences.roomModerationFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
             val isDark = isThemeDark(activeThemeMode)
@@ -63,7 +64,8 @@ class MainActivity : ComponentActivity() {
                 val profile = profileState
                 val followedIds = followedIdsState
                 val chatThreads = chatThreadsState
-                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null) {
+                val roomModerationMap = roomModerationState
+                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -78,7 +80,8 @@ class MainActivity : ComponentActivity() {
                         currentProfile = profile,
                         currentThemeMode = activeThemeMode,
                         followedUserIds = followedIds,
-                        chatThreads = chatThreads
+                        chatThreads = chatThreads,
+                        roomModerationMap = roomModerationMap
                     )
                 }
             }

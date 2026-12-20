@@ -9,6 +9,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.auralive.app.room.RoomParticipant
+import com.auralive.app.room.RoomRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -46,6 +48,11 @@ data class UserProfile(
     val friends: Int = 0
 )
 
+data class RoomModerationState(
+    val adminIds: Set<String> = emptySet(),
+    val blockedUsers: List<RoomParticipant> = emptyList()
+)
+
 class UserPreferences(private val context: Context) {
 
     private object Keys {
@@ -67,6 +74,7 @@ class UserPreferences(private val context: Context) {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val FOLLOWED_USER_IDS = stringSetPreferencesKey("followed_user_ids")
         val CHAT_THREADS_JSON = stringPreferencesKey("chat_threads_json")
+        val ROOM_MODERATION_JSON = stringPreferencesKey("room_moderation_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -84,6 +92,11 @@ class UserPreferences(private val context: Context) {
         } else {
             decodeChatThreads(rawJson)
         }
+    }
+
+    val roomModerationFlow: Flow<Map<String, RoomModerationState>> = context.auraDataStore.data.map { prefs ->
+        val rawJson = prefs[Keys.ROOM_MODERATION_JSON] ?: return@map emptyMap()
+        decodeRoomModeration(rawJson)
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -128,6 +141,14 @@ class UserPreferences(private val context: Context) {
     suspend fun saveChatThreads(threads: List<ChatThread>) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.CHAT_THREADS_JSON] = encodeChatThreads(threads)
+        }
+    }
+
+    suspend fun saveRoomModeration(roomId: String, state: RoomModerationState) {
+        context.auraDataStore.edit { prefs ->
+            val map = decodeRoomModeration(prefs[Keys.ROOM_MODERATION_JSON] ?: "{}").toMutableMap()
+            map[roomId] = state
+            prefs[Keys.ROOM_MODERATION_JSON] = encodeRoomModeration(map)
         }
     }
 
@@ -180,6 +201,68 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.FRIENDS)
             prefs.remove(Keys.FOLLOWED_USER_IDS)
             prefs.remove(Keys.CHAT_THREADS_JSON)
+            prefs.remove(Keys.ROOM_MODERATION_JSON)
+        }
+    }
+
+    private fun encodeRoomModeration(map: Map<String, RoomModerationState>): String {
+        val root = JSONObject()
+        map.forEach { (roomId, state) ->
+            val obj = JSONObject()
+            val admins = JSONArray()
+            state.adminIds.forEach { admins.put(it) }
+            obj.put("adminIds", admins)
+            val blocked = JSONArray()
+            state.blockedUsers.forEach { p ->
+                blocked.put(
+                    JSONObject().apply {
+                        put("userId", p.userId)
+                        put("name", p.name)
+                        put("username", p.username)
+                        put("avatarIndex", p.avatarIndex)
+                    }
+                )
+            }
+            obj.put("blockedUsers", blocked)
+            root.put(roomId, obj)
+        }
+        return root.toString()
+    }
+
+    private fun decodeRoomModeration(json: String): Map<String, RoomModerationState> {
+        return try {
+            val root = JSONObject(json)
+            val result = mutableMapOf<String, RoomModerationState>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val roomId = keys.next()
+                val obj = root.getJSONObject(roomId)
+                val adminArr = obj.optJSONArray("adminIds") ?: JSONArray()
+                val adminIds = buildSet {
+                    for (i in 0 until adminArr.length()) {
+                        add(adminArr.getString(i))
+                    }
+                }
+                val blockedArr = obj.optJSONArray("blockedUsers") ?: JSONArray()
+                val blocked = buildList {
+                    for (i in 0 until blockedArr.length()) {
+                        val bObj = blockedArr.getJSONObject(i)
+                        add(
+                            RoomParticipant(
+                                userId = bObj.getString("userId"),
+                                name = bObj.getString("name"),
+                                username = bObj.getString("username"),
+                                avatarIndex = bObj.optInt("avatarIndex", 0),
+                                role = RoomRole.MEMBER
+                            )
+                        )
+                    }
+                }
+                result[roomId] = RoomModerationState(adminIds = adminIds, blockedUsers = blocked)
+            }
+            result
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 

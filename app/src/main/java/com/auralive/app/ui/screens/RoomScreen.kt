@@ -103,6 +103,7 @@ fun RoomScreen(
     isSpeakerOn: Boolean,
     activeSpeakers: Set<String>,
     onSeatClick: (RoomSeat) -> Unit,
+    onAudienceClick: (RoomParticipant) -> Unit,
     onToggleMic: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onSendChat: (String) -> Unit,
@@ -305,7 +306,10 @@ fun RoomScreen(
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             items(session.audience, key = { it.userId }) { listener ->
-                                AudienceAvatarChip(participant = listener)
+                                AudienceAvatarChip(
+                                    participant = listener,
+                                    onClick = { onAudienceClick(listener) }
+                                )
                             }
                         }
                     }
@@ -593,10 +597,17 @@ private fun RoomMicSeatItem(
 }
 
 @Composable
-private fun AudienceAvatarChip(participant: RoomParticipant) {
+private fun AudienceAvatarChip(
+    participant: RoomParticipant,
+    onClick: () -> Unit
+) {
     val colors = AuraTheme.colors
     Column(
-        modifier = Modifier.width(52.dp),
+        modifier = Modifier
+            .width(56.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         GradientRingAvatar(

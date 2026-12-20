@@ -3,6 +3,7 @@ package com.auralive.app.room
 import com.auralive.app.audio.VoiceEngine
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -13,7 +14,8 @@ import kotlinx.coroutines.launch
 
 class RoomController(
     private val scope: CoroutineScope,
-    val voiceEngine: VoiceEngine
+    val voiceEngine: VoiceEngine,
+    private val onPersistModeration: (roomId: String, state: RoomModerationState) -> Unit = { _, _ -> }
 ) {
     companion object {
         const val LOCAL_USER_ID = "me"
@@ -69,13 +71,12 @@ class RoomController(
         val hostParticipant = if (isLocalOwner) {
             meParticipant
         } else {
-            val hostRole = RoomRole.OWNER
             RoomParticipant(
                 userId = room.ownerId,
                 name = room.hostName,
                 username = room.hostUsername,
                 avatarIndex = room.hostAvatarIndex,
-                role = hostRole,
+                role = RoomRole.OWNER,
                 isMicOn = true
             )
         }
@@ -170,24 +171,20 @@ class RoomController(
         _session.value = current.copy(isMinimized = minimized)
     }
 
-    fun tapSeat(seatNumber: Int): String? {
-        val current = _session.value ?: return null
-        val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
+    fun tapSeat(seatNumber: Int): SeatTapResult {
+        val current = _session.value ?: return SeatTapResult.None
+        val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber }
+            ?: return SeatTapResult.None
 
         if (targetSeat.occupant != null) {
-            return if (targetSeat.occupant.userId == LOCAL_USER_ID) {
-                toggleMyMic()
-                null
-            } else {
-                null
-            }
+            return SeatTapResult.OpenParticipant(targetSeat.occupant)
         }
 
         if (targetSeat.isLocked && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Ye seat lock hai"
+            return SeatTapResult.Message("Ye seat lock hai")
         }
 
-        val me = current.findParticipant(LOCAL_USER_ID) ?: return null
+        val me = current.findParticipant(LOCAL_USER_ID) ?: return SeatTapResult.None
         val updatedSeats = current.seats.map { seat ->
             when {
                 seat.occupant?.userId == LOCAL_USER_ID -> seat.copy(occupant = null)
@@ -198,12 +195,7 @@ class RoomController(
             }
         }
         val updatedAudience = current.audience.filterNot { it.userId == LOCAL_USER_ID }
-        val joinMsg = RoomChatMessage(
-            id = "sys_seat_${System.currentTimeMillis()}",
-            senderName = "System",
-            text = "${me.name} Seat $seatNumber par baith gaye",
-            isSystem = true
-        )
+        val joinMsg = systemMessage("${me.name} Seat $seatNumber par baith gaye")
 
         val next = current.copy(
             seats = updatedSeats,
@@ -213,7 +205,7 @@ class RoomController(
         _session.value = next
         voiceEngine.setMicEnabled(!me.isMutedByMod)
         syncVoiceSpeakers(next)
-        return null
+        return SeatTapResult.None
     }
 
     fun toggleMyMic(): String? {
@@ -247,6 +239,284 @@ class RoomController(
         return next
     }
 
+    fun removeFromSeat(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (!canModerate(current, targetUserId)) {
+            return "Aap is user ko seat se nahi utha sakte"
+        }
+        val seat = current.seats.firstOrNull { it.occupant?.userId == targetUserId } ?: return null
+        val target = seat.occupant ?: return null
+
+        val updatedSeats = current.seats.map {
+            if (it.seatNumber == seat.seatNumber) it.copy(occupant = null) else it
+        }
+        val updatedAudience = listOf(target.copy(isMicOn = false)) +
+            current.audience.filterNot { it.userId == targetUserId }
+
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            messages = current.messages + systemMessage("${target.name} ko seat se uthaya gaya")
+        )
+        _session.value = next
+        if (targetUserId == LOCAL_USER_ID) {
+            voiceEngine.setMicEnabled(false)
+        }
+        syncVoiceSpeakers(next)
+        return "${target.name} ko seat se utha diya"
+    }
+
+    fun assignUserToSeat(userId: String, seatNumber: Int): String? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return "Sirf Owner ya Admin kisi ko seat de sakte hain"
+        }
+        val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
+        if (targetSeat.occupant != null) return "Seat pehle se bhari hai"
+        val user = current.findParticipant(userId) ?: return "User room me nahi mila"
+
+        val updatedSeats = current.seats.map { seat ->
+            when {
+                seat.occupant?.userId == userId -> seat.copy(occupant = null)
+                seat.seatNumber == seatNumber -> seat.copy(occupant = user.copy(isMicOn = !user.isMutedByMod))
+                else -> seat
+            }
+        }
+        val updatedAudience = current.audience.filterNot { it.userId == userId }
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            messages = current.messages + systemMessage("${user.name} ko Seat $seatNumber di gayi")
+        )
+        _session.value = next
+        syncVoiceSpeakers(next)
+        return "${user.name} ko Seat $seatNumber par bithaya"
+    }
+
+    fun toggleMuteParticipant(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (targetUserId != LOCAL_USER_ID && !canModerate(current, targetUserId)) {
+            return "Aap is user ko mute nahi kar sakte"
+        }
+        val target = current.findParticipant(targetUserId) ?: return null
+        val newMuted = !target.isMutedByMod && target.isMicOn
+        val updatedSeats = current.seats.map { seat ->
+            val occ = seat.occupant
+            if (occ?.userId == targetUserId) {
+                seat.copy(
+                    occupant = occ.copy(
+                        isMicOn = !newMuted,
+                        isMutedByMod = newMuted
+                    )
+                )
+            } else {
+                seat
+            }
+        }
+        val next = current.copy(
+            seats = updatedSeats,
+            messages = current.messages + systemMessage(
+                if (newMuted) "${target.name} ka mic band kiya gaya" else "${target.name} ko unmute kiya gaya"
+            )
+        )
+        _session.value = next
+        if (targetUserId == LOCAL_USER_ID) {
+            voiceEngine.setMicEnabled(!newMuted)
+        } else {
+            voiceEngine.muteRemoteUser(targetUserId, newMuted)
+        }
+        syncVoiceSpeakers(next)
+        return if (newMuted) "${target.name} mute ho gaya" else "${target.name} unmute ho gaya"
+    }
+
+    fun toggleAdmin(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) != RoomRole.OWNER) {
+            return "Sirf Owner Admin bana ya hata sakta hai"
+        }
+        if (targetUserId == current.room.ownerId) {
+            return "Owner pehle se sabse upar hai"
+        }
+        val target = current.findParticipant(targetUserId)
+        val isAlreadyAdmin = current.adminIds.contains(targetUserId)
+        val newAdmins = if (isAlreadyAdmin) {
+            current.adminIds - targetUserId
+        } else {
+            current.adminIds + targetUserId
+        }
+        val newRole = if (isAlreadyAdmin) RoomRole.MEMBER else RoomRole.ADMIN
+
+        val updatedSeats = current.seats.map { seat ->
+            if (seat.occupant?.userId == targetUserId) {
+                seat.copy(occupant = seat.occupant.copy(role = newRole))
+            } else {
+                seat
+            }
+        }
+        val updatedAudience = current.audience.map {
+            if (it.userId == targetUserId) it.copy(role = newRole) else it
+        }
+        val name = target?.name ?: "User"
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            adminIds = newAdmins,
+            messages = current.messages + systemMessage(
+                if (isAlreadyAdmin) "$name se Admin hata diya gaya" else "$name ko Admin banaya gaya"
+            )
+        )
+        _session.value = next
+        persistModeration(next)
+        return if (isAlreadyAdmin) "$name ab Admin nahi hai" else "$name ab Admin hai"
+    }
+
+    fun kickUser(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (!canModerate(current, targetUserId)) {
+            return "Aap is user ko kick nahi kar sakte"
+        }
+        val target = current.findParticipant(targetUserId) ?: return null
+        val updatedSeats = current.seats.map { seat ->
+            if (seat.occupant?.userId == targetUserId) seat.copy(occupant = null) else seat
+        }
+        val updatedAudience = current.audience.filterNot { it.userId == targetUserId }
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            adminIds = current.adminIds - targetUserId,
+            messages = current.messages + systemMessage("${target.name} ko room se Kick Out kiya gaya")
+        )
+        _session.value = next
+        persistModeration(next)
+        syncVoiceSpeakers(next)
+        return "${target.name} ko room se nikaal diya"
+    }
+
+    fun blockUser(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (!canModerate(current, targetUserId)) {
+            return "Aap is user ko block nahi kar sakte"
+        }
+        val target = current.findParticipant(targetUserId) ?: return null
+        val updatedSeats = current.seats.map { seat ->
+            if (seat.occupant?.userId == targetUserId) seat.copy(occupant = null) else seat
+        }
+        val updatedAudience = current.audience.filterNot { it.userId == targetUserId }
+        val updatedBlocked = (current.blockedUsers.filterNot { it.userId == targetUserId }) +
+            target.copy(role = RoomRole.MEMBER, isMicOn = false)
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            adminIds = current.adminIds - targetUserId,
+            blockedUsers = updatedBlocked,
+            messages = current.messages + systemMessage("${target.name} ko room se Block kiya gaya")
+        )
+        _session.value = next
+        persistModeration(next)
+        syncVoiceSpeakers(next)
+        return "${target.name} ko Block kar diya"
+    }
+
+    fun unblockUser(targetUserId: String): String? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return "Sirf Owner ya Admin unblock kar sakte hain"
+        }
+        val target = current.blockedUsers.firstOrNull { it.userId == targetUserId } ?: return null
+        val next = current.copy(
+            blockedUsers = current.blockedUsers.filterNot { it.userId == targetUserId },
+            messages = current.messages + systemMessage("${target.name} ko Unblock kiya gaya")
+        )
+        _session.value = next
+        persistModeration(next)
+        return "${target.name} unblock ho gaya"
+    }
+
+    fun toggleSeatLock(seatNumber: Int): String? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return "Sirf Owner ya Admin seat lock kar sakte hain"
+        }
+        var lockedNow = false
+        val updatedSeats = current.seats.map { seat ->
+            if (seat.seatNumber == seatNumber) {
+                lockedNow = !seat.isLocked
+                seat.copy(isLocked = lockedNow)
+            } else {
+                seat
+            }
+        }
+        val next = current.copy(
+            seats = updatedSeats,
+            messages = current.messages + systemMessage(
+                if (lockedNow) "Seat $seatNumber lock ho gayi" else "Seat $seatNumber unlock ho gayi"
+            )
+        )
+        _session.value = next
+        return null
+    }
+
+    fun lockAllEmptySeats(lock: Boolean) {
+        val current = _session.value ?: return
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return
+        val updatedSeats = current.seats.map { seat ->
+            if (seat.occupant == null) seat.copy(isLocked = lock) else seat
+        }
+        val next = current.copy(
+            seats = updatedSeats,
+            messages = current.messages + systemMessage(
+                if (lock) "Sabhi khali seats lock kar di gayi" else "Sabhi khali seats unlock ho gayi"
+            )
+        )
+        _session.value = next
+    }
+
+    fun muteAllParticipants() {
+        val current = _session.value ?: return
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return
+        val updatedSeats = current.seats.map { seat ->
+            val occ = seat.occupant
+            if (occ != null && occ.role != RoomRole.OWNER) {
+                if (occ.userId == LOCAL_USER_ID) {
+                    voiceEngine.setMicEnabled(false)
+                } else {
+                    voiceEngine.muteRemoteUser(occ.userId, true)
+                }
+                seat.copy(occupant = occ.copy(isMicOn = false, isMutedByMod = true))
+            } else {
+                seat
+            }
+        }
+        val next = current.copy(
+            seats = updatedSeats,
+            messages = current.messages + systemMessage("Sabke mic ek saath band kar diye gaye")
+        )
+        _session.value = next
+        syncVoiceSpeakers(next)
+    }
+
+    fun updateRoomSettings(
+        newName: String,
+        newCategory: String,
+        hasPassword: Boolean,
+        password: String
+    ): LiveRoom? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return null
+        val updatedRoom = current.room.copy(
+            name = newName.trim(),
+            category = newCategory,
+            emoji = DummyData.emojiForCategory(newCategory),
+            hasPassword = hasPassword,
+            password = if (hasPassword) password.trim() else ""
+        )
+        _session.value = current.copy(
+            room = updatedRoom,
+            messages = current.messages + systemMessage("Room settings update ho gayi")
+        )
+        return updatedRoom
+    }
+
     fun sendRoomChat(text: String, senderName: String) {
         val current = _session.value ?: return
         val clean = text.trim()
@@ -260,7 +530,6 @@ class RoomController(
         )
         _session.value = current.copy(messages = current.messages + myMsg)
 
-        // Dummy auto-comment from a participant so room chat feels alive
         scope.launch {
             val roomId = current.room.id
             delay(1800)
@@ -283,6 +552,34 @@ class RoomController(
         }
     }
 
+    private fun canModerate(state: RoomSessionState, targetUserId: String): Boolean {
+        if (targetUserId == LOCAL_USER_ID) return false
+        val myRole = state.roleOf(LOCAL_USER_ID)
+        val targetRole = state.roleOf(targetUserId)
+        return when (myRole) {
+            RoomRole.OWNER -> targetRole != RoomRole.OWNER
+            RoomRole.ADMIN -> targetRole == RoomRole.MEMBER
+            RoomRole.MEMBER -> false
+        }
+    }
+
+    private fun persistModeration(state: RoomSessionState) {
+        onPersistModeration(
+            state.room.id,
+            RoomModerationState(
+                adminIds = state.adminIds,
+                blockedUsers = state.blockedUsers
+            )
+        )
+    }
+
+    private fun systemMessage(text: String) = RoomChatMessage(
+        id = "sys_${System.nanoTime()}",
+        senderName = "System",
+        text = text,
+        isSystem = true
+    )
+
     private fun syncVoiceSpeakers(state: RoomSessionState) {
         val micOnIds = state.seats
             .mapNotNull { it.occupant }
@@ -291,4 +588,10 @@ class RoomController(
             .toSet()
         voiceEngine.updateCandidateSpeakers(micOnIds)
     }
+}
+
+sealed interface SeatTapResult {
+    data object None : SeatTapResult
+    data class Message(val text: String) : SeatTapResult
+    data class OpenParticipant(val participant: RoomParticipant) : SeatTapResult
 }

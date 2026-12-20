@@ -4,7 +4,6 @@ import android.widget.Toast
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -30,11 +29,16 @@ import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
 import com.auralive.app.room.RoomController
+import com.auralive.app.room.RoomParticipant
+import com.auralive.app.room.RoomRole
+import com.auralive.app.room.SeatTapResult
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
+import com.auralive.app.ui.components.ParticipantActionSheet
 import com.auralive.app.ui.screens.ChatScreen
 import com.auralive.app.ui.screens.DiscoverScreen
 import com.auralive.app.ui.screens.HomeScreen
@@ -44,6 +48,7 @@ import com.auralive.app.ui.screens.OtpScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
+import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.UserProfileScreen
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
@@ -70,6 +75,8 @@ sealed class Screen(val route: String) {
         fun createRoute(roomId: String): String = "room/$roomId"
     }
 
+    data object RoomSettings : Screen("room_settings")
+
     data object UserProfileRoute : Screen("user_profile/{userId}") {
         fun createRoute(userId: String): String = "user_profile/$userId"
     }
@@ -85,7 +92,8 @@ fun AuraNavGraph(
     currentProfile: UserProfile,
     currentThemeMode: AppThemeMode,
     followedUserIds: Set<String>,
-    chatThreads: List<ChatThread>
+    chatThreads: List<ChatThread>,
+    roomModerationMap: Map<String, RoomModerationState>
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -95,7 +103,17 @@ fun AuraNavGraph(
     }
 
     val voiceEngine = remember { DummyVoiceEngine(coroutineScope) }
-    val roomController = remember { RoomController(coroutineScope, voiceEngine) }
+    val roomController = remember {
+        RoomController(
+            scope = coroutineScope,
+            voiceEngine = voiceEngine,
+            onPersistModeration = { roomId, state ->
+                coroutineScope.launch {
+                    userPreferences.saveRoomModeration(roomId, state)
+                }
+            }
+        )
+    }
     val activeRoomSession by roomController.session.collectAsState()
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
     val activeSpeakers by roomController.activeSpeakers.collectAsState()
@@ -106,8 +124,10 @@ fun AuraNavGraph(
     var rooms by remember { mutableStateOf(DummyData.initialLiveRooms) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
+    var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
 
     val latestChatThreads by rememberUpdatedState(chatThreads)
+    val latestModerationMap by rememberUpdatedState(roomModerationMap)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val currentChatUserId = navBackStackEntry?.arguments?.getString("userId")
@@ -128,25 +148,50 @@ fun AuraNavGraph(
         }
     }
 
+    fun enterRoomInternal(room: LiveRoom) {
+        val mod = latestModerationMap[room.id] ?: RoomModerationState()
+        if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
+            Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
+            return
+        }
+        roomController.enterRoom(
+            room = room,
+            currentUser = currentProfile,
+            savedAdmins = mod.adminIds,
+            savedBlocked = mod.blockedUsers
+        )
+        navController.navigate(Screen.Room.createRoute(room.id))
+    }
+
     fun joinRoomWithChecks(room: LiveRoom) {
+        val mod = latestModerationMap[room.id] ?: RoomModerationState()
+        if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
+            Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (room.hasPassword && room.ownerId != RoomController.LOCAL_USER_ID) {
             passwordPromptRoom = room
         } else {
-            roomController.enterRoom(room, currentProfile)
-            navController.navigate(Screen.Room.createRoute(room.id))
+            enterRoomInternal(room)
         }
     }
 
-    fun openChatWithUser(user: DiscoverUser) {
+    fun openChatByInfo(
+        userId: String,
+        name: String,
+        username: String,
+        avatarIndex: Int,
+        isOnline: Boolean
+    ) {
         coroutineScope.launch {
-            val existing = latestChatThreads.firstOrNull { it.userId == user.id }
+            val existing = latestChatThreads.firstOrNull { it.userId == userId }
             val updated = if (existing == null) {
                 val created = ChatThread(
-                    userId = user.id,
-                    userName = user.name,
-                    username = user.username,
-                    avatarIndex = user.avatarIndex,
-                    isOnline = user.isOnline,
+                    userId = userId,
+                    userName = name,
+                    username = username,
+                    avatarIndex = avatarIndex,
+                    isOnline = isOnline,
                     unreadCount = 0,
                     lastTimeLabel = "Abhi",
                     messages = emptyList()
@@ -154,7 +199,7 @@ fun AuraNavGraph(
                 listOf(created) + latestChatThreads
             } else if (existing.unreadCount > 0) {
                 latestChatThreads.map {
-                    if (it.userId == user.id) it.copy(unreadCount = 0) else it
+                    if (it.userId == userId) it.copy(unreadCount = 0) else it
                 }
             } else {
                 latestChatThreads
@@ -162,8 +207,18 @@ fun AuraNavGraph(
             if (updated !== latestChatThreads) {
                 userPreferences.saveChatThreads(updated)
             }
-            navController.navigate(Screen.Chat.createRoute(user.id))
+            navController.navigate(Screen.Chat.createRoute(userId))
         }
+    }
+
+    fun openChatWithUser(user: DiscoverUser) {
+        openChatByInfo(
+            userId = user.id,
+            name = user.name,
+            username = user.username,
+            avatarIndex = user.avatarIndex,
+            isOnline = user.isOnline
+        )
     }
 
     fun openExistingThread(thread: ChatThread) {
@@ -468,19 +523,35 @@ fun AuraNavGraph(
                 ?: DummyData.initialLiveRooms.first()
             val session = activeRoomSession?.takeIf { it.room.id == roomId }
                 ?: run {
-                    roomController.enterRoom(fallbackRoom, currentProfile)
+                    val mod = latestModerationMap[fallbackRoom.id] ?: RoomModerationState()
+                    roomController.enterRoom(
+                        room = fallbackRoom,
+                        currentUser = currentProfile,
+                        savedAdmins = mod.adminIds,
+                        savedBlocked = mod.blockedUsers
+                    )
                     return@composable
                 }
+
+            val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
 
             RoomScreen(
                 session = session,
                 isSpeakerOn = isSpeakerOn,
                 activeSpeakers = activeSpeakers,
                 onSeatClick = { seat ->
-                    val feedback = roomController.tapSeat(seat.seatNumber)
-                    if (feedback != null) {
-                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    when (val result = roomController.tapSeat(seat.seatNumber)) {
+                        SeatTapResult.None -> Unit
+                        is SeatTapResult.Message -> {
+                            Toast.makeText(context, result.text, Toast.LENGTH_SHORT).show()
+                        }
+                        is SeatTapResult.OpenParticipant -> {
+                            selectedParticipant = result.participant
+                        }
                     }
+                },
+                onAudienceClick = { participant ->
+                    selectedParticipant = participant
                 },
                 onToggleMic = {
                     val feedback = roomController.toggleMyMic()
@@ -509,11 +580,76 @@ fun AuraNavGraph(
                     Toast.makeText(context, "Music player Hissa 3 me aa raha hai", Toast.LENGTH_SHORT).show()
                 },
                 onOpenSettings = {
-                    Toast.makeText(context, "Room settings Hissa 2 me aa rahe hain", Toast.LENGTH_SHORT).show()
+                    if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                        navController.navigate(Screen.RoomSettings.route)
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "Sirf Owner ya Admin room setting khol sakte hain",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 },
                 onLeaveRoom = {
                     roomController.leaveRoom()
                     navController.popBackStack()
+                }
+            )
+        }
+
+        composable(Screen.RoomSettings.route) {
+            val session = activeRoomSession ?: return@composable
+            val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
+            RoomSettingsScreen(
+                session = session,
+                myRole = myRole,
+                onBack = { navController.popBackStack() },
+                onSaveInfo = { name, category, hasPassword, password ->
+                    val updated = roomController.updateRoomSettings(name, category, hasPassword, password)
+                    if (updated != null) {
+                        rooms = rooms.map { if (it.id == updated.id) updated else it }
+                        Toast.makeText(context, "Room settings save ho gayi", Toast.LENGTH_SHORT).show()
+                        navController.popBackStack()
+                    }
+                },
+                onToggleSeatLock = { seatNum ->
+                    val feedback = roomController.toggleSeatLock(seatNum)
+                    if (feedback != null) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onLockAllEmptySeats = { lock ->
+                    roomController.lockAllEmptySeats(lock)
+                    Toast.makeText(
+                        context,
+                        if (lock) "Khali seats lock ho gayi" else "Sab seats unlock ho gayi",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
+                onMuteAll = {
+                    roomController.muteAllParticipants()
+                    Toast.makeText(context, "Sabke mic band kar diye gaye", Toast.LENGTH_SHORT).show()
+                },
+                onUnblockUser = { userId ->
+                    val feedback = roomController.unblockUser(userId)
+                    if (feedback != null) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onRemoveAdmin = { userId ->
+                    val feedback = roomController.toggleAdmin(userId)
+                    if (feedback != null) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                onCloseRoomForever = {
+                    val closedId = session.room.id
+                    roomController.leaveRoom()
+                    if (session.room.isUserCreated) {
+                        rooms = rooms.filterNot { it.id == closedId }
+                    }
+                    Toast.makeText(context, "Room band kar diya gaya", Toast.LENGTH_SHORT).show()
+                    navController.popBackStack(Screen.Home.route, inclusive = false)
                 }
             )
         }
@@ -574,6 +710,72 @@ fun AuraNavGraph(
         }
     }
 
+    val activeSession = activeRoomSession
+    val participantSheetTarget = selectedParticipant
+    if (activeSession != null && participantSheetTarget != null) {
+        val freshTarget = activeSession.findParticipant(participantSheetTarget.userId)
+            ?: participantSheetTarget
+        val isSeated = activeSession.seats.any { it.occupant?.userId == freshTarget.userId }
+        val emptySeats = activeSession.seats.filter { it.occupant == null }
+
+        ParticipantActionSheet(
+            participant = freshTarget,
+            myRole = activeSession.roleOf(RoomController.LOCAL_USER_ID),
+            isSeated = isSeated,
+            availableEmptySeats = emptySeats,
+            onDismiss = { selectedParticipant = null },
+            onViewProfile = {
+                if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
+                    navigateTopTab(Screen.Profile.route)
+                } else {
+                    val discoverMatch = DummyData.discoverUsers.firstOrNull { it.id == freshTarget.userId }
+                    if (discoverMatch != null) {
+                        navController.navigate(Screen.UserProfileRoute.createRoute(discoverMatch.id))
+                    } else {
+                        Toast.makeText(
+                            context,
+                            "${freshTarget.name} (@${freshTarget.username})",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            },
+            onSendMessage = {
+                openChatByInfo(
+                    userId = freshTarget.userId,
+                    name = freshTarget.name,
+                    username = freshTarget.username,
+                    avatarIndex = freshTarget.avatarIndex,
+                    isOnline = true
+                )
+            },
+            onRemoveFromSeat = {
+                val msg = roomController.removeFromSeat(freshTarget.userId)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onAssignToSeat = { seatNum ->
+                val msg = roomController.assignUserToSeat(freshTarget.userId, seatNum)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onToggleMute = {
+                val msg = roomController.toggleMuteParticipant(freshTarget.userId)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onToggleAdmin = {
+                val msg = roomController.toggleAdmin(freshTarget.userId)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onKickOut = {
+                val msg = roomController.kickUser(freshTarget.userId)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onBlockUser = {
+                val msg = roomController.blockUser(freshTarget.userId)
+                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
     if (showCreateRoomSheet) {
         CreateRoomSheet(
             onDismiss = { showCreateRoomSheet = false },
@@ -599,8 +801,7 @@ fun AuraNavGraph(
                 )
                 rooms = listOf(createdRoom) + rooms
                 showCreateRoomSheet = false
-                roomController.enterRoom(createdRoom, currentProfile)
-                navController.navigate(Screen.Room.createRoute(newRoomId))
+                enterRoomInternal(createdRoom)
             }
         )
     }
@@ -637,8 +838,7 @@ fun AuraNavGraph(
                     onClick = {
                         if (enteredPass.trim() == promptRoom.password) {
                             passwordPromptRoom = null
-                            roomController.enterRoom(promptRoom, currentProfile)
-                            navController.navigate(Screen.Room.createRoute(promptRoom.id))
+                            enterRoomInternal(promptRoom)
                         } else {
                             passError = "Password galat hai"
                         }
