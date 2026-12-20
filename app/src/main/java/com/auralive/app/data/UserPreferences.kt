@@ -128,6 +128,8 @@ class UserPreferences(private val context: Context) {
         val AGENCY_CODE = stringPreferencesKey("agency_code")
         val SETTINGS_JSON = stringPreferencesKey("app_settings_json")
         val FEEDBACK_JSON = stringPreferencesKey("feedback_json")
+        val RECENT_USER_SEARCH_JSON = stringPreferencesKey("recent_user_search_json")
+        val RECENT_ROOM_SEARCH_JSON = stringPreferencesKey("recent_room_search_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -181,6 +183,16 @@ class UserPreferences(private val context: Context) {
     val feedbackListFlow: Flow<List<FeedbackEntry>> = context.auraDataStore.data.map { prefs ->
         val raw = prefs[Keys.FEEDBACK_JSON] ?: return@map emptyList()
         decodeFeedback(raw)
+    }
+
+    val recentUserSearchesFlow: Flow<List<String>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.RECENT_USER_SEARCH_JSON] ?: return@map emptyList()
+        decodeStringList(raw)
+    }
+
+    val recentRoomSearchesFlow: Flow<List<String>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.RECENT_ROOM_SEARCH_JSON] ?: return@map emptyList()
+        decodeStringList(raw)
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
@@ -440,6 +452,24 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun addRecentSearch(isRoomTab: Boolean, queryId: String) {
+        val clean = queryId.trim()
+        if (clean.isBlank()) return
+        val key = if (isRoomTab) Keys.RECENT_ROOM_SEARCH_JSON else Keys.RECENT_USER_SEARCH_JSON
+        context.auraDataStore.edit { prefs ->
+            val current = decodeStringList(prefs[key] ?: "[]")
+            val updated = (listOf(clean) + current.filterNot { it == clean }).take(15)
+            prefs[key] = JSONArray().apply { updated.forEach { put(it) } }.toString()
+        }
+    }
+
+    suspend fun clearRecentSearches(isRoomTab: Boolean) {
+        val key = if (isRoomTab) Keys.RECENT_ROOM_SEARCH_JSON else Keys.RECENT_USER_SEARCH_JSON
+        context.auraDataStore.edit { prefs ->
+            prefs.remove(key)
+        }
+    }
+
     suspend fun clearSession() {
         context.auraDataStore.edit { prefs ->
             prefs.remove(Keys.IS_LOGGED_IN)
@@ -471,6 +501,22 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.AGENCY_CODE)
             prefs.remove(Keys.SETTINGS_JSON)
             prefs.remove(Keys.FEEDBACK_JSON)
+            prefs.remove(Keys.RECENT_USER_SEARCH_JSON)
+            prefs.remove(Keys.RECENT_ROOM_SEARCH_JSON)
+        }
+    }
+
+    private fun decodeStringList(json: String): List<String> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val value = arr.optString(i).trim()
+                    if (value.isNotEmpty()) add(value)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

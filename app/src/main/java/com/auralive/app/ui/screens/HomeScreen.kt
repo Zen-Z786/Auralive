@@ -1,17 +1,12 @@
 package com.auralive.app.ui.screens
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -44,17 +39,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -109,6 +100,7 @@ fun HomeScreen(
     unreadMessagesCount: Int,
     onRefreshRooms: () -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
+    onOpenSearch: () -> Unit,
     onOpenCreateRoom: () -> Unit,
     onOpenDiscover: () -> Unit,
     onOpenMessages: () -> Unit,
@@ -119,20 +111,12 @@ fun HomeScreen(
     val coroutineScope = rememberCoroutineScope()
 
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
-    var isSearchVisible by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
     var isRefreshing by remember { mutableStateOf(false) }
 
-    val filteredRooms = remember(rooms, selectedCategory, searchQuery) {
-        val query = searchQuery.trim().lowercase()
+    val filteredRooms = remember(rooms, selectedCategory) {
         rooms.filter { room ->
-            val categoryMatch = selectedCategory == "All" ||
+            selectedCategory == "All" ||
                 room.category.equals(selectedCategory, ignoreCase = true)
-            val searchMatch = query.isEmpty() ||
-                room.name.lowercase().contains(query) ||
-                room.hostName.lowercase().contains(query) ||
-                room.uid.lowercase().contains(query)
-            categoryMatch && searchMatch
         }
     }
 
@@ -158,11 +142,7 @@ fun HomeScreen(
             ) {
                 HomeTopBar(
                     diamonds = profile.diamonds,
-                    isSearchActive = isSearchVisible,
-                    onSearchToggle = {
-                        isSearchVisible = !isSearchVisible
-                        if (!isSearchVisible) searchQuery = ""
-                    },
+                    onSearchClick = onOpenSearch,
                     onNotificationClick = {
                         Toast.makeText(
                             context,
@@ -179,55 +159,6 @@ fun HomeScreen(
                     },
                     onCreateRoomClick = onOpenCreateRoom
                 )
-
-                AnimatedVisibility(
-                    visible = isSearchVisible,
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically()
-                ) {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                        placeholder = {
-                            Text(
-                                text = "Room, host ya UID search karo...",
-                                color = colors.textMuted
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = colors.accentPink
-                            )
-                        },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = "Clear Search",
-                                        tint = colors.textSecondary
-                                    )
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.inputBackground,
-                            unfocusedContainerColor = colors.inputBackground,
-                            focusedBorderColor = colors.accentPink,
-                            unfocusedBorderColor = colors.cardBorder,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.accentOrange
-                        )
-                    )
-                }
 
                 PullToRefreshBox(
                     isRefreshing = isRefreshing,
@@ -306,8 +237,7 @@ fun HomeScreen(
 @Composable
 private fun HomeTopBar(
     diamonds: Int,
-    isSearchActive: Boolean,
-    onSearchToggle: () -> Unit,
+    onSearchClick: () -> Unit,
     onNotificationClick: () -> Unit,
     onDiamondsClick: () -> Unit,
     onCreateRoomClick: () -> Unit
@@ -372,24 +302,17 @@ private fun HomeTopBar(
                 modifier = Modifier
                     .size(36.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onSearchToggle),
+                    .clickable(onClick = onSearchClick),
                 shape = CircleShape,
-                color = if (isSearchActive) {
-                    colors.accentPink.copy(alpha = 0.22f)
-                } else {
-                    colors.cardBackground
-                },
+                color = colors.cardBackground,
                 shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-                border = BorderStroke(
-                    1.dp,
-                    if (isSearchActive) colors.accentPink else colors.cardBorder
-                )
+                border = BorderStroke(1.dp, colors.cardBorder)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.Search,
-                        contentDescription = "Search Rooms",
-                        tint = if (isSearchActive) colors.accentPink else colors.textPrimary,
+                        contentDescription = "Search",
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
                     )
                 }

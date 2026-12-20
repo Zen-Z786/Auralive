@@ -83,6 +83,7 @@ import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
+import com.auralive.app.ui.screens.SearchScreen
 import com.auralive.app.ui.screens.SettingsScreen
 import com.auralive.app.ui.screens.ShopScreen
 import com.auralive.app.ui.screens.SoundQualityScreen
@@ -107,6 +108,7 @@ sealed class Screen(val route: String) {
     }
 
     data object Home : Screen("home")
+    data object Search : Screen("search")
     data object Discover : Screen("discover")
     data object Messages : Screen("messages")
     data object Profile : Screen("profile")
@@ -158,6 +160,8 @@ fun AuraNavGraph(
     val navController = rememberNavController()
     val coroutineScope = rememberCoroutineScope()
     val familyState by userPreferences.familyStateFlow.collectAsState(initial = null)
+    val recentUserSearches by userPreferences.recentUserSearchesFlow.collectAsState(initial = emptyList())
+    val recentRoomSearches by userPreferences.recentRoomSearchesFlow.collectAsState(initial = emptyList())
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
@@ -348,6 +352,10 @@ fun AuraNavGraph(
     }
 
     fun joinRoomWithChecks(room: LiveRoom) {
+        if (room.isFull) {
+            Toast.makeText(context, "Room bhara hai", Toast.LENGTH_SHORT).show()
+            return
+        }
         val mod = latestModerationMap[room.id] ?: RoomModerationState()
         if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
             Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
@@ -578,6 +586,9 @@ fun AuraNavGraph(
                         rooms = rooms.shuffled()
                     },
                     onRoomClick = { room -> joinRoomWithChecks(room) },
+                    onOpenSearch = {
+                        navController.navigate(Screen.Search.route)
+                    },
                     onOpenCreateRoom = {
                         showCreateRoomSheet = true
                     },
@@ -589,6 +600,36 @@ fun AuraNavGraph(
                     },
                     onOpenProfile = {
                         navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.Search.route) {
+                SearchScreen(
+                    currentProfile = currentProfile,
+                    discoverUsers = DummyData.discoverUsers,
+                    rooms = rooms,
+                    recentUserSearches = recentUserSearches,
+                    recentRoomSearches = recentRoomSearches,
+                    onBack = { navController.popBackStack() },
+                    onAddRecentSearch = { isRoomTab, queryId ->
+                        coroutineScope.launch {
+                            userPreferences.addRecentSearch(isRoomTab, queryId)
+                        }
+                    },
+                    onClearRecentSearches = { isRoomTab ->
+                        coroutineScope.launch {
+                            userPreferences.clearRecentSearches(isRoomTab)
+                        }
+                    },
+                    onOpenOwnProfile = {
+                        navController.navigate(Screen.Profile.route)
+                    },
+                    onOpenUserProfile = { user ->
+                        navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
+                    },
+                    onJoinRoom = { room ->
+                        joinRoomWithChecks(room)
                     }
                 )
             }

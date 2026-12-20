@@ -27,6 +27,7 @@ data class LiveRoom(
     val seatCount: Int = 8,
     val hasPassword: Boolean = false,
     val password: String = "",
+    val isFull: Boolean = false,
     val uid: String = "1002",
     val ownerId: String = "user_1"
 )
@@ -259,6 +260,37 @@ object DummyData {
             seatCount = 8,
             uid = "1011",
             ownerId = "user_7"
+        ),
+        LiveRoom(
+            id = "room_11",
+            name = "VIP Secret Lounge",
+            hostName = "Naina Gupta",
+            category = "Dating Chat",
+            listenerCount = "42",
+            emoji = "🔒",
+            gradientIndex = 4,
+            badge = "Locked",
+            hostAvatarIndex = 1,
+            seatCount = 8,
+            hasPassword = true,
+            password = "1234",
+            uid = "2001",
+            ownerId = "user_9"
+        ),
+        LiveRoom(
+            id = "room_12",
+            name = "Housefull Mega Party",
+            hostName = "Arjun Patel",
+            category = "Music",
+            listenerCount = "8/8 Full",
+            emoji = "🎉",
+            gradientIndex = 1,
+            badge = "Full",
+            hostAvatarIndex = 3,
+            seatCount = 8,
+            isFull = true,
+            uid = "2002",
+            ownerId = "user_10"
         )
     )
 
