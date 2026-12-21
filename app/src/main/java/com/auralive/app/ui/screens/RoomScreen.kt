@@ -127,6 +127,7 @@ import com.auralive.app.data.DummyData
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
+import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
@@ -136,6 +137,7 @@ import com.auralive.app.room.RoomSessionState
 import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.AuraSvgaParser
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GiftFlyOverlay
@@ -144,7 +146,7 @@ import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
-import com.auralive.app.ui.components.SvgaFrameView
+import com.auralive.app.ui.components.SvgaStaticIcon
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -152,7 +154,9 @@ import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -233,6 +237,16 @@ fun RoomScreen(
     val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
     val isJoinedMember = session.joinedMemberIds.contains(RoomController.LOCAL_USER_ID)
     val headerGradient = DummyData.roomCardGradients[room.gradientIndex.mod(DummyData.roomCardGradients.size)]
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            RoomGiftCatalog.gifts
+                .filter { it.mediaType == GiftMediaType.SVGA }
+                .forEach { gift ->
+                    AuraSvgaParser.getOrLoadIconBitmap(context, gift.mediaUrl)
+                }
+        }
+    }
 
     LaunchedEffect(session.messages.size) {
         if (session.messages.isNotEmpty()) {
@@ -2009,9 +2023,10 @@ private fun RoomChatRow(message: RoomChatMessage) {
                 fontWeight = FontWeight.Bold
             )
             if (!message.giftIconUrl.isNullOrBlank()) {
-                SvgaFrameView(
+                SvgaStaticIcon(
                     svgaSource = message.giftIconUrl,
-                    loops = 0,
+                    fallbackEmoji = message.giftFallbackEmoji.orEmpty(),
+                    fallbackFontSize = 14.sp,
                     modifier = Modifier.size(20.dp)
                 )
             } else if (!message.giftFallbackEmoji.isNullOrBlank()) {

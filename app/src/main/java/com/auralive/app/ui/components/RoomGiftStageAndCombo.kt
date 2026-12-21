@@ -106,7 +106,7 @@ fun GiftLaunchToStageOverlay(
     LaunchedEffect(launchGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
         )
         onArrived()
     }
@@ -114,7 +114,7 @@ fun GiftLaunchToStageOverlay(
     val t = progress.value
     val curX = startOffset.x + (endOffset.x - startOffset.x) * t
     val curY = startOffset.y + (endOffset.y - startOffset.y) * t
-    val scale = 0.75f + 0.45f * t
+    val scale = 0.65f + 0.55f * t
 
     Box(
         modifier = Modifier
@@ -129,9 +129,9 @@ fun GiftLaunchToStageOverlay(
         contentAlignment = Alignment.Center
     ) {
         if (launchGift.gift.mediaType == GiftMediaType.SVGA && !launchGift.gift.mediaUrl.isNullOrBlank()) {
-            SvgaFrameView(
+            SvgaStaticIcon(
                 svgaSource = launchGift.gift.mediaUrl,
-                loops = 0,
+                fallbackEmoji = launchGift.gift.emoji,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -424,7 +424,7 @@ fun GiftFlyOverlay(
     LaunchedEffect(flyGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
         )
         onArrived(flyGift.targetSeatNumbers)
     }
@@ -455,9 +455,9 @@ fun GiftFlyOverlay(
             contentAlignment = Alignment.Center
         ) {
             if (flyGift.gift.mediaType == GiftMediaType.SVGA && !flyGift.gift.mediaUrl.isNullOrBlank()) {
-                SvgaFrameView(
+                SvgaStaticIcon(
                     svgaSource = flyGift.gift.mediaUrl,
-                    loops = 0,
+                    fallbackEmoji = flyGift.gift.emoji,
                     modifier = Modifier.fillMaxSize()
                 )
             } else {
@@ -500,9 +500,9 @@ fun SeatGiftArrivalBurst(
         contentAlignment = Alignment.Center
     ) {
         if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
-            SvgaFrameView(
+            SvgaStaticIcon(
                 svgaSource = gift.mediaUrl,
-                loops = 0,
+                fallbackEmoji = gift.emoji,
                 modifier = Modifier
                     .size(34.dp)
                     .scale(scale)

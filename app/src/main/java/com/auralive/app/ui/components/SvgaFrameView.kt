@@ -1,31 +1,47 @@
 package com.auralive.app.ui.components
 
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.widget.ImageView
+import androidx.compose.foundation.Image
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.opensource.svgaplayer.SVGACallback
 import com.opensource.svgaplayer.SVGAImageView
 import com.opensource.svgaplayer.SVGAParser
 import com.opensource.svgaplayer.SVGAVideoEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipInputStream
 
-private object AuraSvgaParser {
+object AuraSvgaParser {
     @Volatile
     private var initialized = false
+    val entityCache = ConcurrentHashMap<String, SVGAVideoEntity>()
+    val iconCache = ConcurrentHashMap<String, ImageBitmap>()
 
     fun get(context: Context): SVGAParser {
         val parser = SVGAParser.shareParser()
@@ -38,6 +54,118 @@ private object AuraSvgaParser {
             }
         }
         return parser
+    }
+
+    fun getOrLoadIconBitmap(context: Context, rawSource: String?): ImageBitmap? {
+        val cleanSource = rawSource?.trim().orEmpty()
+        if (cleanSource.isEmpty()) return null
+        iconCache[cleanSource]?.let { return it }
+
+        val stream: InputStream? = try {
+            when {
+                cleanSource.startsWith("http://", true) ||
+                    cleanSource.startsWith("https://", true) -> null
+                cleanSource.startsWith("content://", true) ->
+                    context.contentResolver.openInputStream(Uri.parse(cleanSource))
+                cleanSource.startsWith("file://", true) &&
+                    !cleanSource.startsWith("file:///android_asset/", true) -> {
+                    val file = File(Uri.parse(cleanSource).path.orEmpty())
+                    if (file.exists() && file.canRead()) FileInputStream(file) else null
+                }
+                cleanSource.startsWith("/") -> {
+                    val file = File(cleanSource)
+                    if (file.exists() && file.canRead()) FileInputStream(file) else null
+                }
+                else -> {
+                    val assetPath = cleanSource
+                        .removePrefix("file:///android_asset/")
+                        .removePrefix("assets/")
+                    context.assets.open(assetPath)
+                }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+
+        val extracted = stream?.use { raw ->
+            try {
+                ZipInputStream(raw).use { zis ->
+                    var found: ImageBitmap? = null
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        val name = entry.name.lowercase()
+                        if (!entry.isDirectory &&
+                            (name.endsWith(".png") || name.endsWith(".webp") || name.endsWith(".jpg"))
+                        ) {
+                            val bmp = BitmapFactory.decodeStream(zis)
+                            if (bmp != null) {
+                                found = bmp.asImageBitmap()
+                                break
+                            }
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                    }
+                    found
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        if (extracted != null) {
+            iconCache[cleanSource] = extracted
+        }
+        return extracted
+    }
+}
+
+/**
+ * Renders the opaque gift icon extracted from an SVGA file at frame 0 (zero fade-in delay)
+ * for launch-from-seat, fly-to-seat, and arrival animations.
+ */
+@Composable
+fun SvgaStaticIcon(
+    svgaSource: String?,
+    fallbackEmoji: String,
+    modifier: Modifier = Modifier,
+    fallbackFontSize: TextUnit = 26.sp
+) {
+    val cleanSource = svgaSource?.trim().orEmpty()
+    val context = LocalContext.current
+    var bitmap by remember(cleanSource) {
+        mutableStateOf(
+            if (cleanSource.isNotEmpty()) AuraSvgaParser.iconCache[cleanSource] else null
+        )
+    }
+
+    LaunchedEffect(cleanSource) {
+        if (bitmap == null && cleanSource.isNotEmpty()) {
+            bitmap = withContext(Dispatchers.IO) {
+                AuraSvgaParser.getOrLoadIconBitmap(context, cleanSource)
+            }
+        }
+    }
+
+    val readyBmp = bitmap
+    if (readyBmp != null) {
+        Image(
+            bitmap = readyBmp,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+    } else if (cleanSource.isNotEmpty()) {
+        SvgaFrameView(
+            svgaSource = cleanSource,
+            loops = 0,
+            modifier = modifier
+        )
+    } else {
+        Text(
+            text = fallbackEmoji,
+            fontSize = fallbackFontSize
+        )
     }
 }
 
@@ -72,11 +200,20 @@ fun SvgaFrameView(
 
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var videoEntity by remember(cleanSource) { mutableStateOf<SVGAVideoEntity?>(null) }
+    var videoEntity by remember(cleanSource) {
+        mutableStateOf<SVGAVideoEntity?>(AuraSvgaParser.entityCache[cleanSource])
+    }
 
     DisposableEffect(cleanSource) {
         var isCancelled = false
         var cancelNetwork: (() -> Unit)? = null
+        val cached = AuraSvgaParser.entityCache[cleanSource]
+        if (cached != null) {
+            videoEntity = cached
+            return@DisposableEffect onDispose {
+                isCancelled = true
+            }
+        }
         videoEntity = null
 
         fun dispatchError() {
@@ -90,6 +227,7 @@ fun SvgaFrameView(
 
         val callback = object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
+                AuraSvgaParser.entityCache[cleanSource] = videoItem
                 mainHandler.post {
                     if (!isCancelled) {
                         videoEntity = videoItem
