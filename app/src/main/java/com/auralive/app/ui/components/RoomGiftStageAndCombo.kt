@@ -339,7 +339,7 @@ fun GiftFlyOverlay(
     LaunchedEffect(flyGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
         )
         onArrived(flyGift.targetSeatNumber)
     }
@@ -389,7 +389,7 @@ fun SeatGiftArrivalBurst(
     LaunchedEffect(triggerId) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
         )
     }
 

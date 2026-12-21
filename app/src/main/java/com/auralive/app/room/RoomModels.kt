@@ -29,7 +29,11 @@ data class RoomChatMessage(
     val senderName: String,
     val text: String,
     val isSystem: Boolean = false,
-    val isFromMe: Boolean = false
+    val isFromMe: Boolean = false,
+    val giftIconUrl: String? = null,
+    val giftFallbackEmoji: String? = null,
+    val giftPrefixText: String? = null,
+    val giftSuffixText: String? = null
 )
 
 data class RoomSessionState(

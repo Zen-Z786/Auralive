@@ -81,7 +81,7 @@ fun RoomGiftSheet(
 ) {
     val colors = AuraTheme.colors
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val maxSheetHeight = (screenHeight * 0.58f).coerceIn(430.dp, 510.dp)
+    val maxSheetHeight = (screenHeight * 0.68f).coerceIn(480.dp, 580.dp)
 
     val mySeatNumber = session.seatNumberOf(RoomController.LOCAL_USER_ID)
     val occupiedSeats = remember(session) {
@@ -125,6 +125,11 @@ fun RoomGiftSheet(
     }
 
     val currentGift = selectedGift
+    val totalCost = if (currentGift != null && effectiveTargets.isNotEmpty()) {
+        currentGift.priceDiamonds * effectiveTargets.size
+    } else {
+        0
+    }
     val canSend = currentGift != null && effectiveTargets.isNotEmpty()
 
     ModalBottomSheet(
@@ -395,10 +400,11 @@ fun RoomGiftSheet(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier
                     .weight(1f)
+                    .heightIn(min = 240.dp)
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)
             ) {
                 items(RoomGiftCatalog.gifts, key = { it.id }) { gift ->
                     val isSelected = selectedGift?.id == gift.id
@@ -591,7 +597,7 @@ fun RoomGiftSheet(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "Send",
+                            text = if (canSend) "Send (💎 $totalCost)" else "Send",
                             color = if (canSend) colors.onGradient else colors.textMuted,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold

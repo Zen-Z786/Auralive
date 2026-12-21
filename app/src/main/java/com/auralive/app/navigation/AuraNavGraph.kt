@@ -278,11 +278,12 @@ fun AuraNavGraph(
     var pendingFlyAfterStage by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
     var flyQueue by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
     var currentFlyGift by remember { mutableStateOf<FlyGiftBurst?>(null) }
+    var isFlySettling by remember { mutableStateOf(false) }
     var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<RoomGift, Long>>>(emptyMap()) }
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
 
-    LaunchedEffect(flyQueue, currentFlyGift, activeRoomSession?.room?.id) {
-        if (currentFlyGift == null && flyQueue.isNotEmpty() && activeRoomSession != null) {
+    LaunchedEffect(flyQueue, currentFlyGift, isFlySettling, activeStageGift, activeRoomSession?.room?.id) {
+        if (activeStageGift == null && currentFlyGift == null && !isFlySettling && flyQueue.isNotEmpty() && activeRoomSession != null) {
             val (nextGift, nextTarget) = flyQueue.first()
             flyQueue = flyQueue.drop(1)
             val seatNum = activeRoomSession?.seatNumberOf(nextTarget.userId)
@@ -351,6 +352,7 @@ fun AuraNavGraph(
         pendingFlyAfterStage = emptyList()
         flyQueue = emptyList()
         currentFlyGift = null
+        isFlySettling = false
         seatBurstTriggers = emptyMap()
         activeGiftCombo = null
         FloatingRoomBridge.updateSnapshot(null)
@@ -1361,10 +1363,16 @@ fun AuraNavGraph(
                     activeFlyGift = currentFlyGift,
                     onFlyGiftArrived = { landedSeatNum ->
                         val landedGift = currentFlyGift?.gift
-                        if (landedSeatNum != null && landedGift != null) {
-                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedGift to System.nanoTime()))
-                        }
                         currentFlyGift = null
+                        if (landedSeatNum != null && landedGift != null) {
+                            isFlySettling = true
+                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedGift to System.nanoTime()))
+                            coroutineScope.launch {
+                                delay(280L)
+                                seatBurstTriggers = seatBurstTriggers - landedSeatNum
+                                isFlySettling = false
+                            }
+                        }
                     },
                     seatBurstTriggers = seatBurstTriggers,
                     comboCount = activeGiftCombo?.count ?: 0,
@@ -1381,7 +1389,10 @@ fun AuraNavGraph(
                             if (!paid) {
                                 if (combo.count > 1) {
                                     roomController.postGiftMessage(
-                                        "🔥 COMBO x${combo.count}! ${combo.senderName} ne ${combo.targetLabel} ko kul ${combo.count}x ${combo.gift.emoji} ${combo.gift.name} bheje!"
+                                        senderName = combo.senderName,
+                                        gift = combo.gift,
+                                        count = combo.count,
+                                        recipientName = combo.targetLabel
                                     )
                                 }
                                 activeGiftCombo = null
@@ -1392,7 +1403,7 @@ fun AuraNavGraph(
                                     count = nextCount,
                                     resetToken = System.nanoTime()
                                 )
-                                // Combo tap plays small fly-to-seat effect only (no full center stage lag)
+                                // Combo tap enqueues small fly-to-seat strictly sequentially (one by one)
                                 flyQueue = flyQueue + combo.recipients.map { combo.gift to it }
                             }
                         }
@@ -1401,7 +1412,10 @@ fun AuraNavGraph(
                         val combo = activeGiftCombo ?: return@RoomScreen
                         if (combo.count > 1) {
                             roomController.postGiftMessage(
-                                "🔥 COMBO x${combo.count}! ${combo.senderName} ne ${combo.targetLabel} ko kul ${combo.count}x ${combo.gift.emoji} ${combo.gift.name} bheje!"
+                                senderName = combo.senderName,
+                                gift = combo.gift,
+                                count = combo.count,
+                                recipientName = combo.targetLabel
                             )
                         }
                         activeGiftCombo = null
@@ -1989,9 +2003,9 @@ fun AuraNavGraph(
                 val totalCost = gift.priceDiamonds * recipients.size
                 val senderName = currentProfile.name.ifBlank { "Aap" }
                 val targetLabel = when {
-                    isSelf -> "Self"
-                    isAll -> "All (${recipients.size})"
-                    recipients.size == 1 -> recipients.first().name
+                    isSelf -> senderName
+                    isAll -> "All"
+                    recipients.size == 1 -> recipients.first().name.split(" ").firstOrNull() ?: recipients.first().name
                     else -> recipients.joinToString(", ") { it.name.split(" ").firstOrNull() ?: it.name }
                 }
 
@@ -2006,12 +2020,12 @@ fun AuraNavGraph(
                         return@launch
                     }
 
-                    val chatLine = when {
-                        isSelf -> "🎁 $senderName ne khud (Self) ko ${gift.emoji} ${gift.name} bheja!"
-                        isAll -> "🎁 $senderName ne sabhi (${recipients.size} logo) ko ${gift.emoji} ${gift.name} bheja!"
-                        else -> "🎁 $senderName ne $targetLabel ko ${gift.emoji} ${gift.name} bheja!"
-                    }
-                    roomController.postGiftMessage(chatLine)
+                    roomController.postGiftMessage(
+                        senderName = senderName,
+                        gift = gift,
+                        count = 1,
+                        recipientName = targetLabel
+                    )
 
                     val now = System.nanoTime()
                     activeGiftCombo = ActiveGiftComboState(

@@ -2,8 +2,10 @@ package com.auralive.app.room
 
 import com.auralive.app.audio.VoiceEngine
 import com.auralive.app.data.DummyData
+import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserProfile
 import kotlinx.coroutines.CoroutineScope
@@ -689,15 +691,24 @@ class RoomController(
         )
     }
 
-    fun postGiftMessage(text: String) {
+    fun postGiftMessage(
+        senderName: String,
+        gift: RoomGift,
+        count: Int,
+        recipientName: String
+    ) {
         val current = _session.value ?: return
-        val clean = text.trim()
-        if (clean.isEmpty()) return
+        val prefix = "$senderName sent "
+        val suffix = " ${gift.name} x$count to $recipientName"
         val giftMsg = RoomChatMessage(
             id = "gift_${System.nanoTime()}",
-            senderName = "Gift",
-            text = clean,
-            isSystem = true
+            senderName = senderName,
+            text = "$senderName sent ${gift.name} x$count to $recipientName",
+            isSystem = true,
+            giftIconUrl = if (gift.mediaType == GiftMediaType.SVGA) gift.mediaUrl else null,
+            giftFallbackEmoji = gift.emoji,
+            giftPrefixText = prefix,
+            giftSuffixText = suffix
         )
         _session.value = current.copy(messages = current.messages + giftMsg)
     }

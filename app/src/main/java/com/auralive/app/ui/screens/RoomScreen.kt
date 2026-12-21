@@ -88,6 +88,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,6 +139,7 @@ import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
+import com.auralive.app.ui.components.SvgaFrameView
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -826,12 +828,14 @@ fun RoomScreen(
                     .fillMaxSize()
                     .zIndex(16f)
             ) {
-                GiftFlyOverlay(
-                    flyGift = activeFlyGift,
-                    startOffset = centerOffset,
-                    endOffset = endOffset,
-                    onArrived = onFlyGiftArrived
-                )
+                key(activeFlyGift.id) {
+                    GiftFlyOverlay(
+                        flyGift = activeFlyGift,
+                        startOffset = centerOffset,
+                        endOffset = endOffset,
+                        onArrived = onFlyGiftArrived
+                    )
+                }
             }
         }
 
@@ -1960,7 +1964,39 @@ private fun RoomGridMenuButton(
 @Composable
 private fun RoomChatRow(message: RoomChatMessage) {
     val colors = AuraTheme.colors
-    if (message.isSystem) {
+    if (message.giftPrefixText != null && message.giftSuffixText != null) {
+        Row(
+            modifier = Modifier
+                .background(colors.statContainerBackground, RoundedCornerShape(10.dp))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = message.giftPrefixText,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accentCyan,
+                fontWeight = FontWeight.Bold
+            )
+            if (!message.giftIconUrl.isNullOrBlank()) {
+                SvgaFrameView(
+                    svgaSource = message.giftIconUrl,
+                    loops = 0,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else if (!message.giftFallbackEmoji.isNullOrBlank()) {
+                Text(
+                    text = message.giftFallbackEmoji,
+                    fontSize = 14.sp
+                )
+            }
+            Text(
+                text = message.giftSuffixText,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accentCyan,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    } else if (message.isSystem) {
         Text(
             text = message.text,
             style = MaterialTheme.typography.labelMedium,
