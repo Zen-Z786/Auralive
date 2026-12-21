@@ -110,7 +110,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -121,6 +123,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.DummyData
+import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
 import com.auralive.app.room.RoomChatMessage
@@ -129,11 +132,13 @@ import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.RoomSessionState
+import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GiftFlyOverlay
+import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
@@ -189,10 +194,12 @@ fun RoomScreen(
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
     onUnblockUser: (String) -> Unit = {},
+    activeLaunchGift: ActiveLaunchGift? = null,
+    onLaunchGiftArrived: () -> Unit = {},
     activeStageGift: ActiveStageGift? = null,
     onStageGiftCompleted: (Boolean) -> Unit = {},
     activeFlyGift: FlyGiftBurst? = null,
-    onFlyGiftArrived: (Int?) -> Unit = {},
+    onFlyGiftArrived: (List<Int?>) -> Unit = {},
     seatBurstTriggers: Map<Int, Pair<RoomGift, Long>> = emptyMap(),
     comboCount: Int = 0,
     comboResetToken: Long = 0L,
@@ -202,6 +209,8 @@ fun RoomScreen(
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
@@ -210,6 +219,8 @@ fun RoomScreen(
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var rootSizePx by remember { mutableStateOf(Size.Zero) }
+    var seatsCardBottomInRoot by remember { mutableStateOf<Float?>(null) }
+    var giftButtonCenterInRoot by remember { mutableStateOf<Offset?>(null) }
     val seatCentersInRoot = remember { mutableStateMapOf<Int, Offset>() }
 
     BackHandler {
@@ -505,6 +516,9 @@ fun RoomScreen(
             ) {
                 // 8, 12, 16, or 20 Circular Mic Seats
                 GlassCard(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        seatsCardBottomInRoot = coords.positionInRoot().y + coords.size.height
+                    },
                     cornerRadius = 22.dp,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp)
                 ) {
@@ -787,12 +801,22 @@ fun RoomScreen(
                         isActive = isSpeakerOn,
                         onClick = onToggleSpeaker
                     )
-                    RoomControlIconButton(
-                        icon = Icons.Rounded.CardGiftcard,
-                        label = "Gift",
-                        isActive = false,
-                        onClick = onOpenGift
-                    )
+                    Box(
+                        modifier = Modifier.onGloballyPositioned { coords ->
+                            val pos = coords.positionInRoot()
+                            giftButtonCenterInRoot = Offset(
+                                x = pos.x + coords.size.width / 2f,
+                                y = pos.y + coords.size.height / 2f
+                            )
+                        }
+                    ) {
+                        RoomControlIconButton(
+                            icon = Icons.Rounded.CardGiftcard,
+                            label = "Gift",
+                            isActive = false,
+                            onClick = onOpenGift
+                        )
+                    }
                     // 4-square (2x2) Menu button
                     RoomGridMenuButton(
                         label = "Menu",
@@ -803,10 +827,63 @@ fun RoomScreen(
             }
         }
 
-        // Phase 1: Center-Stage Gift Animation (SVGA or MP4; voice continues uninterrupted)
+        // Compute dynamic gift trajectory coordinates (sender origin, SVGA stage spot below seats, targets)
+        val stageGiftRef = activeStageGift?.gift ?: activeLaunchGift?.gift ?: activeFlyGift?.gift
+        val svgaStageSizeDp = if (stageGiftRef != null && stageGiftRef.priceDiamonds > 500) {
+            screenWidthDp * 0.70f
+        } else {
+            screenWidthDp * 0.58f
+        }
+        val svgaStageSizePx = with(density) { svgaStageSizeDp.toPx() }
+        val minTopPx = with(density) { 100.dp.toPx() }
+        val bottomReservePx = with(density) { 124.dp.toPx() }
+        val seatsBottomLocal = ((seatsCardBottomInRoot ?: (rootOriginInRoot.y + rootSizePx.height * 0.40f)) - rootOriginInRoot.y)
+        val svgaTopY = seatsBottomLocal.coerceIn(
+            minimumValue = minTopPx,
+            maximumValue = (rootSizePx.height - bottomReservePx - svgaStageSizePx).coerceAtLeast(minTopPx)
+        )
+        val svgaLeftX = ((rootSizePx.width - svgaStageSizePx) / 2f).coerceAtLeast(0f)
+        val svgaTopLeftOffset = Offset(svgaLeftX, svgaTopY)
+        val svgaStageCenterOffset = Offset(svgaLeftX + svgaStageSizePx / 2f, svgaTopY + svgaStageSizePx / 2f)
+        val mp4StageCenterOffset = Offset(rootSizePx.width * 0.5f, rootSizePx.height * 0.48f)
+
+        val mySeatNum = session.seatNumberOf(RoomController.LOCAL_USER_ID)
+        val senderGlobal = if (mySeatNum != null) seatCentersInRoot[mySeatNum] else giftButtonCenterInRoot
+        val senderOriginOffset = if (senderGlobal != null) {
+            senderGlobal - rootOriginInRoot
+        } else {
+            Offset(rootSizePx.width * 0.70f, rootSizePx.height - with(density) { 44.dp.toPx() })
+        }
+
+        // Phase 1A: Small Gift launches from Sender Seat (or Gift Button if audience) to Stage
+        if (activeLaunchGift != null && rootSizePx.width > 0f && rootSizePx.height > 0f) {
+            val dest = if (activeLaunchGift.gift.mediaType == GiftMediaType.MP4) {
+                mp4StageCenterOffset
+            } else {
+                svgaStageCenterOffset
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(15f)
+            ) {
+                key(activeLaunchGift.id) {
+                    GiftLaunchToStageOverlay(
+                        launchGift = activeLaunchGift,
+                        startOffset = senderOriginOffset,
+                        endOffset = dest,
+                        onArrived = onLaunchGiftArrived
+                    )
+                }
+            }
+        }
+
+        // Phase 1B: Gift Stage Playback (SVGA = 58% / 70% width below seats; MP4 = full screen)
         if (activeStageGift != null) {
             GiftStageCenterPlayer(
                 stageGift = activeStageGift,
+                svgaBoxSize = svgaStageSizeDp,
+                svgaTopLeftOffset = svgaTopLeftOffset,
                 onCompleted = onStageGiftCompleted,
                 modifier = Modifier
                     .fillMaxSize()
@@ -814,14 +891,20 @@ fun RoomScreen(
             )
         }
 
-        // Phase 2: Shrinking Gift Flying to Target Seat
+        // Phase 2 / Combo: Shrinking Gift copy/copies flying simultaneously to target seat profile(s)
         if (activeFlyGift != null && rootSizePx.width > 0f && rootSizePx.height > 0f) {
-            val centerOffset = Offset(rootSizePx.width * 0.5f, rootSizePx.height * 0.42f)
-            val targetGlobal = activeFlyGift.targetSeatNumber?.let { seatCentersInRoot[it] }
-            val endOffset = if (targetGlobal != null) {
-                targetGlobal - rootOriginInRoot
-            } else {
-                Offset(rootSizePx.width * 0.85f, rootSizePx.height * 0.16f)
+            val startOffset = when {
+                activeFlyGift.fromSenderDirect -> senderOriginOffset
+                activeFlyGift.gift.mediaType == GiftMediaType.MP4 -> mp4StageCenterOffset
+                else -> svgaStageCenterOffset
+            }
+            val endOffsets = activeFlyGift.targetSeatNumbers.map { seatNum ->
+                val targetGlobal = seatNum?.let { seatCentersInRoot[it] }
+                if (targetGlobal != null) {
+                    targetGlobal - rootOriginInRoot
+                } else {
+                    Offset(rootSizePx.width * 0.85f, rootSizePx.height * 0.16f)
+                }
             }
             Box(
                 modifier = Modifier
@@ -831,8 +914,8 @@ fun RoomScreen(
                 key(activeFlyGift.id) {
                     GiftFlyOverlay(
                         flyGift = activeFlyGift,
-                        startOffset = centerOffset,
-                        endOffset = endOffset,
+                        startOffset = startOffset,
+                        endOffsets = endOffsets,
                         onArrived = onFlyGiftArrived
                     )
                 }

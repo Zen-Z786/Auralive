@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,7 +64,15 @@ import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+data class ActiveLaunchGift(
+    val id: Long,
+    val gift: RoomGift
+)
 
 data class ActiveStageGift(
     val id: Long,
@@ -75,17 +84,77 @@ data class ActiveStageGift(
 data class FlyGiftBurst(
     val id: Long,
     val gift: RoomGift,
-    val targetSeatNumber: Int?
+    val fromSenderDirect: Boolean,
+    val targetSeatNumbers: List<Int?>
 )
 
 /**
- * Center-stage big gift animation (SVGA or MP4 video).
- * Runs over the seats stage without interrupting room audio/speaking indicators.
- * SVGA gifts play directly via SVGAPlayer and display an explicit file error if playback fails.
+ * Phase 1A: Small gift launching from sender's seat profile (or Gift button if audience)
+ * up/down into the center stage playback position.
+ */
+@Composable
+fun GiftLaunchToStageOverlay(
+    launchGift: ActiveLaunchGift,
+    startOffset: Offset,
+    endOffset: Offset,
+    onArrived: () -> Unit
+) {
+    val density = LocalDensity.current
+    val badgeHalfPx = with(density) { 23.dp.toPx() }
+    val progress = remember(launchGift.id) { Animatable(0f) }
+
+    LaunchedEffect(launchGift.id) {
+        progress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
+        )
+        onArrived()
+    }
+
+    val t = progress.value
+    val curX = startOffset.x + (endOffset.x - startOffset.x) * t
+    val curY = startOffset.y + (endOffset.y - startOffset.y) * t
+    val scale = 0.75f + 0.45f * t
+
+    Box(
+        modifier = Modifier
+            .offset {
+                IntOffset(
+                    x = (curX - badgeHalfPx).roundToInt(),
+                    y = (curY - badgeHalfPx).roundToInt()
+                )
+            }
+            .size(46.dp)
+            .scale(scale),
+        contentAlignment = Alignment.Center
+    ) {
+        if (launchGift.gift.mediaType == GiftMediaType.SVGA && !launchGift.gift.mediaUrl.isNullOrBlank()) {
+            SvgaFrameView(
+                svgaSource = launchGift.gift.mediaUrl,
+                loops = 0,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = launchGift.gift.emoji,
+                fontSize = 26.sp
+            )
+        }
+    }
+}
+
+/**
+ * Phase 1B: Gift animation stage.
+ * - Normal SVGA gifts: square box = 58% of screen width, positioned below seats & above lower Room Chat.
+ * - Expensive SVGA gifts (> 500 diamonds): capped at 70% of screen width.
+ * - MP4 gifts: full screen.
+ * No glow, gradient circle, tint, or shadow is added.
  */
 @Composable
 fun GiftStageCenterPlayer(
     stageGift: ActiveStageGift,
+    svgaBoxSize: Dp,
+    svgaTopLeftOffset: Offset,
     onCompleted: (succeeded: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -97,7 +166,6 @@ fun GiftStageCenterPlayer(
 
     if (gift.mediaType == GiftMediaType.SVGA) {
         LaunchedEffect(stageGift.id) {
-            // Safety fallback timeout only if SVGAPlayer callback never fires
             delay(12000L)
             if (svgaErrorSource == null && !svgaPlaybackFinished) {
                 svgaPlaybackFinished = true
@@ -124,18 +192,17 @@ fun GiftStageCenterPlayer(
         }
     } else {
         LaunchedEffect(stageGift.id) {
-            delay(1750L)
+            delay(1900L)
             onCompleted(true)
         }
     }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         if (gift.mediaType == GiftMediaType.SVGA && svgaErrorSource != null) {
             Surface(
-                modifier = Modifier.padding(horizontal = 24.dp),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
                 shape = RoundedCornerShape(18.dp),
                 color = colors.surface,
                 border = BorderStroke(1.5.dp, colors.error)
@@ -164,16 +231,30 @@ fun GiftStageCenterPlayer(
 
         when (gift.mediaType) {
             GiftMediaType.SVGA -> {
-                SvgaFrameView(
-                    svgaSource = gift.mediaUrl,
-                    loops = 1,
-                    onFinished = { svgaPlaybackFinished = true },
-                    onError = { failedFile -> svgaErrorSource = failedFile },
-                    modifier = Modifier.fillMaxSize()
-                )
+                // Square SVGA stage at 58% (or 70% if >500 diamonds) screen width, below seats
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                x = svgaTopLeftOffset.x.roundToInt(),
+                                y = svgaTopLeftOffset.y.roundToInt()
+                            )
+                        }
+                        .size(svgaBoxSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SvgaFrameView(
+                        svgaSource = gift.mediaUrl,
+                        loops = 1,
+                        onFinished = { svgaPlaybackFinished = true },
+                        onError = { failedFile -> svgaErrorSource = failedFile },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             GiftMediaType.MP4 -> {
+                // Heavy MP4 gifts play full screen
                 Mp4GiftTexturePlayer(
                     mp4Source = gift.mediaUrl,
                     fallbackEmoji = gift.emoji,
@@ -182,10 +263,12 @@ fun GiftStageCenterPlayer(
             }
 
             GiftMediaType.NONE -> {
-                Text(
-                    text = gift.emoji,
-                    fontSize = 96.sp
-                )
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = gift.emoji,
+                        fontSize = 84.sp
+                    )
+                }
             }
         }
     }
@@ -317,67 +400,78 @@ private fun AnimatedGiftBurstFallback(
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Text(
             text = emoji,
-            fontSize = 86.sp
+            fontSize = 112.sp
         )
     }
 }
 
 /**
- * Animates a shrinking gift moving cleanly from center to target seat avatar without glow effects.
+ * Animates one or multiple copies simultaneously (for All) from [startOffset] to every target in [endOffsets].
+ * If a copy starts and ends at the same seat (Self), it rises smoothly in an arc and returns to the seat.
  */
 @Composable
 fun GiftFlyOverlay(
     flyGift: FlyGiftBurst,
     startOffset: Offset,
-    endOffset: Offset,
-    onArrived: (seatNumber: Int?) -> Unit
+    endOffsets: List<Offset>,
+    onArrived: (seatNumbers: List<Int?>) -> Unit
 ) {
     val density = LocalDensity.current
-    val badgeHalfPx = with(density) { 26.dp.toPx() }
+    val badgeHalfPx = with(density) { 24.dp.toPx() }
+    val selfArcLiftPx = with(density) { 54.dp.toPx() }
     val progress = remember(flyGift.id) { Animatable(0f) }
 
     LaunchedEffect(flyGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
         )
-        onArrived(flyGift.targetSeatNumber)
+        onArrived(flyGift.targetSeatNumbers)
     }
 
     val t = progress.value
-    val curX = startOffset.x + (endOffset.x - startOffset.x) * t
-    val curY = startOffset.y + (endOffset.y - startOffset.y) * t
-    val scale = 1.45f - 0.85f * t
+    val scale = if (flyGift.fromSenderDirect) {
+        1.0f - 0.30f * t
+    } else {
+        1.35f - 0.72f * t
+    }
 
-    Box(
-        modifier = Modifier
-            .offset {
-                IntOffset(
-                    x = (curX - badgeHalfPx).roundToInt(),
-                    y = (curY - badgeHalfPx).roundToInt()
+    endOffsets.forEach { endOffset ->
+        val dist = hypot(endOffset.x - startOffset.x, endOffset.y - startOffset.y)
+        val arcOffset = if (dist < 28f) -selfArcLiftPx * sin(PI * t).toFloat() else 0f
+        val curX = startOffset.x + (endOffset.x - startOffset.x) * t
+        val curY = startOffset.y + (endOffset.y - startOffset.y) * t + arcOffset
+
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        x = (curX - badgeHalfPx).roundToInt(),
+                        y = (curY - badgeHalfPx).roundToInt()
+                    )
+                }
+                .size(48.dp)
+                .scale(scale),
+            contentAlignment = Alignment.Center
+        ) {
+            if (flyGift.gift.mediaType == GiftMediaType.SVGA && !flyGift.gift.mediaUrl.isNullOrBlank()) {
+                SvgaFrameView(
+                    svgaSource = flyGift.gift.mediaUrl,
+                    loops = 0,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = flyGift.gift.emoji,
+                    fontSize = 26.sp
                 )
             }
-            .size(52.dp)
-            .scale(scale),
-        contentAlignment = Alignment.Center
-    ) {
-        if (flyGift.gift.mediaType == GiftMediaType.SVGA && !flyGift.gift.mediaUrl.isNullOrBlank()) {
-            SvgaFrameView(
-                svgaSource = flyGift.gift.mediaUrl,
-                loops = 0,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = flyGift.gift.emoji,
-                fontSize = 28.sp
-            )
         }
     }
 }
 
 /**
- * Clean arrival animation over the recipient's seat avatar when the gift lands (no glow ring).
+ * Clean scale bounce pop on the recipient's seat profile when the gift arrives (no glow ring).
  */
 @Composable
 fun SeatGiftArrivalBurst(
@@ -389,12 +483,17 @@ fun SeatGiftArrivalBurst(
     LaunchedEffect(triggerId) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing)
         )
     }
 
     val t = progress.value
     if (t >= 0.99f) return
+    val scale = if (t < 0.45f) {
+        0.85f + (0.45f * (t / 0.45f))
+    } else {
+        1.30f * (1f - ((t - 0.45f) / 0.55f))
+    }.coerceAtLeast(0f)
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -405,17 +504,14 @@ fun SeatGiftArrivalBurst(
                 svgaSource = gift.mediaUrl,
                 loops = 0,
                 modifier = Modifier
-                    .size(32.dp)
-                    .offset(y = (-12f * t).dp)
-                    .scale(1.1f - 0.35f * t)
+                    .size(34.dp)
+                    .scale(scale)
             )
         } else {
             Text(
                 text = gift.emoji,
-                fontSize = (22f - 6f * t).sp,
-                modifier = Modifier
-                    .offset(y = (-14f * t).dp)
-                    .scale(1.1f - 0.35f * t)
+                fontSize = 22.sp,
+                modifier = Modifier.scale(scale)
             )
         }
     }
@@ -465,14 +561,12 @@ fun RoomComboFloatingButton(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Outer 5-second clockwise draining water-like neon ring
         Canvas(modifier = Modifier.fillMaxSize()) {
             val strokePx = 6.dp.toPx()
             val inset = strokePx / 2f + 3.dp.toPx()
             val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
             val topLeft = Offset(inset, inset)
 
-            // Faint track behind ring (theme-aware)
             drawArc(
                 color = colors.cardBorder.copy(alpha = 0.5f),
                 startAngle = 0f,
@@ -483,7 +577,6 @@ fun RoomComboFloatingButton(
                 style = Stroke(width = strokePx * 0.7f, cap = StrokeCap.Round)
             )
 
-            // Outer soft neon aura halo
             if (frac > 0.01f) {
                 val startAng = -90f + (1f - frac) * 360f
                 val sweep = frac * 360f
@@ -509,7 +602,6 @@ fun RoomComboFloatingButton(
             }
         }
 
-        // Shiny Gradient Center Button
         Box(
             modifier = Modifier
                 .size(62.dp)

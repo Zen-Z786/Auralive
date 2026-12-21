@@ -95,6 +95,7 @@ import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.SeatTapResult
 import com.auralive.app.service.RoomFloatingService
+import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
@@ -144,6 +145,12 @@ private data class ActiveGiftComboState(
     val targetLabel: String,
     val count: Int,
     val resetToken: Long
+)
+
+private data class PendingFlyWave(
+    val gift: RoomGift,
+    val fromSenderDirect: Boolean,
+    val recipients: List<RoomParticipant>
 )
 
 sealed class Screen(val route: String) {
@@ -274,23 +281,41 @@ fun AuraNavGraph(
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showGiftSheet by remember { mutableStateOf(false) }
     var showGiftLowDiamondDialog by remember { mutableStateOf(false) }
+    var activeLaunchGift by remember { mutableStateOf<ActiveLaunchGift?>(null) }
+    var pendingStageAfterLaunch by remember { mutableStateOf<ActiveStageGift?>(null) }
     var activeStageGift by remember { mutableStateOf<ActiveStageGift?>(null) }
-    var pendingFlyAfterStage by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
-    var flyQueue by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
-    var currentFlyGift by remember { mutableStateOf<FlyGiftBurst?>(null) }
+    var pendingFlyAfterStage by remember { mutableStateOf<PendingFlyWave?>(null) }
+    var flyWaveQueue by remember { mutableStateOf<List<PendingFlyWave>>(emptyList()) }
+    var currentFlyWave by remember { mutableStateOf<FlyGiftBurst?>(null) }
     var isFlySettling by remember { mutableStateOf(false) }
     var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<RoomGift, Long>>>(emptyMap()) }
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
 
-    LaunchedEffect(flyQueue, currentFlyGift, isFlySettling, activeStageGift, activeRoomSession?.room?.id) {
-        if (activeStageGift == null && currentFlyGift == null && !isFlySettling && flyQueue.isNotEmpty() && activeRoomSession != null) {
-            val (nextGift, nextTarget) = flyQueue.first()
-            flyQueue = flyQueue.drop(1)
-            val seatNum = activeRoomSession?.seatNumberOf(nextTarget.userId)
-            currentFlyGift = FlyGiftBurst(
+    LaunchedEffect(
+        flyWaveQueue,
+        currentFlyWave,
+        isFlySettling,
+        activeLaunchGift,
+        activeStageGift,
+        activeRoomSession?.room?.id
+    ) {
+        if (activeLaunchGift == null &&
+            activeStageGift == null &&
+            currentFlyWave == null &&
+            !isFlySettling &&
+            flyWaveQueue.isNotEmpty() &&
+            activeRoomSession != null
+        ) {
+            val nextWave = flyWaveQueue.first()
+            flyWaveQueue = flyWaveQueue.drop(1)
+            val seatNums = nextWave.recipients.map { recipient ->
+                activeRoomSession?.seatNumberOf(recipient.userId)
+            }
+            currentFlyWave = FlyGiftBurst(
                 id = System.nanoTime(),
-                gift = nextGift,
-                targetSeatNumber = seatNum
+                gift = nextWave.gift,
+                fromSenderDirect = nextWave.fromSenderDirect,
+                targetSeatNumbers = seatNums
             )
         }
     }
@@ -348,10 +373,12 @@ fun AuraNavGraph(
         inviteTargetSeatNumber = null
         pendingRoomMentionName = null
         showGiftSheet = false
+        activeLaunchGift = null
+        pendingStageAfterLaunch = null
         activeStageGift = null
-        pendingFlyAfterStage = emptyList()
-        flyQueue = emptyList()
-        currentFlyGift = null
+        pendingFlyAfterStage = null
+        flyWaveQueue = emptyList()
+        currentFlyWave = null
         isFlySettling = false
         seatBurstTriggers = emptyMap()
         activeGiftCombo = null
@@ -1352,24 +1379,36 @@ fun AuraNavGraph(
                             Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
                         }
                     },
+                    activeLaunchGift = activeLaunchGift,
+                    onLaunchGiftArrived = {
+                        activeLaunchGift = null
+                        val stage = pendingStageAfterLaunch
+                        pendingStageAfterLaunch = null
+                        if (stage != null) {
+                            activeStageGift = stage
+                        }
+                    },
                     activeStageGift = activeStageGift,
                     onStageGiftCompleted = { succeeded ->
                         activeStageGift = null
-                        if (succeeded && pendingFlyAfterStage.isNotEmpty()) {
-                            flyQueue = flyQueue + pendingFlyAfterStage
+                        val wave = pendingFlyAfterStage
+                        pendingFlyAfterStage = null
+                        if (succeeded && wave != null) {
+                            flyWaveQueue = flyWaveQueue + wave
                         }
-                        pendingFlyAfterStage = emptyList()
                     },
-                    activeFlyGift = currentFlyGift,
-                    onFlyGiftArrived = { landedSeatNum ->
-                        val landedGift = currentFlyGift?.gift
-                        currentFlyGift = null
-                        if (landedSeatNum != null && landedGift != null) {
+                    activeFlyGift = currentFlyWave,
+                    onFlyGiftArrived = { landedSeats ->
+                        val landedGift = currentFlyWave?.gift
+                        currentFlyWave = null
+                        val validSeats = landedSeats.filterNotNull()
+                        if (validSeats.isNotEmpty() && landedGift != null) {
                             isFlySettling = true
-                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedGift to System.nanoTime()))
+                            val ts = System.nanoTime()
+                            seatBurstTriggers = seatBurstTriggers + validSeats.associateWith { landedGift to ts }
                             coroutineScope.launch {
-                                delay(280L)
-                                seatBurstTriggers = seatBurstTriggers - landedSeatNum
+                                delay(290L)
+                                seatBurstTriggers = seatBurstTriggers - validSeats.toSet()
                                 isFlySettling = false
                             }
                         }
@@ -1403,8 +1442,12 @@ fun AuraNavGraph(
                                     count = nextCount,
                                     resetToken = System.nanoTime()
                                 )
-                                // Combo tap enqueues small fly-to-seat strictly sequentially (one by one)
-                                flyQueue = flyQueue + combo.recipients.map { combo.gift to it }
+                                // Combo tap flies directly from sender profile to target(s) simultaneously per tap wave
+                                flyWaveQueue = flyWaveQueue + PendingFlyWave(
+                                    gift = combo.gift,
+                                    fromSenderDirect = true,
+                                    recipients = combo.recipients
+                                )
                             }
                         }
                     },
@@ -2028,22 +2071,35 @@ fun AuraNavGraph(
                     )
 
                     val now = System.nanoTime()
-                    activeGiftCombo = ActiveGiftComboState(
-                        id = now,
-                        gift = gift,
-                        recipients = recipients,
-                        senderName = senderName,
-                        targetLabel = targetLabel,
-                        count = 1,
-                        resetToken = now
-                    )
+                    // Heavy MP4 gifts do NOT show COMBO
+                    if (gift.mediaType != com.auralive.app.data.GiftMediaType.MP4) {
+                        activeGiftCombo = ActiveGiftComboState(
+                            id = now,
+                            gift = gift,
+                            recipients = recipients,
+                            senderName = senderName,
+                            targetLabel = targetLabel,
+                            count = 1,
+                            resetToken = now
+                        )
+                    } else {
+                        activeGiftCombo = null
+                    }
 
-                    pendingFlyAfterStage = recipients.map { gift to it }
-                    activeStageGift = ActiveStageGift(
+                    pendingFlyAfterStage = PendingFlyWave(
+                        gift = gift,
+                        fromSenderDirect = false,
+                        recipients = recipients
+                    )
+                    pendingStageAfterLaunch = ActiveStageGift(
                         id = now,
                         gift = gift,
                         senderName = senderName,
                         targetLabel = targetLabel
+                    )
+                    activeLaunchGift = ActiveLaunchGift(
+                        id = now,
+                        gift = gift
                     )
                 }
             }
