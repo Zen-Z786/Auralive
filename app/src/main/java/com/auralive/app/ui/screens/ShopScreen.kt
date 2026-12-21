@@ -222,7 +222,8 @@ fun ShopScreen(
                             previewLabel = item.previewLabel,
                             itemColors = itemColors,
                             userName = profile.name.ifBlank { "Aura" },
-                            avatarIndex = profile.avatarIndex
+                            avatarIndex = profile.avatarIndex,
+                            frameDrawableRes = item.frameDrawableRes
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))

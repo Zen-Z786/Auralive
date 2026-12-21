@@ -1,5 +1,7 @@
 package com.auralive.app.data
 
+import com.auralive.app.R
+
 data class WealthLevelTier(
     val level: Int,
     val title: String,
@@ -18,6 +20,7 @@ data class VipTier(
     val level: Int,
     val name: String,
     val priceDiamonds: Int,
+    val frameItemId: String,
     val perks: List<String>
 )
 
@@ -43,7 +46,8 @@ data class ShopItem(
     val priceDiamonds: Int,
     val previewLabel: String,
     val emoji: String,
-    val colorHexList: List<Long>
+    val colorHexList: List<Long>,
+    val frameDrawableRes: Int? = null
 )
 
 object ProfileStoreData {
@@ -75,8 +79,9 @@ object ProfileStoreData {
             level = 1,
             name = "VIP 1 • Bronze",
             priceDiamonds = 150,
+            frameItemId = "frame_vip_1",
             perks = listOf(
-                "Bronze Aura Avatar Frame",
+                "VIP 1 Sapphire Wings Animated Frame",
                 "Room Entry Sparkle Effect",
                 "Bronze VIP Chat Bubble",
                 "VIP 1 Profile Crest"
@@ -86,8 +91,9 @@ object ProfileStoreData {
             level = 2,
             name = "VIP 2 • Silver",
             priceDiamonds = 350,
+            frameItemId = "frame_vip_2",
             perks = listOf(
-                "Silver Wing Avatar Frame",
+                "VIP 2 Emerald Feather Animated Frame",
                 "Animated Spotlight Entry",
                 "Silver Gradient Chat Bubble",
                 "Daily +20 Bonus Diamonds"
@@ -97,8 +103,9 @@ object ProfileStoreData {
             level = 3,
             name = "VIP 3 • Gold",
             priceDiamonds = 700,
+            frameItemId = "frame_vip_3",
             perks = listOf(
-                "Golden Crown Avatar Frame",
+                "VIP 3 Azure Gold Wings Animated Frame",
                 "Golden Wave Room Entry",
                 "Gold Shimmer Chat Bubble",
                 "Priority Mic Seat Badge"
@@ -108,8 +115,9 @@ object ProfileStoreData {
             level = 4,
             name = "VIP 4 • Platinum",
             priceDiamonds = 1400,
+            frameItemId = "frame_vip_4",
             perks = listOf(
-                "Platinum Neon Frame",
+                "VIP 4 Amethyst Rose Animated Frame",
                 "Royal Carpet Room Entry",
                 "Platinum Glass Chat Bubble",
                 "Anti-Mute Room Shield"
@@ -119,8 +127,9 @@ object ProfileStoreData {
             level = 5,
             name = "VIP 5 • Diamond",
             priceDiamonds = 2600,
+            frameItemId = "frame_vip_5",
             perks = listOf(
-                "Crystal Diamond Frame",
+                "VIP 5 Phoenix Flame Animated Frame",
                 "Thunder Aura Full Entry",
                 "Diamond Prism Chat Bubble",
                 "Invisible Room Visit Mode"
@@ -130,8 +139,9 @@ object ProfileStoreData {
             level = 6,
             name = "VIP 6 • Royal",
             priceDiamonds = 4500,
+            frameItemId = "frame_vip_6",
             perks = listOf(
-                "Royal Phoenix Avatar Frame",
+                "VIP 6 Cyber Dragon Animated Frame",
                 "Dragon Fire Room Entry",
                 "Royal Velvet Chat Bubble",
                 "Kick Protection in Rooms"
@@ -141,8 +151,9 @@ object ProfileStoreData {
             level = 7,
             name = "VIP 7 • Emperor",
             priceDiamonds = 8000,
+            frameItemId = "frame_vip_7",
             perks = listOf(
-                "Supreme Emperor Halo Frame",
+                "VIP 7 Emperor Roses Animated Frame",
                 "Galaxy Sovereign Entry Effect",
                 "Emperor Gold-Pink Chat Bubble",
                 "Exclusive Emperor Support & Crown"
@@ -151,13 +162,14 @@ object ProfileStoreData {
     )
 
     val shopItems: List<ShopItem> = listOf(
-        // Frames (6)
-        ShopItem("frame_neon", "Neon Aura", ShopCategory.FRAME, 60, "Purple-Pink Ring", "✨", listOf(0xFF8B5CF6, 0xFFEC4899)),
-        ShopItem("frame_gold", "Golden Crown", ShopCategory.FRAME, 120, "Royal Gold", "👑", listOf(0xFFFACC15, 0xFFF97316)),
-        ShopItem("frame_cyber", "Cyber Cyan", ShopCategory.FRAME, 90, "Ice Electric", "⚡", listOf(0xFF06B6D4, 0xFF3B82F6)),
-        ShopItem("frame_rose", "Rose Flame", ShopCategory.FRAME, 150, "Crimson Glow", "🌹", listOf(0xFFE11D48, 0xFFF43F5E)),
-        ShopItem("frame_emerald", "Emerald Vibe", ShopCategory.FRAME, 110, "Green Spark", "🍀", listOf(0xFF10B981, 0xFF06B6D4)),
-        ShopItem("frame_galaxy", "Galaxy Halo", ShopCategory.FRAME, 220, "Cosmic Tri", "🌌", listOf(0xFF7C3AED, 0xFFEC4899, 0xFFF59E0B)),
+        // VIP 1..7 Animated WebP Frames (7)
+        ShopItem("frame_vip_1", "VIP 1 • Sapphire Wings", ShopCategory.FRAME, 80, "VIP 1 Frame", "✨", listOf(0xFF9333EA, 0xFF38BDF8), R.drawable.vip_frame_1),
+        ShopItem("frame_vip_2", "VIP 2 • Emerald Feather", ShopCategory.FRAME, 140, "VIP 2 Frame", "🦚", listOf(0xFF10B981, 0xFFF59E0B), R.drawable.vip_frame_2),
+        ShopItem("frame_vip_3", "VIP 3 • Azure Gold Wings", ShopCategory.FRAME, 220, "VIP 3 Frame", "👑", listOf(0xFFFACC15, 0xFF2563EB), R.drawable.vip_frame_3),
+        ShopItem("frame_vip_4", "VIP 4 • Amethyst Rose", ShopCategory.FRAME, 320, "VIP 4 Frame", "💜", listOf(0xFFA855F7, 0xFFF59E0B), R.drawable.vip_frame_4),
+        ShopItem("frame_vip_5", "VIP 5 • Phoenix Flame", ShopCategory.FRAME, 480, "VIP 5 Frame", "🔥", listOf(0xFFEF4444, 0xFFFACC15), R.drawable.vip_frame_5),
+        ShopItem("frame_vip_6", "VIP 6 • Dragon Cyber", ShopCategory.FRAME, 700, "VIP 6 Frame", "🐉", listOf(0xFF0EA5E9, 0xFF9333EA), R.drawable.vip_frame_6),
+        ShopItem("frame_vip_7", "VIP 7 • Emperor Roses", ShopCategory.FRAME, 1000, "VIP 7 Frame", "🌹", listOf(0xFFF43F5E, 0xFFFACC15), R.drawable.vip_frame_7),
 
         // Entry Effects (6)
         ShopItem("entry_meteor", "Meteor Entry", ShopCategory.ENTRY, 80, "Star Trail", "☄️", listOf(0xFF6366F1, 0xFFEC4899)),
@@ -191,4 +203,22 @@ object ProfileStoreData {
         ShopItem("prop_rocket", "Space Rocket", ShopCategory.PROP, 150, "Mega Hype", "🚀", listOf(0xFF2563EB, 0xFFEC4899)),
         ShopItem("prop_castle", "Dream Castle", ShopCategory.PROP, 300, "Grand Gift", "🏰", listOf(0xFF7C3AED, 0xFFF97316))
     )
+
+    fun frameItemById(id: String?): ShopItem? {
+        if (id.isNullOrBlank()) return null
+        val mappedId = when (id) {
+            "frame_neon", "frame_1" -> "frame_vip_1"
+            "frame_emerald", "frame_2" -> "frame_vip_2"
+            "frame_gold", "frame_3" -> "frame_vip_3"
+            "frame_galaxy", "frame_4" -> "frame_vip_4"
+            "frame_rose", "frame_5" -> "frame_vip_5"
+            "frame_cyber", "frame_6" -> "frame_vip_6"
+            else -> id
+        }
+        return shopItems.firstOrNull { it.id == mappedId && it.category == ShopCategory.FRAME }
+    }
+
+    fun frameDrawableForId(id: String?): Int? = frameItemById(id)?.frameDrawableRes
+
+    fun frameColorsForId(id: String?): List<Long>? = frameItemById(id)?.colorHexList
 }

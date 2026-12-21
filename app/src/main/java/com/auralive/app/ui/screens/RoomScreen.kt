@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.ProfileStoreData
@@ -309,18 +310,17 @@ fun RoomScreen(
                                         seat.occupant.isMicOn &&
                                         !seat.occupant.isMutedByMod &&
                                         activeSpeakers.contains(seat.occupant.userId)
-                                    val frameColors = if (seat.occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
-                                        ProfileStoreData.shopItems
-                                            .firstOrNull { it.id == myEquippedFrameId }
-                                            ?.colorHexList
-                                            ?.map { Color(it) }
+                                    val frameItem = if (seat.occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
+                                        ProfileStoreData.frameItemById(myEquippedFrameId)
                                     } else {
                                         null
                                     }
+                                    val frameColors = frameItem?.colorHexList?.map { Color(it) }
                                     RoomMicSeatItem(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
                                         frameColors = frameColors,
+                                        frameDrawableRes = frameItem?.frameDrawableRes,
                                         onClick = { onSeatClick(seat) }
                                     )
                                 }
@@ -628,6 +628,7 @@ private fun RoomMicSeatItem(
     seat: RoomSeat,
     isSpeaking: Boolean,
     frameColors: List<Color>? = null,
+    frameDrawableRes: Int? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -675,13 +676,15 @@ private fun RoomMicSeatItem(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
                     size = 54.dp,
-                    frameColors = frameColors
+                    frameColors = frameColors,
+                    frameDrawableRes = frameDrawableRes
                 )
 
                 val micOn = occupant.isMicOn && !occupant.isMutedByMod
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .zIndex(2f)
                         .size(20.dp)
                         .background(
                             brush = if (micOn) AuraPrimaryBrush else Brush.linearGradient(listOf(colors.surfaceElevated, colors.surfaceElevated)),

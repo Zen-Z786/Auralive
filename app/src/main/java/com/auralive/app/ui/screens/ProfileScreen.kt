@@ -107,12 +107,13 @@ fun ProfileScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
 
-    val equippedFrameColors = remember(profile.equippedFrameId) {
-        ProfileStoreData.shopItems
-            .firstOrNull { it.id == profile.equippedFrameId }
-            ?.colorHexList
-            ?.map { Color(it) }
+    val equippedFrameItem = remember(profile.equippedFrameId) {
+        ProfileStoreData.frameItemById(profile.equippedFrameId)
     }
+    val equippedFrameColors = remember(equippedFrameItem) {
+        equippedFrameItem?.colorHexList?.map { Color(it) }
+    }
+    val equippedFrameRes = equippedFrameItem?.frameDrawableRes
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -174,8 +175,9 @@ fun ProfileScreen(
                             GradientRingAvatar(
                                 name = profile.name.ifBlank { "Aura User" },
                                 avatarIndex = profile.avatarIndex,
-                                size = 82.dp,
-                                frameColors = equippedFrameColors
+                                size = 84.dp,
+                                frameColors = equippedFrameColors,
+                                frameDrawableRes = equippedFrameRes
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))

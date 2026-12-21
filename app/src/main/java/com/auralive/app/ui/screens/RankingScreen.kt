@@ -54,11 +54,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.FamilyState
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RankedEntry
 import com.auralive.app.data.RankingKind
 import com.auralive.app.data.RankingPeriod
@@ -117,6 +119,9 @@ fun RankingScreen(
 
     val topThree = leaderboard.entries.take(3)
     val remaining = leaderboard.entries.drop(3)
+    val myEquippedFrameRes = remember(currentProfile.equippedFrameId) {
+        ProfileStoreData.frameDrawableForId(currentProfile.equippedFrameId)
+    }
 
     fun handleEntryTap(entry: RankedEntry) {
         when (option.kind) {
@@ -159,6 +164,7 @@ fun RankingScreen(
                 optionUnit = option.metricUnit,
                 kind = option.kind,
                 myEntry = leaderboard.myEntry,
+                myFrameDrawableRes = myEquippedFrameRes,
                 onClick = { handleEntryTap(leaderboard.myEntry) }
             )
         }
@@ -273,6 +279,7 @@ fun RankingScreen(
                                 kind = option.kind,
                                 metricUnit = option.metricUnit,
                                 accentGradient = option.gradientColors,
+                                myFrameDrawableRes = myEquippedFrameRes,
                                 onEntryClick = ::handleEntryTap
                             )
                         }
@@ -283,6 +290,7 @@ fun RankingScreen(
                             entry = entry,
                             kind = option.kind,
                             metricUnit = option.metricUnit,
+                            myFrameDrawableRes = myEquippedFrameRes,
                             onClick = { handleEntryTap(entry) }
                         )
                     }
@@ -298,6 +306,7 @@ private fun TopThreePodium(
     kind: RankingKind,
     metricUnit: String,
     accentGradient: List<Color>,
+    myFrameDrawableRes: Int?,
     onEntryClick: (RankedEntry) -> Unit
 ) {
     val first = entries.getOrNull(0)
@@ -321,6 +330,7 @@ private fun TopThreePodium(
                         pedestalHeight = 56.dp,
                         showCrown = false,
                         badgeColor = Color(0xFF94A3B8),
+                        myFrameDrawableRes = myFrameDrawableRes,
                         onClick = { onEntryClick(second) }
                     )
                 }
@@ -338,6 +348,7 @@ private fun TopThreePodium(
                         showCrown = true,
                         badgeColor = Color(0xFFF59E0B),
                         accentGradient = accentGradient,
+                        myFrameDrawableRes = myFrameDrawableRes,
                         onClick = { onEntryClick(first) }
                     )
                 }
@@ -354,6 +365,7 @@ private fun TopThreePodium(
                         pedestalHeight = 46.dp,
                         showCrown = false,
                         badgeColor = Color(0xFFD97706),
+                        myFrameDrawableRes = myFrameDrawableRes,
                         onClick = { onEntryClick(third) }
                     )
                 }
@@ -372,6 +384,7 @@ private fun PodiumSpotCard(
     showCrown: Boolean,
     badgeColor: Color,
     accentGradient: List<Color>? = null,
+    myFrameDrawableRes: Int? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -416,12 +429,14 @@ private fun PodiumSpotCard(
                     name = entry.title,
                     avatarIndex = entry.avatarIndex,
                     size = avatarSize,
-                    frameColors = entry.frameColors
+                    frameColors = entry.frameColors,
+                    frameDrawableRes = if (entry.isCurrentUser) myFrameDrawableRes else null
                 )
             }
             Box(
                 modifier = Modifier
                     .offset(y = 8.dp)
+                    .zIndex(2f)
                     .background(badgeColor, RoundedCornerShape(50))
                     .border(1.5.dp, colors.surface, RoundedCornerShape(50))
                     .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -501,6 +516,7 @@ private fun RankingListRow(
     entry: RankedEntry,
     kind: RankingKind,
     metricUnit: String,
+    myFrameDrawableRes: Int?,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -551,7 +567,8 @@ private fun RankingListRow(
                     name = entry.title,
                     avatarIndex = entry.avatarIndex,
                     size = 48.dp,
-                    frameColors = entry.frameColors
+                    frameColors = entry.frameColors,
+                    frameDrawableRes = if (entry.isCurrentUser) myFrameDrawableRes else null
                 )
             }
 
@@ -654,6 +671,7 @@ private fun StickyMyRankBar(
     optionUnit: String,
     kind: RankingKind,
     myEntry: RankedEntry,
+    myFrameDrawableRes: Int?,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -703,7 +721,8 @@ private fun StickyMyRankBar(
                     name = myEntry.title,
                     avatarIndex = myEntry.avatarIndex,
                     size = 40.dp,
-                    frameColors = myEntry.frameColors
+                    frameColors = myEntry.frameColors,
+                    frameDrawableRes = myFrameDrawableRes
                 )
             }
 

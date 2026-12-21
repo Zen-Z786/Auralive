@@ -102,6 +102,7 @@ import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.MomentGiftItem
 import com.auralive.app.data.MomentPost
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RankingOption
 import com.auralive.app.data.UserProfile
 import com.auralive.app.room.RoomController
@@ -574,6 +575,9 @@ private fun MomentCard(
     val frameColors = remember(post.authorFrameId) {
         if (post.authorFrameId != null) DiscoverCatalog.frameColorsForId(post.authorFrameId) else null
     }
+    val frameDrawableRes = remember(post.authorFrameId) {
+        ProfileStoreData.frameDrawableForId(post.authorFrameId)
+    }
 
     GlassCard(cornerRadius = 22.dp, contentPadding = PaddingValues(14.dp)) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -587,6 +591,7 @@ private fun MomentCard(
                     avatarIndex = post.authorAvatarIndex,
                     size = 46.dp,
                     frameColors = frameColors,
+                    frameDrawableRes = frameDrawableRes,
                     onClick = onAuthorClick
                 )
 

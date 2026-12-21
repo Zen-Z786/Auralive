@@ -277,6 +277,10 @@ class UserPreferences(private val context: Context) {
                 owned.add(vipTier.level.toString())
                 prefs[Keys.OWNED_VIP_LEVELS] = owned
                 prefs[Keys.VIP_LEVEL] = maxOf(prefs[Keys.VIP_LEVEL] ?: 0, vipTier.level)
+                val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                backpack.add(vipTier.frameItemId)
+                prefs[Keys.BACKPACK_ITEM_IDS] = backpack
+                prefs[Keys.EQUIPPED_FRAME_ID] = vipTier.frameItemId
                 val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + vipTier.priceDiamonds
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
@@ -345,6 +349,17 @@ class UserPreferences(private val context: Context) {
                     prefs[Keys.UID] = item.previewLabel
                 }
                 ShopCategory.PROP -> Unit
+            }
+        }
+    }
+
+    suspend fun equipFrameById(frameId: String) {
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.EQUIPPED_FRAME_ID]
+            if (current == frameId) {
+                prefs.remove(Keys.EQUIPPED_FRAME_ID)
+            } else {
+                prefs[Keys.EQUIPPED_FRAME_ID] = frameId
             }
         }
     }

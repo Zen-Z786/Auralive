@@ -858,6 +858,11 @@ fun AuraNavGraph(
                             userPreferences.purchaseVip(tier)
                         }
                     },
+                    onEquipFrame = { frameId ->
+                        coroutineScope.launch {
+                            userPreferences.equipFrameById(frameId)
+                        }
+                    },
                     onOpenWallet = {
                         navController.navigate(Screen.Wallet.route)
                     }

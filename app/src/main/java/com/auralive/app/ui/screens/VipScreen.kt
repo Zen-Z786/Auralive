@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Diamond
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +57,7 @@ import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.GlassCard
+import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
@@ -67,6 +67,7 @@ fun VipScreen(
     profile: UserProfile,
     onBack: () -> Unit,
     onBuyVip: (VipTier) -> Unit,
+    onEquipFrame: (String) -> Unit,
     onOpenWallet: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -76,6 +77,12 @@ fun VipScreen(
 
     val selectedTier = ProfileStoreData.vipTiers.first { it.level == selectedLevel }
     val isOwned = profile.ownedVipLevels.contains(selectedTier.level)
+    val vipFrameItem = remember(selectedTier.frameItemId) {
+        ProfileStoreData.frameItemById(selectedTier.frameItemId)
+    }
+    val vipFrameColors = remember(vipFrameItem) {
+        vipFrameItem?.colorHexList?.map { Color(it) }
+    }
 
     AuraBackground {
         Column(
@@ -222,18 +229,56 @@ fun VipScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
-                            contentAlignment = Alignment.Center
+                        GradientRingAvatar(
+                            name = profile.name.ifBlank { "Aura User" },
+                            avatarIndex = profile.avatarIndex,
+                            size = 76.dp,
+                            frameColors = vipFrameColors,
+                            frameDrawableRes = vipFrameItem?.frameDrawableRes
+                        )
+                    }
+                }
+
+                // Selected VIP Frame Preview Card
+                if (vipFrameItem != null) {
+                    GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.WorkspacePremium,
-                                contentDescription = null,
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(30.dp)
+                            GradientRingAvatar(
+                                name = profile.name.ifBlank { "Aura User" },
+                                avatarIndex = profile.avatarIndex,
+                                size = 72.dp,
+                                frameColors = vipFrameColors,
+                                frameDrawableRes = vipFrameItem.frameDrawableRes
                             )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "VIP ${selectedTier.level} Special Frame",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = vipFrameItem.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.accentPink,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isOwned) {
+                                        "Backpack me unlocked hai — Profile & Room seat par dikhega"
+                                    } else {
+                                        "VIP ${selectedTier.level} lene ya Shop se kharidne par Backpack me milega"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary
+                                )
+                            }
                         }
                     }
                 }
@@ -270,9 +315,21 @@ fun VipScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             if (isOwned) {
+                val isFrameEquipped = profile.equippedFrameId == selectedTier.frameItemId
                 AuraGlassButton(
-                    text = "VIP ${selectedTier.level} Active Hai ✓",
-                    onClick = {},
+                    text = if (isFrameEquipped) {
+                        "VIP ${selectedTier.level} Frame Laga Hai ✓ (Hatane ke liye dabao)"
+                    } else {
+                        "VIP ${selectedTier.level} Frame Lagao"
+                    },
+                    onClick = {
+                        onEquipFrame(selectedTier.frameItemId)
+                        Toast.makeText(
+                            context,
+                            if (isFrameEquipped) "Frame hata diya gaya" else "VIP ${selectedTier.level} frame lag gaya!",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
                     borderColor = colors.accentPink.copy(alpha = 0.6f),
                     contentColor = colors.accentPink
                 )
@@ -315,7 +372,7 @@ fun VipScreen(
                         onBuyVip(selectedTier)
                         Toast.makeText(
                             context,
-                            "${selectedTier.name} mil gaya!",
+                            "${selectedTier.name} mil gaya aur frame lag gaya!",
                             Toast.LENGTH_SHORT
                         ).show()
                     }

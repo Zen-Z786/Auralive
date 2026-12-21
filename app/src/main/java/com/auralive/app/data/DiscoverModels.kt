@@ -254,7 +254,7 @@ object DiscoverCatalog {
             authorUid = "1002",
             authorLevel = 9,
             authorAvatarIndex = 0,
-            authorFrameId = "frame_5",
+            authorFrameId = "frame_vip_5",
             caption = "Aaj raat 10 baje Midnight Acoustic Jam me naya guitar cover bajega! Sab log room me zaroor aana 🎸✨",
             photoFilePath = null,
             photoPresetIndex = 0,
@@ -275,7 +275,7 @@ object DiscoverCatalog {
             authorUid = "1003",
             authorLevel = 10,
             authorAvatarIndex = 2,
-            authorFrameId = "frame_6",
+            authorFrameId = "frame_vip_6",
             caption = "\"Waqt ne sikhaya hai khamosh rehna, warna alfaaz aaj bhi toofan rakhte hain...\" Nayi shayari aaj ke live ke liye ❤️🎙️",
             photoFilePath = null,
             photoPresetIndex = 1,
@@ -295,7 +295,7 @@ object DiscoverCatalog {
             authorUid = "1005",
             authorLevel = 8,
             authorAvatarIndex = 5,
-            authorFrameId = "frame_2",
+            authorFrameId = "frame_vip_2",
             caption = "Aaj ke Bollywood Unplugged session me kis song ka duet sunna chahoge? Comment me batao! 🎤💜",
             photoFilePath = null,
             photoPresetIndex = 2,
@@ -315,7 +315,7 @@ object DiscoverCatalog {
             authorUid = "1004",
             authorLevel = 7,
             authorAvatarIndex = 1,
-            authorFrameId = "frame_3",
+            authorFrameId = "frame_vip_3",
             caption = "Weekend Roast Battle ke liye mic seats garam hain 😂 Kaun aayega aaj stage par?",
             photoFilePath = null,
             photoPresetIndex = 3,
@@ -367,7 +367,7 @@ object DiscoverCatalog {
     }
 
     fun frameColorsForId(frameId: String?): List<Color> {
-        val item = ProfileStoreData.shopItems.firstOrNull { it.id == frameId }
+        val item = ProfileStoreData.frameItemById(frameId)
         return if (item != null && item.colorHexList.isNotEmpty()) {
             item.colorHexList.map { Color(it) }
         } else {
