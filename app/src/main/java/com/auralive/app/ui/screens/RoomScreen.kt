@@ -654,14 +654,14 @@ private fun RoomMicSeatItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(60.dp),
+            modifier = Modifier.size(64.dp),
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
                 if (isSpeaking) {
                     Box(
                         modifier = Modifier
-                            .size(56.dp)
+                            .size(58.dp)
                             .scale(pulseScale)
                             .border(
                                 width = 2.dp,
@@ -675,7 +675,7 @@ private fun RoomMicSeatItem(
                 GradientRingAvatar(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
-                    size = 54.dp,
+                    size = 64.dp,
                     frameColors = frameColors,
                     frameDrawableRes = frameDrawableRes
                 )

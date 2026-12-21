@@ -175,7 +175,7 @@ fun ProfileScreen(
                             GradientRingAvatar(
                                 name = profile.name.ifBlank { "Aura User" },
                                 avatarIndex = profile.avatarIndex,
-                                size = 84.dp,
+                                size = 104.dp,
                                 frameColors = equippedFrameColors,
                                 frameDrawableRes = equippedFrameRes
                             )
@@ -194,73 +194,115 @@ fun ProfileScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable {
-                                                clipboardManager.setText(AnnotatedString(profile.uid))
-                                                Toast
-                                                    .makeText(
-                                                        context,
-                                                        "UID copied: ${profile.uid}",
-                                                        Toast.LENGTH_SHORT
-                                                    )
-                                                    .show()
-                                            },
-                                        shape = RoundedCornerShape(50),
-                                        color = colors.statContainerBackground,
-                                        border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.45f))
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "UID: ${profile.uid}",
-                                                color = colors.textPrimary,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Icon(
-                                                imageVector = Icons.Rounded.ContentCopy,
-                                                contentDescription = "Copy UID",
-                                                tint = colors.accentPink,
-                                                modifier = Modifier.size(13.dp)
-                                            )
-                                        }
-                                    }
+                                val currentTier = ProfileStoreData.wealthLevels.lastOrNull { it.level <= profile.level }
+                                    ?: ProfileStoreData.wealthLevels.first()
+                                val nextTier = ProfileStoreData.wealthLevels.firstOrNull { it.level > profile.level }
+                                val progressFraction = if (nextTier != null) {
+                                    val span = (nextTier.requiredXp - currentTier.requiredXp).coerceAtLeast(1)
+                                    ((profile.wealthXp - currentTier.requiredXp).toFloat() / span).coerceIn(0.08f, 1f)
+                                } else {
+                                    1f
+                                }
+                                val progressText = if (nextTier != null) {
+                                    "${profile.wealthXp}/${nextTier.requiredXp}"
+                                } else {
+                                    "MAX"
+                                }
 
-                                    // Clickable Wealth Level Badge
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            clipboardManager.setText(AnnotatedString(profile.uid))
+                                            Toast
+                                                .makeText(
+                                                    context,
+                                                    "UID copied: ${profile.uid}",
+                                                    Toast.LENGTH_SHORT
+                                                )
+                                                .show()
+                                        },
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.statContainerBackground,
+                                    border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.45f))
+                                ) {
                                     Row(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .background(
-                                                brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
-                                                shape = RoundedCornerShape(50)
-                                            )
-                                            .clickable(onClick = onOpenWealthLevel)
-                                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Star,
-                                            contentDescription = "Wealth Level",
-                                            tint = colors.onGradient,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(3.dp))
                                         Text(
-                                            text = "Lv.${profile.level}",
-                                            color = colors.onGradient,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.ExtraBold
+                                            text = "UID: ${profile.uid}",
+                                            color = colors.textPrimary,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Copy UID",
+                                            tint = colors.accentPink,
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
+                                }
+
+                                Spacer(modifier = Modifier.height(6.dp))
+
+                                // Clickable 34dp Wealth Level Pill Badge (Star + Lv.X + Progress on 1 line)
+                                Row(
+                                    modifier = Modifier
+                                        .height(34.dp)
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
+                                            shape = RoundedCornerShape(50)
+                                        )
+                                        .clickable(onClick = onOpenWealthLevel)
+                                        .padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Star,
+                                        contentDescription = "Wealth Level",
+                                        tint = colors.onGradient,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "Lv.${profile.level}",
+                                        color = colors.onGradient,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .width(34.dp)
+                                            .height(5.dp)
+                                            .clip(RoundedCornerShape(50))
+                                            .background(colors.onGradient.copy(alpha = 0.28f))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(progressFraction)
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(50))
+                                                .background(colors.onGradient)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = progressText,
+                                        color = colors.onGradient.copy(alpha = 0.94f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
 
                                 if (profile.bio.isNotBlank()) {
