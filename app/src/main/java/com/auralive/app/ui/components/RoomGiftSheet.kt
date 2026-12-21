@@ -81,7 +81,7 @@ fun RoomGiftSheet(
 ) {
     val colors = AuraTheme.colors
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val maxSheetHeight = (screenHeight * 0.47f).coerceIn(330.dp, 420.dp)
+    val maxSheetHeight = (screenHeight * 0.58f).coerceIn(430.dp, 510.dp)
 
     val mySeatNumber = session.seatNumberOf(RoomController.LOCAL_USER_ID)
     val occupiedSeats = remember(session) {
@@ -94,7 +94,7 @@ fun RoomGiftSheet(
     // Selection is bound to userId (person), NOT seatNumber.
     var isAllSelected by remember { mutableStateOf(false) }
     var selectedRecipients by remember { mutableStateOf<Map<String, RoomParticipant>>(emptyMap()) }
-    var selectedGift by remember { mutableStateOf<RoomGift?>(RoomGiftCatalog.gifts.firstOrNull()) }
+    var selectedGift by remember { mutableStateOf<RoomGift?>(null) }
     var lowDiamondWarning by remember { mutableStateOf(false) }
 
     // Audience user cannot send Self gift: clear LOCAL_USER_ID if local user leaves seat while sheet is open.
@@ -125,11 +125,6 @@ fun RoomGiftSheet(
     }
 
     val currentGift = selectedGift
-    val totalCost = if (currentGift != null && effectiveTargets.isNotEmpty()) {
-        currentGift.priceDiamonds * effectiveTargets.size
-    } else {
-        0
-    }
     val canSend = currentGift != null && effectiveTargets.isNotEmpty()
 
     ModalBottomSheet(
@@ -158,11 +153,16 @@ fun RoomGiftSheet(
                 ) { seat ->
                     val occupant = seat.occupant ?: return@items
                     val isMe = occupant.userId == RoomController.LOCAL_USER_ID
-                    val isSelected = selectedRecipients.containsKey(occupant.userId)
+                    val isSelected = !isAllSelected && selectedRecipients.containsKey(occupant.userId)
                     val displayName = if (isMe) {
                         profile.name.ifBlank { occupant.name }
                     } else {
                         occupant.name
+                    }
+                    val labelBelow = if (isMe) {
+                        "Self"
+                    } else {
+                        displayName.trim().split(" ").firstOrNull().orEmpty().ifBlank { displayName }
                     }
                     val displayAvatarIndex = if (isMe) profile.avatarIndex else occupant.avatarIndex
                     val displaySvga = if (isMe) myEquippedSvga else null
@@ -175,29 +175,29 @@ fun RoomGiftSheet(
                                 lowDiamondWarning = false
                                 isAllSelected = false
                                 selectedRecipients = if (isSelected) {
-                                    selectedRecipients - occupant.userId
+                                    emptyMap()
                                 } else {
-                                    selectedRecipients + (occupant.userId to occupant)
+                                    mapOf(occupant.userId to occupant)
                                 }
                             }
                             .padding(vertical = 2.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
-                            modifier = Modifier.size(50.dp),
+                            modifier = Modifier.size(54.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(50.dp)
                                     .then(
                                         if (isSelected) {
-                                            Modifier.border(2.5.dp, AuraHorizontalBrush, CircleShape)
+                                            Modifier.border(3.dp, AuraHorizontalBrush, CircleShape)
                                         } else {
                                             Modifier.border(1.dp, colors.cardBorder, CircleShape)
                                         }
                                     )
-                                    .padding(2.dp),
+                                    .padding(3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 AvatarWithFrame(
@@ -208,9 +208,9 @@ fun RoomGiftSheet(
                                 )
                             }
 
-                            // Small seat number badge at bottom-right corner
+                            // Small seat number badge at top-right corner
                             Surface(
-                                modifier = Modifier.align(Alignment.BottomEnd),
+                                modifier = Modifier.align(Alignment.TopEnd),
                                 shape = CircleShape,
                                 color = if (isSelected) colors.accentPink else colors.surface,
                                 border = BorderStroke(1.dp, if (isSelected) colors.onGradient else colors.cardBorder)
@@ -227,9 +227,9 @@ fun RoomGiftSheet(
 
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
-                            text = if (isMe) "Self • S${seat.seatNumber}" else "Seat ${seat.seatNumber}",
+                            text = labelBelow,
                             color = if (isSelected) colors.accentPink else colors.textSecondary,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -258,39 +258,44 @@ fun RoomGiftSheet(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    brush = if (isAllSelected) AuraPrimaryBrush else SolidColor(colors.statContainerBackground)
-                                )
-                                .border(
-                                    width = if (isAllSelected) 2.5.dp else 1.2.dp,
-                                    brush = if (isAllSelected) AuraHorizontalBrush else SolidColor(colors.cardBorder),
-                                    shape = CircleShape
-                                ),
+                            modifier = Modifier.size(54.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Groups,
-                                    contentDescription = "All",
-                                    tint = if (isAllSelected) colors.onGradient else colors.accentPink,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "All",
-                                    color = if (isAllSelected) colors.onGradient else colors.textPrimary,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        brush = if (isAllSelected) AuraPrimaryBrush else SolidColor(colors.statContainerBackground)
+                                    )
+                                    .border(
+                                        width = if (isAllSelected) 3.dp else 1.2.dp,
+                                        brush = if (isAllSelected) AuraHorizontalBrush else SolidColor(colors.cardBorder),
+                                        shape = CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Groups,
+                                        contentDescription = "All",
+                                        tint = if (isAllSelected) colors.onGradient else colors.accentPink,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "All",
+                                        color = if (isAllSelected) colors.onGradient else colors.textPrimary,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = "All",
                             color = if (isAllSelected) colors.accentPink else colors.textSecondary,
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             fontWeight = if (isAllSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1
                         )
@@ -385,15 +390,15 @@ fun RoomGiftSheet(
                 }
             }
 
-            // Gifts Grid
+            // Gifts Grid (taller sheet so 2 full rows display clearly without clipping, scrolls vertically for more)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(vertical = 4.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 10.dp)
             ) {
                 items(RoomGiftCatalog.gifts, key = { it.id }) { gift ->
                     val isSelected = selectedGift?.id == gift.id
@@ -586,7 +591,7 @@ fun RoomGiftSheet(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (canSend) "Send (💎 $totalCost)" else "Gola & Gift Chuno",
+                            text = "Send",
                             color = if (canSend) colors.onGradient else colors.textMuted,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
