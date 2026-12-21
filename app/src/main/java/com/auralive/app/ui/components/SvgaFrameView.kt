@@ -2,16 +2,20 @@ package com.auralive.app.ui.components
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.widget.ImageView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.opensource.svgaplayer.SVGACallback
 import com.opensource.svgaplayer.SVGAImageView
 import com.opensource.svgaplayer.SVGAParser
 import com.opensource.svgaplayer.SVGAVideoEntity
@@ -38,23 +42,36 @@ private object AuraSvgaParser {
 }
 
 /**
- * Plays an SVGA animation seamlessly in an infinite loop from any of 3 sources:
- * 1. App assets folder (e.g. "sample_aura_frame.svga", "file:///android_asset/...")
+ * Plays an SVGA animation from any of 3 sources:
+ * 1. App assets folder (e.g. "gifts/red_rose.svga", "sample_aura_frame.svga", "file:///android_asset/...")
  * 2. Phone local file (e.g. "/storage/...", "file:///...", "content://...")
  * 3. Internet URL (e.g. "https://...", "http://...")
  *
- * Fails silently with zero crash if the SVGA file is missing or cannot be decoded,
- * leaving only the profile photo visible underneath.
+ * Uses [loops] = 0 for infinite looping (frames) or [loops] = 1 for single-play gifts.
+ * Never crashes on missing/invalid files; reports failure via [onError].
  */
 @Composable
 fun SvgaFrameView(
     svgaSource: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    loops: Int = 0,
+    onFinished: (() -> Unit)? = null,
+    onError: ((failedSource: String) -> Unit)? = null
 ) {
     val cleanSource = svgaSource?.trim().orEmpty()
-    if (cleanSource.isEmpty()) return
+    val latestOnFinished by rememberUpdatedState(onFinished)
+    val latestOnError by rememberUpdatedState(onError)
+
+    if (cleanSource.isEmpty()) {
+        DisposableEffect(Unit) {
+            latestOnError?.invoke("(empty SVGA path)")
+            onDispose {}
+        }
+        return
+    }
 
     val context = LocalContext.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var videoEntity by remember(cleanSource) { mutableStateOf<SVGAVideoEntity?>(null) }
 
     DisposableEffect(cleanSource) {
@@ -62,17 +79,26 @@ fun SvgaFrameView(
         var cancelNetwork: (() -> Unit)? = null
         videoEntity = null
 
+        fun dispatchError() {
+            mainHandler.post {
+                if (!isCancelled) {
+                    videoEntity = null
+                    latestOnError?.invoke(cleanSource)
+                }
+            }
+        }
+
         val callback = object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
-                if (!isCancelled) {
-                    videoEntity = videoItem
+                mainHandler.post {
+                    if (!isCancelled) {
+                        videoEntity = videoItem
+                    }
                 }
             }
 
             override fun onError() {
-                if (!isCancelled) {
-                    videoEntity = null
-                }
+                dispatchError()
             }
         }
 
@@ -89,7 +115,7 @@ fun SvgaFrameView(
                     if (stream != null) {
                         parser.decodeFromInputStream(stream, cleanSource, callback, true)
                     } else {
-                        videoEntity = null
+                        dispatchError()
                     }
                 }
 
@@ -105,7 +131,7 @@ fun SvgaFrameView(
                             true
                         )
                     } else {
-                        videoEntity = null
+                        dispatchError()
                     }
                 }
 
@@ -119,7 +145,7 @@ fun SvgaFrameView(
                             true
                         )
                     } else {
-                        videoEntity = null
+                        dispatchError()
                     }
                 }
 
@@ -135,12 +161,12 @@ fun SvgaFrameView(
                     if (assetExists) {
                         parser.decodeFromAssets(assetPath, callback)
                     } else {
-                        videoEntity = null
+                        dispatchError()
                     }
                 }
             }
         } catch (_: Throwable) {
-            videoEntity = null
+            dispatchError()
         }
 
         onDispose {
@@ -173,12 +199,22 @@ fun SvgaFrameView(
         factory = { ctx ->
             SVGAImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                loops = 0 // infinite loop
+                this.loops = loops
                 clearsAfterStop = false
                 clearsAfterDetached = false
                 isClickable = false
                 isFocusable = false
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                callback = object : SVGACallback {
+                    override fun onPause() = Unit
+                    override fun onFinished() {
+                        mainHandler.post {
+                            latestOnFinished?.invoke()
+                        }
+                    }
+                    override fun onRepeat() = Unit
+                    override fun onStep(frame: Int, percentage: Double) = Unit
+                }
                 svgaViewRef = this
             }
         },
@@ -187,13 +223,14 @@ fun SvgaFrameView(
             try {
                 if (view.tag !== entity) {
                     view.tag = entity
-                    view.loops = 0
+                    view.loops = loops
                     view.setVideoItem(entity)
                     view.startAnimation()
-                } else if (!view.isAnimating) {
+                } else if (loops == 0 && !view.isAnimating) {
                     view.startAnimation()
                 }
             } catch (_: Throwable) {
+                latestOnError?.invoke(cleanSource)
             }
         }
     )

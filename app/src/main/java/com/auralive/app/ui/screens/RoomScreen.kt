@@ -187,7 +187,7 @@ fun RoomScreen(
     onTogglePrivateRoom: (Boolean) -> Unit = {},
     onUnblockUser: (String) -> Unit = {},
     activeStageGift: ActiveStageGift? = null,
-    onStageGiftCompleted: () -> Unit = {},
+    onStageGiftCompleted: (Boolean) -> Unit = {},
     activeFlyGift: FlyGiftBurst? = null,
     onFlyGiftArrived: (Int?) -> Unit = {},
     seatBurstTriggers: Map<Int, Pair<String, Long>> = emptyMap(),

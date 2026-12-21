@@ -24,7 +24,7 @@ object RoomGiftCatalog {
             priceDiamonds = 10,
             emoji = "🌹",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_rose.svga",
+            mediaUrl = "gifts/red_rose.svga",
             accentColors = listOf(0xFFF43F5E, 0xFFFB7185)
         ),
         RoomGift(
@@ -33,7 +33,7 @@ object RoomGiftCatalog {
             priceDiamonds = 25,
             emoji = "💖",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_heart.svga",
+            mediaUrl = "gifts/dil_se.svga",
             accentColors = listOf(0xFFEC4899, 0xFFF43F5E)
         ),
         RoomGift(
@@ -42,7 +42,7 @@ object RoomGiftCatalog {
             priceDiamonds = 60,
             emoji = "🎤",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_mic.svga",
+            mediaUrl = "gifts/golden_mic.svga",
             accentColors = listOf(0xFF8B5CF6, 0xFFF59E0B)
         ),
         RoomGift(
@@ -51,41 +51,59 @@ object RoomGiftCatalog {
             priceDiamonds = 100,
             emoji = "👑",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_crown.svga",
+            mediaUrl = "gifts/king_crown.svga",
             accentColors = listOf(0xFFFACC15, 0xFFF97316)
         ),
         RoomGift(
             id = "gift_rocket",
-            name = "Space Rocket",
+            name = "Rocket",
             priceDiamonds = 200,
             emoji = "🚀",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_rocket.svga",
+            mediaUrl = "gifts/rocket.svga",
             accentColors = listOf(0xFF2563EB, 0xFFEC4899)
         ),
         RoomGift(
             id = "gift_castle",
-            name = "Dream Castle",
+            name = "Castle",
             priceDiamonds = 350,
             emoji = "🏰",
             mediaType = GiftMediaType.SVGA,
-            mediaUrl = "gift_castle.svga",
+            mediaUrl = "gifts/castle.svga",
             accentColors = listOf(0xFF7C3AED, 0xFFF97316)
         ),
         RoomGift(
-            id = "gift_supercar_mp4",
-            name = "Neon Supercar",
+            id = "gift_sports_car",
+            name = "Sports Car",
             priceDiamonds = 500,
             emoji = "🏎️",
+            mediaType = GiftMediaType.SVGA,
+            mediaUrl = "gifts/sports_car.svga",
+            accentColors = listOf(0xFF06B6D4, 0xFF9333EA)
+        ),
+        RoomGift(
+            id = "gift_fire",
+            name = "Fire",
+            priceDiamonds = 800,
+            emoji = "🔥",
+            mediaType = GiftMediaType.SVGA,
+            mediaUrl = "gifts/fire.svga",
+            accentColors = listOf(0xFFEF4444, 0xFFFACC15)
+        ),
+        RoomGift(
+            id = "gift_supercar_mp4",
+            name = "Neon Supercar (MP4)",
+            priceDiamonds = 500,
+            emoji = "🚘",
             mediaType = GiftMediaType.MP4,
             mediaUrl = "gift_supercar.mp4",
             accentColors = listOf(0xFF06B6D4, 0xFF9333EA)
         ),
         RoomGift(
             id = "gift_phoenix_mp4",
-            name = "Royal Phoenix",
+            name = "Royal Phoenix (MP4)",
             priceDiamonds = 800,
-            emoji = "🔥",
+            emoji = "🦅",
             mediaType = GiftMediaType.MP4,
             mediaUrl = "gift_phoenix.mp4",
             accentColors = listOf(0xFFEF4444, 0xFFFACC15)

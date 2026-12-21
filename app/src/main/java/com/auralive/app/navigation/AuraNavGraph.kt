@@ -1351,12 +1351,12 @@ fun AuraNavGraph(
                         }
                     },
                     activeStageGift = activeStageGift,
-                    onStageGiftCompleted = {
+                    onStageGiftCompleted = { succeeded ->
                         activeStageGift = null
-                        if (pendingFlyAfterStage.isNotEmpty()) {
+                        if (succeeded && pendingFlyAfterStage.isNotEmpty()) {
                             flyQueue = flyQueue + pendingFlyAfterStage
-                            pendingFlyAfterStage = emptyList()
                         }
+                        pendingFlyAfterStage = emptyList()
                     },
                     activeFlyGift = currentFlyGift,
                     onFlyGiftArrived = { landedSeatNum ->

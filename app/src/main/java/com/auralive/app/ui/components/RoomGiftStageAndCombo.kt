@@ -5,6 +5,7 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
+import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,62 +83,124 @@ data class FlyGiftBurst(
 )
 
 /**
- * Center-stage big gift animation (SVGA or MP4 video with graceful fallback).
+ * Center-stage big gift animation (SVGA or MP4 video).
  * Runs over the seats stage without interrupting room audio/speaking indicators.
+ * SVGA gifts play directly via SVGAPlayer and display an explicit file error if playback fails.
  */
 @Composable
 fun GiftStageCenterPlayer(
     stageGift: ActiveStageGift,
-    onCompleted: () -> Unit,
+    onCompleted: (succeeded: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
     val gift = stageGift.gift
     val accent = gift.accentColors.map { Color(it) }
-    val scaleAnim = remember(stageGift.id) { Animatable(0.55f) }
+    val scaleAnim = remember(stageGift.id) { Animatable(0.65f) }
+    var svgaPlaybackFinished by remember(stageGift.id) { mutableStateOf(false) }
+    var svgaErrorSource by remember(stageGift.id) { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(stageGift.id) {
-        scaleAnim.animateTo(
-            targetValue = 1.0f,
-            animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-        )
-        delay(1750L)
-        scaleAnim.animateTo(
-            targetValue = 0.25f,
-            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-        )
-        onCompleted()
+    if (gift.mediaType == GiftMediaType.SVGA) {
+        LaunchedEffect(stageGift.id) {
+            scaleAnim.animateTo(
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
+            )
+            // Safety fallback timeout only if SVGAPlayer callback never fires
+            delay(12000L)
+            if (svgaErrorSource == null && !svgaPlaybackFinished) {
+                svgaPlaybackFinished = true
+            }
+        }
+
+        LaunchedEffect(svgaPlaybackFinished) {
+            if (svgaPlaybackFinished) {
+                scaleAnim.animateTo(
+                    targetValue = 0.25f,
+                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
+                )
+                onCompleted(true)
+            }
+        }
+
+        LaunchedEffect(svgaErrorSource) {
+            val failedFile = svgaErrorSource
+            if (failedFile != null) {
+                Toast.makeText(
+                    context,
+                    "SVGA file nahi chali: $failedFile",
+                    Toast.LENGTH_LONG
+                ).show()
+                delay(2800L)
+                onCompleted(false)
+            }
+        }
+    } else {
+        LaunchedEffect(stageGift.id) {
+            scaleAnim.animateTo(
+                targetValue = 1.0f,
+                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
+            )
+            delay(1750L)
+            scaleAnim.animateTo(
+                targetValue = 0.25f,
+                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+            )
+            onCompleted(true)
+        }
     }
 
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
+        if (gift.mediaType == GiftMediaType.SVGA && svgaErrorSource != null) {
+            Surface(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = colors.surface,
+                border = BorderStroke(1.5.dp, colors.error),
+                shadowElevation = 8.dp
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "SVGA Gift Load Error",
+                        color = colors.error,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Ye file nahi chali: $svgaErrorSource",
+                        color = colors.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            return@Box
+        }
+
         Column(
             modifier = Modifier.scale(scaleAnim.value),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Box(
-                modifier = Modifier.size(240.dp),
+                modifier = Modifier.size(260.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accent.first().copy(alpha = 0.36f),
-                                accent.last().copy(alpha = 0.16f),
-                                Color.Transparent
-                            )
-                        )
-                    )
-                }
-
                 when (gift.mediaType) {
                     GiftMediaType.SVGA -> {
                         SvgaFrameView(
                             svgaSource = gift.mediaUrl,
-                            modifier = Modifier.size(220.dp)
+                            loops = 1,
+                            onFinished = { svgaPlaybackFinished = true },
+                            onError = { failedFile -> svgaErrorSource = failedFile },
+                            modifier = Modifier.size(250.dp)
                         )
                     }
 
@@ -168,7 +232,7 @@ fun GiftStageCenterPlayer(
                 shadowElevation = 6.dp
             ) {
                 Text(
-                    text = "${stageGift.senderName} ➔ ${stageGift.targetLabel} • ${gift.emoji} ${gift.name}",
+                    text = "${stageGift.senderName} ➔ ${stageGift.targetLabel} • ${gift.name}",
                     color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
