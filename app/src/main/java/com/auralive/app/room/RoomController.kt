@@ -27,6 +27,7 @@ class RoomController(
 
     val isSpeakerOn: StateFlow<Boolean> = voiceEngine.isSpeakerOn
     val activeSpeakers: StateFlow<Set<String>> = voiceEngine.activeSpeakers
+    val speakerLevels: StateFlow<Map<String, Float>> = voiceEngine.speakerLevels
 
     private val dummyRoomReplies = listOf(
         "Waah kya baat hai! 🔥",
@@ -40,7 +41,8 @@ class RoomController(
         room: LiveRoom,
         currentUser: UserProfile,
         savedAdmins: Set<String> = emptySet(),
-        savedBlocked: List<RoomParticipant> = emptyList()
+        savedBlocked: List<RoomParticipant> = emptyList(),
+        savedJoinedMembers: Set<String> = emptySet()
     ) {
         val current = _session.value
         if (current != null && current.room.id == room.id) {
@@ -92,7 +94,8 @@ class RoomController(
                     uid = user.uid,
                     avatarIndex = user.avatarIndex,
                     role = if (savedAdmins.contains(user.id)) RoomRole.ADMIN else RoomRole.MEMBER,
-                    isMicOn = idx == 0
+                    // Seat 1 (Host) & Seat 3 (coSpeakers[1]) speak in dummy test; all others silent
+                    isMicOn = idx == 1
                 )
             }
 
@@ -127,12 +130,15 @@ class RoomController(
         val equippedEntry = ProfileStoreData.shopItems.firstOrNull {
             it.id == currentUser.equippedEntryId
         }
+        val welcomeMsgText = room.announcement.ifBlank {
+            "${room.name} me swagat hai! Seat par baithkar mic on karein."
+        }
         val initialMessages = buildList {
             add(
                 RoomChatMessage(
                     id = "sys_welcome_${room.id}",
-                    senderName = "System",
-                    text = "${room.name} me swagat hai! Seat par baithkar mic on karein.",
+                    senderName = "Ghoshna",
+                    text = welcomeMsgText,
                     isSystem = true
                 )
             )
@@ -160,6 +166,13 @@ class RoomController(
             )
         }
 
+        val initialJoinedMembers = buildSet {
+            add(hostParticipant.userId)
+            addAll(savedAdmins)
+            coSpeakers.forEach { add(it.userId) }
+            addAll(savedJoinedMembers)
+        }
+
         val newState = RoomSessionState(
             room = room,
             seats = seats,
@@ -167,6 +180,7 @@ class RoomController(
             messages = initialMessages,
             adminIds = savedAdmins,
             blockedUsers = savedBlocked,
+            joinedMemberIds = initialJoinedMembers,
             isMinimized = false
         )
 
@@ -202,6 +216,10 @@ class RoomController(
             return SeatTapResult.Message("Ye seat lock hai")
         }
 
+        if (current.room.seatPermission == "Sirf Bulaye Hue" && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return SeatTapResult.Message("Sirf bulaye hue log seat par baith sakte hain")
+        }
+
         val me = current.findParticipant(LOCAL_USER_ID) ?: return SeatTapResult.None
         val updatedSeats = current.seats.map { seat ->
             when {
@@ -234,6 +252,10 @@ class RoomController(
 
         if (me.isMutedByMod && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
             return "Admin/Owner ne aapka mic mute kiya hai"
+        }
+
+        if (!me.isMicOn && current.room.micPermission == "Sirf Owner/Admin ki Ijazat se" && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return "Mic on karne ke liye Owner/Admin ki ijazat chahiye"
         }
 
         val newMicState = !me.isMicOn
@@ -513,6 +535,62 @@ class RoomController(
         syncVoiceSpeakers(next)
     }
 
+    fun joinRoomAsMember(): Boolean {
+        val current = _session.value ?: return false
+        if (current.joinedMemberIds.contains(LOCAL_USER_ID)) return false
+        val meName = current.findParticipant(LOCAL_USER_ID)?.name ?: "Aap"
+        val next = current.copy(
+            joinedMemberIds = current.joinedMemberIds + LOCAL_USER_ID,
+            messages = current.messages + systemMessage("$meName ab room ke member ban gaye hain")
+        )
+        _session.value = next
+        persistModeration(next)
+        return true
+    }
+
+    fun updateRoomDetails(
+        newName: String,
+        newPhotoPath: String?,
+        newGradientIndex: Int,
+        newAnnouncement: String,
+        newCategory: String,
+        newLanguage: String,
+        hasPassword: Boolean,
+        password: String,
+        seatPermission: String,
+        micPermission: String
+    ): LiveRoom? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return null
+        val cleanName = newName.trim()
+        val cleanAnnounce = newAnnouncement.trim()
+        val updatedRoom = current.room.copy(
+            name = cleanName,
+            photoPath = newPhotoPath,
+            gradientIndex = newGradientIndex,
+            announcement = cleanAnnounce,
+            category = newCategory,
+            emoji = DummyData.emojiForCategory(newCategory),
+            language = newLanguage,
+            hasPassword = hasPassword,
+            password = if (hasPassword) password.trim() else "",
+            seatPermission = seatPermission,
+            micPermission = micPermission
+        )
+        val topMsgText = cleanAnnounce.ifBlank {
+            "${updatedRoom.name} me swagat hai! Seat par baithkar mic on karein."
+        }
+        val welcomeId = "sys_welcome_${updatedRoom.id}"
+        val updatedMessages = current.messages.map { msg ->
+            if (msg.id == welcomeId) msg.copy(text = topMsgText) else msg
+        }
+        _session.value = current.copy(
+            room = updatedRoom,
+            messages = updatedMessages + systemMessage("Room details update ho gayi")
+        )
+        return updatedRoom
+    }
+
     fun updateRoomSettings(
         newName: String,
         newCategory: String,
@@ -520,19 +598,18 @@ class RoomController(
         password: String
     ): LiveRoom? {
         val current = _session.value ?: return null
-        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return null
-        val updatedRoom = current.room.copy(
-            name = newName.trim(),
-            category = newCategory,
-            emoji = DummyData.emojiForCategory(newCategory),
+        return updateRoomDetails(
+            newName = newName,
+            newPhotoPath = current.room.photoPath,
+            newGradientIndex = current.room.gradientIndex,
+            newAnnouncement = current.room.announcement,
+            newCategory = newCategory,
+            newLanguage = current.room.language,
             hasPassword = hasPassword,
-            password = if (hasPassword) password.trim() else ""
+            password = password,
+            seatPermission = current.room.seatPermission,
+            micPermission = current.room.micPermission
         )
-        _session.value = current.copy(
-            room = updatedRoom,
-            messages = current.messages + systemMessage("Room settings update ho gayi")
-        )
-        return updatedRoom
     }
 
     fun sendRoomChat(text: String, senderName: String) {
@@ -586,7 +663,8 @@ class RoomController(
             state.room.id,
             RoomModerationState(
                 adminIds = state.adminIds,
-                blockedUsers = state.blockedUsers
+                blockedUsers = state.blockedUsers,
+                joinedMemberIds = state.joinedMemberIds
             )
         )
     }

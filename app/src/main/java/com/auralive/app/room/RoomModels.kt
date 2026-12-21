@@ -39,6 +39,7 @@ data class RoomSessionState(
     val messages: List<RoomChatMessage>,
     val adminIds: Set<String> = emptySet(),
     val blockedUsers: List<RoomParticipant> = emptyList(),
+    val joinedMemberIds: Set<String> = emptySet(),
     val isMinimized: Boolean = false
 ) {
     val totalPeopleCount: Int
@@ -52,8 +53,31 @@ data class RoomSessionState(
         }
     }
 
+    fun seatNumberOf(userId: String): Int? {
+        return seats.firstOrNull { it.occupant?.userId == userId }?.seatNumber
+    }
+
     fun findParticipant(userId: String): RoomParticipant? {
         return seats.firstNotNullOfOrNull { it.occupant?.takeIf { p -> p.userId == userId } }
             ?: audience.firstOrNull { it.userId == userId }
+    }
+
+    fun allMembers(): List<RoomParticipant> {
+        val allKnown = (seats.mapNotNull { it.occupant } + audience).distinctBy { it.userId }
+        return allKnown
+            .filter { p ->
+                p.userId == room.ownerId ||
+                    adminIds.contains(p.userId) ||
+                    joinedMemberIds.contains(p.userId)
+            }
+            .sortedWith(
+                compareBy<RoomParticipant> {
+                    when (roleOf(it.userId)) {
+                        RoomRole.OWNER -> 0
+                        RoomRole.ADMIN -> 1
+                        RoomRole.MEMBER -> 2
+                    }
+                }.thenBy { seatNumberOf(it.userId) ?: Int.MAX_VALUE }
+            )
     }
 }

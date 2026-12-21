@@ -17,6 +17,7 @@ interface VoiceEngine {
     val isLocalMicOn: StateFlow<Boolean>
     val isSpeakerOn: StateFlow<Boolean>
     val activeSpeakers: StateFlow<Set<String>>
+    val speakerLevels: StateFlow<Map<String, Float>>
 
     fun joinChannel(roomId: String, localUserId: String, initialMicOn: Boolean = false)
     fun leaveChannel()
@@ -39,6 +40,9 @@ class DummyVoiceEngine(
     private val _activeSpeakers = MutableStateFlow<Set<String>>(emptySet())
     override val activeSpeakers: StateFlow<Set<String>> = _activeSpeakers.asStateFlow()
 
+    private val _speakerLevels = MutableStateFlow<Map<String, Float>>(emptyMap())
+    override val speakerLevels: StateFlow<Map<String, Float>> = _speakerLevels.asStateFlow()
+
     private var localUserId: String = "me"
     private var candidateSpeakers: Set<String> = emptySet()
     private val mutedRemoteUsers = mutableSetOf<String>()
@@ -59,6 +63,7 @@ class DummyVoiceEngine(
         mutedRemoteUsers.clear()
         _isLocalMicOn.value = false
         _activeSpeakers.value = emptySet()
+        _speakerLevels.value = emptyMap()
     }
 
     override fun setMicEnabled(enabled: Boolean) {
@@ -87,22 +92,27 @@ class DummyVoiceEngine(
             while (true) {
                 refreshActiveSpeakers(tick)
                 tick++
-                delay(900)
+                delay(240)
             }
         }
     }
 
     private fun refreshActiveSpeakers(tick: Int) {
-        val active = mutableSetOf<String>()
+        val levels = mutableMapOf<String, Float>()
         if (_isLocalMicOn.value && candidateSpeakers.contains(localUserId)) {
-            active.add(localUserId)
+            val wave = 0.58f + 0.36f * kotlin.math.sin(tick * 0.65).toFloat()
+            levels[localUserId] = wave.coerceIn(0.25f, 1.0f)
         }
-        val remotes = candidateSpeakers.filter { it != localUserId && !mutedRemoteUsers.contains(it) }
+        val remotes = candidateSpeakers
+            .filter { it != localUserId && !mutedRemoteUsers.contains(it) }
+            .sorted()
         remotes.forEachIndexed { idx, id ->
-            if ((tick + idx) % 2 == 0) {
-                active.add(id)
-            }
+            val phaseOffset = (id.hashCode() and 0xFF) * 0.11 + idx * 1.7
+            val speed = 0.55 + (idx % 3) * 0.18
+            val raw = 0.56f + 0.40f * kotlin.math.sin(tick * speed + phaseOffset).toFloat()
+            levels[id] = raw.coerceIn(0.22f, 1.0f)
         }
-        _activeSpeakers.value = active
+        _speakerLevels.value = levels
+        _activeSpeakers.value = levels.keys
     }
 }

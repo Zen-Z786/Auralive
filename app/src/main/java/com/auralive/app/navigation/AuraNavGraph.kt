@@ -83,6 +83,7 @@ import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
 import com.auralive.app.ui.screens.RankingScreen
+import com.auralive.app.ui.screens.RoomEditScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SearchScreen
@@ -137,6 +138,7 @@ sealed class Screen(val route: String) {
     }
 
     data object RoomSettings : Screen("room_settings")
+    data object RoomEdit : Screen("room_edit")
 
     data object UserProfileRoute : Screen("user_profile/{userId}") {
         fun createRoute(userId: String): String = "user_profile/$userId"
@@ -197,7 +199,7 @@ fun AuraNavGraph(
 
     val activeRoomSession by roomController.session.collectAsState()
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
-    val activeSpeakers by roomController.activeSpeakers.collectAsState()
+    val speakerLevels by roomController.speakerLevels.collectAsState()
 
     val songs by musicPlayer.songs.collectAsState()
     val currentSong by musicPlayer.currentSong.collectAsState()
@@ -258,7 +260,9 @@ fun AuraNavGraph(
     }
 
     fun closeActiveRoomCompletely() {
-        val wasInRoom = latestRoute == Screen.Room.route || latestRoute == Screen.RoomSettings.route
+        val wasInRoom = latestRoute == Screen.Room.route ||
+            latestRoute == Screen.RoomSettings.route ||
+            latestRoute == Screen.RoomEdit.route
         roomController.leaveRoom()
         musicPlayer.stopAndClear()
         FloatingRoomBridge.updateSnapshot(null)
@@ -346,7 +350,8 @@ fun AuraNavGraph(
             room = room,
             currentUser = currentProfile,
             savedAdmins = mod.adminIds,
-            savedBlocked = mod.blockedUsers
+            savedBlocked = mod.blockedUsers,
+            savedJoinedMembers = mod.joinedMemberIds
         )
         FloatingRoomBridge.updateSnapshot(
             FloatingRoomSnapshot(
@@ -1102,7 +1107,8 @@ fun AuraNavGraph(
                             room = fallbackRoom,
                             currentUser = currentProfile,
                             savedAdmins = mod.adminIds,
-                            savedBlocked = mod.blockedUsers
+                            savedBlocked = mod.blockedUsers,
+                            savedJoinedMembers = mod.joinedMemberIds
                         )
                         return@composable
                     }
@@ -1112,7 +1118,7 @@ fun AuraNavGraph(
                 RoomScreen(
                     session = session,
                     isSpeakerOn = isSpeakerOn,
-                    activeSpeakers = activeSpeakers,
+                    speakerLevels = speakerLevels,
                     myEquippedFrameId = currentProfile.equippedFrameId,
                     currentSong = currentSong,
                     isMusicPlaying = isMusicPlaying,
@@ -1130,6 +1136,21 @@ fun AuraNavGraph(
                     },
                     onAudienceClick = { participant ->
                         selectedParticipant = participant
+                    },
+                    onOpenMemberProfile = { member ->
+                        if (member.userId == RoomController.LOCAL_USER_ID) {
+                            navController.navigate(Screen.Profile.route)
+                        } else {
+                            navController.navigate(Screen.UserProfileRoute.createRoute(member.userId))
+                        }
+                    },
+                    onJoinRoomMember = {
+                        val joinedNow = roomController.joinRoomAsMember()
+                        Toast.makeText(
+                            context,
+                            if (joinedNow) "Aap is room ke member ban gaye!" else "Aap pehle se is room ke member hain ✓",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     onToggleMic = {
                         val feedback = roomController.toggleMyMic()
@@ -1171,6 +1192,17 @@ fun AuraNavGraph(
                     onNextMusic = { musicPlayer.playNext() },
                     onStopMusic = { musicPlayer.stopAndClear() },
                     onMusicVolumeChange = { vol -> musicPlayer.setVolume(vol) },
+                    onOpenRoomEdit = {
+                        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                            navController.navigate(Screen.RoomEdit.route)
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Sirf Owner ya Admin room edit kar sakte hain",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
                     onOpenSettings = {
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
                             navController.navigate(Screen.RoomSettings.route)
@@ -1184,6 +1216,33 @@ fun AuraNavGraph(
                     },
                     onMinimizeRoom = { handleMinimizeAction() },
                     onLeaveRoom = { closeActiveRoomCompletely() }
+                )
+            }
+
+            composable(Screen.RoomEdit.route) {
+                val session = activeRoomSession ?: return@composable
+                RoomEditScreen(
+                    room = session.room,
+                    onBack = { navController.popBackStack() },
+                    onSave = { name, photoPath, gradientIndex, announcement, category, language, hasPassword, password, seatPerm, micPerm ->
+                        val updated = roomController.updateRoomDetails(
+                            newName = name,
+                            newPhotoPath = photoPath,
+                            newGradientIndex = gradientIndex,
+                            newAnnouncement = announcement,
+                            newCategory = category,
+                            newLanguage = language,
+                            hasPassword = hasPassword,
+                            password = password,
+                            seatPermission = seatPerm,
+                            micPermission = micPerm
+                        )
+                        if (updated != null) {
+                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            Toast.makeText(context, "Room save ho gaya ✓", Toast.LENGTH_SHORT).show()
+                            navController.popBackStack()
+                        }
+                    }
                 )
             }
 
@@ -1312,6 +1371,7 @@ fun AuraNavGraph(
             minimizedSession.isMinimized &&
             currentRoute != Screen.Room.route &&
             currentRoute != Screen.RoomSettings.route &&
+            currentRoute != Screen.RoomEdit.route &&
             !Settings.canDrawOverlays(context)
         ) {
             InAppFloatingBubble(

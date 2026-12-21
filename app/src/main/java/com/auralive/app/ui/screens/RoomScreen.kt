@@ -3,13 +3,15 @@ package com.auralive.app.ui.screens
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -22,14 +24,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -39,34 +45,40 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -76,9 +88,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -100,23 +119,38 @@ import com.auralive.app.room.RoomSessionState
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
+import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
+import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.delay
+import kotlin.math.PI
+import kotlin.math.sin
 
+private data class RoomMenuAction(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val onClick: () -> Unit
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RoomScreen(
     session: RoomSessionState,
     isSpeakerOn: Boolean,
-    activeSpeakers: Set<String>,
+    speakerLevels: Map<String, Float>,
     myEquippedFrameId: String? = null,
     currentSong: LocalSong?,
     isMusicPlaying: Boolean,
     musicVolume: Float,
     onSeatClick: (RoomSeat) -> Unit,
     onAudienceClick: (RoomParticipant) -> Unit,
+    onOpenMemberProfile: (RoomParticipant) -> Unit,
+    onJoinRoomMember: () -> Unit,
     onToggleMic: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onSendChat: (String) -> Unit,
@@ -126,6 +160,7 @@ fun RoomScreen(
     onNextMusic: () -> Unit,
     onStopMusic: () -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
+    onOpenRoomEdit: () -> Unit,
     onOpenSettings: () -> Unit,
     onMinimizeRoom: () -> Unit,
     onLeaveRoom: () -> Unit
@@ -135,6 +170,9 @@ fun RoomScreen(
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
+    var showBottomMenuSheet by remember { mutableStateOf(false) }
+    var showAudienceSheet by remember { mutableStateOf(false) }
+    var showHeaderInfoSheet by remember { mutableStateOf(false) }
 
     BackHandler {
         onMinimizeRoom()
@@ -143,6 +181,8 @@ fun RoomScreen(
     val room = session.room
     val myParticipant = session.findParticipant(RoomController.LOCAL_USER_ID)
     val isMyMicOn = myParticipant?.isMicOn == true && !myParticipant.isMutedByMod
+    val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
+    val isJoinedMember = session.joinedMemberIds.contains(RoomController.LOCAL_USER_ID)
     val headerGradient = DummyData.roomCardGradients[room.gradientIndex.mod(DummyData.roomCardGradients.size)]
 
     LaunchedEffect(session.messages.size) {
@@ -160,6 +200,39 @@ fun RoomScreen(
         context.startActivity(Intent.createChooser(intent, "Room Share Karo"))
     }
 
+    // Modular menu actions (4-column grid; easy to add more options later)
+    val menuActions = remember(room.id) {
+        listOf(
+            RoomMenuAction(
+                id = "music",
+                label = "Music",
+                icon = Icons.Rounded.MusicNote,
+                onClick = {
+                    showBottomMenuSheet = false
+                    onOpenMusic()
+                }
+            ),
+            RoomMenuAction(
+                id = "setting",
+                label = "Setting",
+                icon = Icons.Rounded.Settings,
+                onClick = {
+                    showBottomMenuSheet = false
+                    onOpenSettings()
+                }
+            ),
+            RoomMenuAction(
+                id = "share",
+                label = "Share",
+                icon = Icons.Rounded.Share,
+                onClick = {
+                    showBottomMenuSheet = false
+                    shareRoom()
+                }
+            )
+        )
+    }
+
     AuraBackground {
         Column(
             modifier = Modifier
@@ -168,115 +241,166 @@ fun RoomScreen(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Top Gradient Header Card
+            // Top Gradient Header Bar
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(Brush.horizontalGradient(headerGradient))
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Left Side: Clickable Room Photo + Room Name (max ~13 chars) + Room UID
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { showHeaderInfoSheet = true }
+                            .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoomCirclePhoto(
+                            photoPath = room.photoPath,
+                            gradientIndex = room.gradientIndex,
+                            emoji = room.emoji,
+                            size = 40.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.width(114.dp)) {
                             Text(
-                                text = room.emoji,
-                                fontSize = 18.sp
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = room.name,
-                                style = MaterialTheme.typography.titleMedium,
+                                text = formatShortRoomName(room.name),
+                                style = MaterialTheme.typography.titleSmall,
                                 color = colors.onGradient,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "UID: ${room.uid}",
-                                color = colors.onGradient.copy(alpha = 0.92f),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier
-                                    .background(Color(0x36000000), RoundedCornerShape(50))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                            Row(
-                                modifier = Modifier
-                                    .background(Color(0x36000000), RoundedCornerShape(50))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Headphones,
-                                    contentDescription = null,
-                                    tint = colors.onGradient,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = "${session.totalPeopleCount} andar",
-                                    color = colors.onGradient,
+                                    text = "UID: ${room.uid}",
+                                    color = colors.onGradient.copy(alpha = 0.9f),
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
-                            }
-                            if (room.hasPassword) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Lock,
-                                    contentDescription = "Locked",
-                                    tint = colors.onGradient,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                if (room.hasPassword) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Locked",
+                                        tint = colors.onGradient,
+                                        modifier = Modifier.size(11.dp)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        IconButton(
-                            onClick = onMinimizeRoom,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x38000000), CircleShape)
+                    // Separate + Join / Joined pill button (does NOT open header menu sheet)
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onJoinRoomMember() },
+                        shape = RoundedCornerShape(50),
+                        color = if (isJoinedMember) {
+                            Color(0x40000000)
+                        } else {
+                            colors.onGradient.copy(alpha = 0.24f)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            colors.onGradient.copy(alpha = if (isJoinedMember) 0.35f else 0.7f)
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PictureInPictureAlt,
-                                contentDescription = "Minimize Room",
+                                imageVector = if (isJoinedMember) Icons.Rounded.Check else Icons.Rounded.Add,
+                                contentDescription = if (isJoinedMember) "Joined" else "Join",
                                 tint = colors.onGradient,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (isJoinedMember) "Joined" else "Join",
+                                color = colors.onGradient,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
-                        IconButton(
-                            onClick = { shareRoom() },
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    // Top Right: 3 separated non-overlapping controls -> Audience Pill, Minimize, X
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Compact Audience Pill
+                        Surface(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x38000000), CircleShape)
+                                .clip(RoundedCornerShape(50))
+                                .clickable { showAudienceSheet = true },
+                            shape = RoundedCornerShape(50),
+                            color = Color(0x3A000000)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "Share Room",
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Groups,
+                                    contentDescription = "Audience",
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = session.audience.size.toString(),
+                                    color = colors.onGradient,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+
+                        // Minimize Icon (two inward facing arrows)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x3A000000))
+                                .clickable(onClick = onMinimizeRoom),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MinimizeArrowsIcon(
                                 tint = colors.onGradient,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
-                        IconButton(
-                            onClick = onLeaveRoom,
+
+                        // Exit X Icon (immediate exit, no confirm dialog)
+                        Box(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(Color(0x38000000), CircleShape)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x3A000000))
+                                .clickable(onClick = onLeaveRoom),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Band Karein",
+                                contentDescription = "Exit Room",
                                 tint = colors.onGradient,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -285,7 +409,7 @@ fun RoomScreen(
                 }
             }
 
-            // Middle Scrollable Stage: Seats + Audience + Room Chat
+            // Middle Scrollable Stage: Seats + Room Chat (no big Audience card)
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -306,11 +430,14 @@ fun RoomScreen(
                                 horizontalArrangement = Arrangement.SpaceEvenly
                             ) {
                                 rowSeats.forEach { seat ->
-                                    val isSpeaking = seat.occupant != null &&
-                                        seat.occupant.isMicOn &&
-                                        !seat.occupant.isMutedByMod &&
-                                        activeSpeakers.contains(seat.occupant.userId)
-                                    val frameItem = if (seat.occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
+                                    val occupant = seat.occupant
+                                    val voiceLevel = if (occupant != null && occupant.isMicOn && !occupant.isMutedByMod) {
+                                        speakerLevels[occupant.userId] ?: 0f
+                                    } else {
+                                        0f
+                                    }
+                                    val isSpeaking = voiceLevel > 0f
+                                    val frameItem = if (occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
                                         ProfileStoreData.frameItemById(myEquippedFrameId)
                                     } else {
                                         null
@@ -319,40 +446,12 @@ fun RoomScreen(
                                     RoomMicSeatItem(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
+                                        voiceLevel = voiceLevel,
                                         frameColors = frameColors,
                                         frameAssetName = frameItem?.frameAssetName,
                                         onClick = { onSeatClick(seat) }
                                     )
                                 }
-                            }
-                        }
-                    }
-                }
-
-                // Audience Strip
-                GlassCard(
-                    cornerRadius = 18.dp,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Audience (${session.audience.size})",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (session.audience.isEmpty()) {
-                        Text(
-                            text = "Sabhi log mic seats par baithe hain",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary
-                        )
-                    } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(session.audience, key = { it.userId }) { listener ->
-                                AudienceAvatarChip(
-                                    participant = listener,
-                                    onClick = { onAudienceClick(listener) }
-                                )
                             }
                         }
                     }
@@ -373,7 +472,7 @@ fun RoomScreen(
                         state = chatListState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(148.dp),
+                            .height(200.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(session.messages, key = { it.id }) { msg ->
@@ -561,7 +660,7 @@ fun RoomScreen(
                 }
             }
 
-            // Bottom Room Action Bar (Mic, Speaker, Chat, Gift, Music, Setting, Leave)
+            // Bottom Bar: Strictly 5 items in exact order -> Chat, Mic, Speaker, Gift, Menu (2x2 grid icon)
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = colors.navBarBackground,
@@ -571,13 +670,19 @@ fun RoomScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     RoomControlIconButton(
+                        icon = Icons.Rounded.ChatBubbleOutline,
+                        label = "Chat",
+                        isActive = showChatInput,
+                        onClick = { showChatInput = !showChatInput }
+                    )
+                    RoomControlIconButton(
                         icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                        label = if (isMyMicOn) "Mic On" else "Mic Off",
+                        label = "Mic",
                         isActive = isMyMicOn,
                         onClick = onToggleMic
                     )
@@ -588,38 +693,495 @@ fun RoomScreen(
                         onClick = onToggleSpeaker
                     )
                     RoomControlIconButton(
-                        icon = Icons.Rounded.ChatBubbleOutline,
-                        label = "Chat",
-                        isActive = showChatInput,
-                        onClick = { showChatInput = !showChatInput }
-                    )
-                    RoomControlIconButton(
                         icon = Icons.Rounded.CardGiftcard,
                         label = "Gift",
                         isActive = false,
                         onClick = onOpenGift
                     )
-                    RoomControlIconButton(
-                        icon = Icons.Rounded.MusicNote,
-                        label = "Music",
-                        isActive = false,
-                        onClick = onOpenMusic
-                    )
-                    RoomControlIconButton(
-                        icon = Icons.Rounded.Settings,
-                        label = "Setting",
-                        isActive = false,
-                        onClick = onOpenSettings
-                    )
-                    RoomControlIconButton(
-                        icon = Icons.AutoMirrored.Rounded.ExitToApp,
-                        label = "Chhodo",
-                        isDestructive = true,
-                        onClick = onLeaveRoom
+                    // 4-square (2x2) Menu button
+                    RoomGridMenuButton(
+                        label = "Menu",
+                        isActive = showBottomMenuSheet,
+                        onClick = { showBottomMenuSheet = true }
                     )
                 }
             }
         }
+    }
+
+    // Bottom Menu Sheet (less than half screen height, 4-per-row grid)
+    if (showBottomMenuSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBottomMenuSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Room Options",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    items(menuActions, key = { it.id }) { action ->
+                        Column(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = action.onClick)
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .background(colors.statContainerBackground, CircleShape)
+                                    .border(1.dp, colors.cardBorder, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = action.label,
+                                    tint = colors.accentPink,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = action.label,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+
+    // Audience List Sheet (when tapping top-right Audience pill)
+    if (showAudienceSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAudienceSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 18.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Audience (${session.audience.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (session.audience.isEmpty()) {
+                    Text(
+                        text = "Sabhi log mic seats par baithe hain",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(vertical = 20.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(session.audience, key = { it.userId }) { listener ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.statContainerBackground)
+                                    .clickable {
+                                        showAudienceSheet = false
+                                        onAudienceClick(listener)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GradientRingAvatar(
+                                    name = listener.name,
+                                    avatarIndex = listener.avatarIndex,
+                                    size = 42.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = listener.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "UID: ${listener.uid}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                Text(
+                                    text = session.roleOf(listener.userId).label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.accentPink,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+    }
+
+    // Header Room Info + Members + Room Edit Sheet
+    if (showHeaderInfoSheet) {
+        val members = remember(session) { session.allMembers() }
+        var showMembersList by remember { mutableStateOf(false) }
+
+        ModalBottomSheet(
+            onDismissRequest = { showHeaderInfoSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 380.dp, max = 560.dp)
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                // Big Room Photo + Full Room Name + Room UID
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    RoomCirclePhoto(
+                        photoPath = room.photoPath,
+                        gradientIndex = room.gradientIndex,
+                        emoji = room.emoji,
+                        size = 76.dp
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = room.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.statContainerBackground,
+                            border = BorderStroke(1.dp, colors.cardBorder)
+                        ) {
+                            Text(
+                                text = "UID: ${room.uid}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.accentPink.copy(alpha = 0.14f)
+                        ) {
+                            Text(
+                                text = "${room.category} • ${room.language}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accentPink,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    if (room.announcement.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = room.announcement,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Members Bar
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { showMembersList = !showMembersList },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = null,
+                                tint = colors.accentPink,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Members (${members.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = if (showMembersList) {
+                                Icons.Rounded.KeyboardArrowDown
+                            } else {
+                                Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                            },
+                            contentDescription = null,
+                            tint = colors.textSecondary
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showMembersList) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        members.forEach { member ->
+                            val role = session.roleOf(member.userId)
+                            val seatNum = session.seatNumberOf(member.userId)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        showHeaderInfoSheet = false
+                                        onOpenMemberProfile(member)
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.cardBackground,
+                                border = BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GradientRingAvatar(
+                                        name = member.name,
+                                        avatarIndex = member.avatarIndex,
+                                        size = 42.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = member.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = when (role) {
+                                                    RoomRole.OWNER -> colors.accentOrange.copy(alpha = 0.20f)
+                                                    RoomRole.ADMIN -> colors.accentPink.copy(alpha = 0.18f)
+                                                    RoomRole.MEMBER -> colors.statContainerBackground
+                                                }
+                                            ) {
+                                                Text(
+                                                    text = role.label,
+                                                    color = when (role) {
+                                                        RoomRole.OWNER -> colors.accentOrange
+                                                        RoomRole.ADMIN -> colors.accentPink
+                                                        RoomRole.MEMBER -> colors.textSecondary
+                                                    },
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = "UID: ${member.uid}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                    if (seatNum != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = colors.accentCyan.copy(alpha = 0.15f)
+                                        ) {
+                                            Text(
+                                                text = "Seat $seatNum",
+                                                color = colors.accentCyan,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Options below Members bar: ONLY visible to Owner & Admin
+                if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    HorizontalDivider(color = colors.cardBorder, thickness = 0.8.dp)
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                showHeaderInfoSheet = false
+                                onOpenRoomEdit()
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.statContainerBackground,
+                        border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Edit,
+                                    contentDescription = null,
+                                    tint = colors.accentPink,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Room Edit",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textSecondary
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                showHeaderInfoSheet = false
+                                onOpenSettings()
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                        color = colors.statContainerBackground,
+                        border = BorderStroke(1.dp, colors.cardBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = null,
+                                    tint = colors.accentPurple,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(
+                                    text = "Seat Lock & Moderation",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+    }
+}
+
+private fun formatShortRoomName(name: String): String {
+    val clean = name.trim()
+    return if (clean.length > 14) {
+        clean.take(13).trimEnd() + "..."
+    } else {
+        clean
     }
 }
 
@@ -627,6 +1189,7 @@ fun RoomScreen(
 private fun RoomMicSeatItem(
     seat: RoomSeat,
     isSpeaking: Boolean,
+    voiceLevel: Float,
     frameColors: List<Color>? = null,
     frameAssetName: String? = null,
     onClick: () -> Unit
@@ -634,16 +1197,18 @@ private fun RoomMicSeatItem(
     val colors = AuraTheme.colors
     val occupant = seat.occupant
 
-    val waveTransition = rememberInfiniteTransition(label = "seat_wave_${seat.seatNumber}")
-    val pulseScale by waveTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
+    // Hold mic badge for ~0.5s after speaking stops, independently per seat
+    var showMicBadge by remember(seat.seatNumber, occupant?.userId) {
+        mutableStateOf(isSpeaking)
+    }
+    LaunchedEffect(isSpeaking, occupant?.userId) {
+        if (isSpeaking && occupant != null) {
+            showMicBadge = true
+        } else if (showMicBadge) {
+            delay(500)
+            showMicBadge = false
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -658,20 +1223,7 @@ private fun RoomMicSeatItem(
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
-                if (isSpeaking) {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .scale(pulseScale)
-                            .border(
-                                width = 2.dp,
-                                brush = AuraPrimaryBrush,
-                                shape = CircleShape
-                            )
-                            .background(AuraPink.copy(alpha = 0.14f), CircleShape)
-                    )
-                }
-
+                // Layer 1 (bottom): Profile photo, Layer 2 (above photo): Frame overlay
                 GradientRingAvatar(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
@@ -679,27 +1231,6 @@ private fun RoomMicSeatItem(
                     frameColors = frameColors,
                     frameAssetName = frameAssetName
                 )
-
-                val micOn = occupant.isMicOn && !occupant.isMutedByMod
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .zIndex(2f)
-                        .size(20.dp)
-                        .background(
-                            brush = if (micOn) AuraPrimaryBrush else Brush.linearGradient(listOf(colors.surfaceElevated, colors.surfaceElevated)),
-                            shape = CircleShape
-                        )
-                        .border(1.5.dp, colors.background, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (micOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                        contentDescription = null,
-                        tint = if (micOn) colors.onGradient else colors.error,
-                        modifier = Modifier.size(11.dp)
-                    )
-                }
 
                 if (occupant.role != RoomRole.MEMBER) {
                     Text(
@@ -709,12 +1240,33 @@ private fun RoomMicSeatItem(
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
+                            .zIndex(2f)
                             .background(
                                 brush = if (occupant.role == RoomRole.OWNER) AuraHorizontalBrush else Brush.linearGradient(listOf(AuraPurple, AuraPurple)),
                                 shape = RoundedCornerShape(50)
                             )
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     )
+                }
+
+                // Layer 3 (top-most): Fixed-size speaking mic badge below center of profile photo
+                if (showMicBadge) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .offset(y = 2.dp)
+                            .zIndex(3f)
+                            .size(24.dp)
+                            .background(colors.surface, CircleShape)
+                            .border(1.2.dp, colors.cardBorder, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MicLiquidWaveIcon(
+                            voiceLevel = if (isSpeaking) voiceLevel else 0.15f,
+                            outlineColor = colors.textPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             } else {
                 Box(
@@ -743,7 +1295,7 @@ private fun RoomMicSeatItem(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         Text(
             text = occupant?.name?.split(" ")?.firstOrNull() ?: "Seat ${seat.seatNumber}",
@@ -757,34 +1309,196 @@ private fun RoomMicSeatItem(
     }
 }
 
+/**
+ * Fixed-size mic icon with animated sine-wave liquid clipped strictly inside the mic capsule.
+ * Wave height responds smoothly to [voiceLevel] (0f..1f).
+ */
 @Composable
-private fun AudienceAvatarChip(
-    participant: RoomParticipant,
+private fun MicLiquidWaveIcon(
+    voiceLevel: Float,
+    outlineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val smoothLevel by animateFloatAsState(
+        targetValue = voiceLevel.coerceIn(0.15f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "mic_fill_level"
+    )
+    val waveTransition = rememberInfiniteTransition(label = "mic_liquid_wave")
+    val phase by waveTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "wave_phase"
+    )
+
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Mic head capsule geometry
+        val capW = w * 0.44f
+        val capH = h * 0.56f
+        val capLeft = (w - capW) * 0.5f
+        val capTop = h * 0.08f
+        val capBottom = capTop + capH
+        val capRadius = capW * 0.5f
+
+        val capsulePath = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    left = capLeft,
+                    top = capTop,
+                    right = capLeft + capW,
+                    bottom = capBottom,
+                    cornerRadius = CornerRadius(capRadius, capRadius)
+                )
+            )
+        }
+
+        // Fill wavy gradient liquid strictly clipped inside mic capsule
+        clipPath(capsulePath) {
+            val fillBottom = capBottom
+            val waterTop = capBottom - (capH * (0.20f + smoothLevel * 0.78f))
+            val amplitude = (h * 0.055f) * (0.55f + smoothLevel * 0.45f)
+
+            val wavePath = Path().apply {
+                moveTo(capLeft, fillBottom)
+                lineTo(capLeft, waterTop)
+                val steps = 16
+                for (i in 0..steps) {
+                    val t = i.toFloat() / steps
+                    val x = capLeft + capW * t
+                    val y = waterTop + sin(phase + t * 2f * PI).toFloat() * amplitude
+                    lineTo(x, y)
+                }
+                lineTo(capLeft + capW, fillBottom)
+                close()
+            }
+
+            drawPath(
+                path = wavePath,
+                brush = Brush.verticalGradient(
+                    colors = listOf(AuraCyan, AuraPink, AuraPurple)
+                )
+            )
+        }
+
+        // Crisp mic capsule outline
+        drawPath(
+            path = capsulePath,
+            color = outlineColor,
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+
+        // U-shaped cradle + stand stem
+        val cradleLeft = w * 0.18f
+        val cradleRight = w * 0.82f
+        val cradleTop = h * 0.28f
+        val cradleBottom = h * 0.76f
+        drawArc(
+            color = outlineColor,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(cradleLeft, cradleTop),
+            size = Size(cradleRight - cradleLeft, cradleBottom - cradleTop),
+            style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = outlineColor,
+            start = Offset(w * 0.5f, cradleBottom),
+            end = Offset(w * 0.5f, h * 0.92f),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = outlineColor,
+            start = Offset(w * 0.34f, h * 0.92f),
+            end = Offset(w * 0.66f, h * 0.92f),
+            strokeWidth = 1.4.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+@Composable
+private fun MinimizeArrowsIcon(
+    tint: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = 1.8.dp.toPx(), cap = StrokeCap.Round)
+
+        // Arrow 1: Top-Left -> inward toward center
+        val tlTip = Offset(w * 0.42f, h * 0.42f)
+        drawLine(tint, Offset(w * 0.14f, h * 0.14f), tlTip, strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(tint, tlTip, Offset(w * 0.42f, h * 0.22f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(tint, tlTip, Offset(w * 0.22f, h * 0.42f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+
+        // Arrow 2: Bottom-Right -> inward toward center
+        val brTip = Offset(w * 0.58f, h * 0.58f)
+        drawLine(tint, Offset(w * 0.86f, h * 0.86f), brTip, strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(tint, brTip, Offset(w * 0.58f, h * 0.78f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+        drawLine(tint, brTip, Offset(w * 0.78f, h * 0.58f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+    }
+}
+
+@Composable
+private fun RoomGridMenuButton(
+    label: String,
+    isActive: Boolean,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
+    val tint = if (isActive) colors.onGradient else colors.textPrimary
+
     Column(
         modifier = Modifier
-            .width(56.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        GradientRingAvatar(
-            name = participant.name,
-            avatarIndex = participant.avatarIndex,
-            size = 40.dp
-        )
-        Spacer(modifier = Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(
+                    brush = if (isActive) {
+                        AuraPrimaryBrush
+                    } else {
+                        Brush.linearGradient(
+                            listOf(colors.statContainerBackground, colors.statContainerBackground)
+                        )
+                    }
+                )
+                .border(1.dp, colors.cardBorder, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            // 4 small squares: 2 on top, 2 on bottom
+            Canvas(modifier = Modifier.size(16.dp)) {
+                val boxSize = size.width * 0.40f
+                val gap = size.width * 0.20f
+                val radius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+                drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), radius)
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
         Text(
-            text = participant.name.split(" ").firstOrNull() ?: participant.name,
-            style = MaterialTheme.typography.labelMedium,
+            text = label,
             fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
+            maxLines = 1
         )
     }
 }

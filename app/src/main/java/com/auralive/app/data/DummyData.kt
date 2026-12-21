@@ -29,7 +29,12 @@ data class LiveRoom(
     val password: String = "",
     val isFull: Boolean = false,
     val uid: String = "1002",
-    val ownerId: String = "user_1"
+    val ownerId: String = "user_1",
+    val photoPath: String? = null,
+    val announcement: String = "",
+    val language: String = "Hindi",
+    val seatPermission: String = "Sab",
+    val micPermission: String = "Sab"
 )
 
 data class DiscoverUser(

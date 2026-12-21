@@ -55,7 +55,8 @@ data class UserProfile(
 
 data class RoomModerationState(
     val adminIds: Set<String> = emptySet(),
-    val blockedUsers: List<RoomParticipant> = emptyList()
+    val blockedUsers: List<RoomParticipant> = emptyList(),
+    val joinedMemberIds: Set<String> = emptySet()
 )
 
 data class FamilyMember(
@@ -919,6 +920,9 @@ class UserPreferences(private val context: Context) {
                 )
             }
             obj.put("blockedUsers", blocked)
+            val joined = JSONArray()
+            state.joinedMemberIds.forEach { joined.put(it) }
+            obj.put("joinedMemberIds", joined)
             root.put(roomId, obj)
         }
         return root.toString()
@@ -953,7 +957,17 @@ class UserPreferences(private val context: Context) {
                         )
                     }
                 }
-                result[roomId] = RoomModerationState(adminIds = adminIds, blockedUsers = blocked)
+                val joinedArr = obj.optJSONArray("joinedMemberIds") ?: JSONArray()
+                val joinedIds = buildSet {
+                    for (i in 0 until joinedArr.length()) {
+                        add(joinedArr.getString(i))
+                    }
+                }
+                result[roomId] = RoomModerationState(
+                    adminIds = adminIds,
+                    blockedUsers = blocked,
+                    joinedMemberIds = joinedIds
+                )
             }
             result
         } catch (_: Exception) {
