@@ -204,6 +204,9 @@ fun SvgaFrameView(
                 clearsAfterDetached = false
                 isClickable = false
                 isFocusable = false
+                alpha = 1f
+                elevation = 0f
+                clearColorFilter()
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 callback = object : SVGACallback {
                     override fun onPause() = Unit

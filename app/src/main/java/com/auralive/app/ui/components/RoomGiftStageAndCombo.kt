@@ -9,10 +9,6 @@ import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -96,17 +92,11 @@ fun GiftStageCenterPlayer(
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val gift = stageGift.gift
-    val accent = gift.accentColors.map { Color(it) }
-    val scaleAnim = remember(stageGift.id) { Animatable(0.65f) }
     var svgaPlaybackFinished by remember(stageGift.id) { mutableStateOf(false) }
     var svgaErrorSource by remember(stageGift.id) { mutableStateOf<String?>(null) }
 
     if (gift.mediaType == GiftMediaType.SVGA) {
         LaunchedEffect(stageGift.id) {
-            scaleAnim.animateTo(
-                targetValue = 1.0f,
-                animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing)
-            )
             // Safety fallback timeout only if SVGAPlayer callback never fires
             delay(12000L)
             if (svgaErrorSource == null && !svgaPlaybackFinished) {
@@ -116,10 +106,6 @@ fun GiftStageCenterPlayer(
 
         LaunchedEffect(svgaPlaybackFinished) {
             if (svgaPlaybackFinished) {
-                scaleAnim.animateTo(
-                    targetValue = 0.25f,
-                    animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                )
                 onCompleted(true)
             }
         }
@@ -138,15 +124,7 @@ fun GiftStageCenterPlayer(
         }
     } else {
         LaunchedEffect(stageGift.id) {
-            scaleAnim.animateTo(
-                targetValue = 1.0f,
-                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
-            )
             delay(1750L)
-            scaleAnim.animateTo(
-                targetValue = 0.25f,
-                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
-            )
             onCompleted(true)
         }
     }
@@ -160,8 +138,7 @@ fun GiftStageCenterPlayer(
                 modifier = Modifier.padding(horizontal = 24.dp),
                 shape = RoundedCornerShape(18.dp),
                 color = colors.surface,
-                border = BorderStroke(1.5.dp, colors.error),
-                shadowElevation = 8.dp
+                border = BorderStroke(1.5.dp, colors.error)
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
@@ -185,58 +162,29 @@ fun GiftStageCenterPlayer(
             return@Box
         }
 
-        Column(
-            modifier = Modifier.scale(scaleAnim.value),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Box(
-                modifier = Modifier.size(260.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                when (gift.mediaType) {
-                    GiftMediaType.SVGA -> {
-                        SvgaFrameView(
-                            svgaSource = gift.mediaUrl,
-                            loops = 1,
-                            onFinished = { svgaPlaybackFinished = true },
-                            onError = { failedFile -> svgaErrorSource = failedFile },
-                            modifier = Modifier.size(250.dp)
-                        )
-                    }
-
-                    GiftMediaType.MP4 -> {
-                        Mp4GiftTexturePlayer(
-                            mp4Source = gift.mediaUrl,
-                            fallbackEmoji = gift.emoji,
-                            accentColors = accent,
-                            modifier = Modifier
-                                .size(220.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                        )
-                    }
-
-                    GiftMediaType.NONE -> {
-                        Text(
-                            text = gift.emoji,
-                            fontSize = 96.sp
-                        )
-                    }
-                }
+        when (gift.mediaType) {
+            GiftMediaType.SVGA -> {
+                SvgaFrameView(
+                    svgaSource = gift.mediaUrl,
+                    loops = 1,
+                    onFinished = { svgaPlaybackFinished = true },
+                    onError = { failedFile -> svgaErrorSource = failedFile },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            GiftMediaType.MP4 -> {
+                Mp4GiftTexturePlayer(
+                    mp4Source = gift.mediaUrl,
+                    fallbackEmoji = gift.emoji,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
 
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = colors.surface.copy(alpha = 0.92f),
-                shadowElevation = 6.dp
-            ) {
+            GiftMediaType.NONE -> {
                 Text(
-                    text = "${stageGift.senderName} ➔ ${stageGift.targetLabel} • ${gift.name}",
-                    color = colors.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    text = gift.emoji,
+                    fontSize = 96.sp
                 )
             }
         }
@@ -247,7 +195,6 @@ fun GiftStageCenterPlayer(
 private fun Mp4GiftTexturePlayer(
     mp4Source: String?,
     fallbackEmoji: String,
-    accentColors: List<Color>,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -275,7 +222,6 @@ private fun Mp4GiftTexturePlayer(
     if (!hasVideoSource) {
         AnimatedGiftBurstFallback(
             emoji = fallbackEmoji,
-            accentColors = accentColors,
             modifier = modifier
         )
         return
@@ -357,7 +303,6 @@ private fun Mp4GiftTexturePlayer(
         if (!videoReady) {
             AnimatedGiftBurstFallback(
                 emoji = fallbackEmoji,
-                accentColors = accentColors,
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -367,43 +312,18 @@ private fun Mp4GiftTexturePlayer(
 @Composable
 private fun AnimatedGiftBurstFallback(
     emoji: String,
-    accentColors: List<Color>,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "mp4_gift_fallback")
-    val pulse by inf.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(450, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        accentColors.first().copy(alpha = 0.55f),
-                        accentColors.last().copy(alpha = 0.20f),
-                        Color.Transparent
-                    )
-                ),
-                radius = (size.minDimension * 0.45f) * pulse
-            )
-        }
         Text(
             text = emoji,
-            fontSize = 86.sp,
-            modifier = Modifier.scale(pulse)
+            fontSize = 86.sp
         )
     }
 }
 
 /**
- * Animates a shrinking gift flying from the center of the room to a target seat avatar,
- * then notifies when landed so the seat avatar plays a local sparkle burst.
+ * Animates a shrinking gift moving cleanly from center to target seat avatar without glow effects.
  */
 @Composable
 fun GiftFlyOverlay(
@@ -428,7 +348,6 @@ fun GiftFlyOverlay(
     val curX = startOffset.x + (endOffset.x - startOffset.x) * t
     val curY = startOffset.y + (endOffset.y - startOffset.y) * t
     val scale = 1.45f - 0.85f * t
-    val accent = flyGift.gift.accentColors.map { Color(it) }
 
     Box(
         modifier = Modifier
@@ -439,17 +358,7 @@ fun GiftFlyOverlay(
                 )
             }
             .size(52.dp)
-            .scale(scale)
-            .background(
-                brush = Brush.radialGradient(
-                    listOf(
-                        accent.first().copy(alpha = 0.85f),
-                        accent.last().copy(alpha = 0.25f),
-                        Color.Transparent
-                    )
-                ),
-                shape = CircleShape
-            ),
+            .scale(scale),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -460,7 +369,7 @@ fun GiftFlyOverlay(
 }
 
 /**
- * Small radial sparkle burst shown right over the recipient's seat avatar when the gift lands.
+ * Clean arrival animation over the recipient's seat avatar when the gift lands (no glow ring).
  */
 @Composable
 fun SeatGiftArrivalBurst(
@@ -472,7 +381,7 @@ fun SeatGiftArrivalBurst(
     LaunchedEffect(triggerId) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 550, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing)
         )
     }
 
@@ -483,16 +392,6 @@ fun SeatGiftArrivalBurst(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val radius = (size.minDimension * 0.42f) + (size.minDimension * 0.35f * t)
-            val alpha = (1f - t).coerceIn(0f, 1f)
-            drawCircle(
-                brush = Brush.sweepGradient(listOf(AuraPurple, AuraPink, AuraOrange, AuraCyan, AuraPurple)),
-                radius = radius,
-                alpha = alpha,
-                style = Stroke(width = 3.5.dp.toPx() * (1f - t * 0.5f))
-            )
-        }
         Text(
             text = emoji,
             fontSize = (22f - 6f * t).sp,
