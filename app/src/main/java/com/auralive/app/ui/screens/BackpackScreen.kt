@@ -55,6 +55,7 @@ import com.auralive.app.data.ShopItem
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.ShopItemVisualPreview
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -66,16 +67,29 @@ fun BackpackScreen(
     ownedItemIds: Set<String>,
     onBack: () -> Unit,
     onEquipItem: (ShopItem) -> Unit,
+    onEquipFrame: (String) -> Unit = {},
     onOpenShop: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(ShopCategory.FRAME) }
 
+    val ownedFrames = remember(ownedItemIds, selectedCategory) {
+        if (selectedCategory == ShopCategory.FRAME) {
+            ProfileStoreData.frames.filter { ownedItemIds.contains(it.id) }
+        } else {
+            emptyList()
+        }
+    }
     val ownedInCategory = remember(ownedItemIds, selectedCategory) {
         ProfileStoreData.shopItems.filter {
             it.category == selectedCategory && ownedItemIds.contains(it.id)
         }
+    }
+    val isEmptyCategory = if (selectedCategory == ShopCategory.FRAME) {
+        ownedFrames.isEmpty()
+    } else {
+        ownedInCategory.isEmpty()
     }
 
     AuraBackground {
@@ -146,7 +160,7 @@ fun BackpackScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            if (ownedInCategory.isEmpty()) {
+            if (isEmptyCategory) {
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -191,7 +205,94 @@ fun BackpackScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 18.dp)
                 ) {
-                    items(ownedInCategory, key = { it.id }) { item ->
+                    if (selectedCategory == ShopCategory.FRAME) {
+                        items(ownedFrames, key = { it.id }) { frame ->
+                            val isEquipped = profile.equippedFrameId == frame.id
+                            val frameColors = frame.colorHexList.map { Color(it) }
+                            val toggleFrame = {
+                                onEquipFrame(frame.id)
+                                Toast.makeText(
+                                    context,
+                                    if (isEquipped) "${frame.name} hata diya gaya" else "${frame.name} profile par lag gaya!",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+
+                            GlassCard(
+                                modifier = Modifier.clickable { toggleFrame() },
+                                cornerRadius = 18.dp,
+                                contentPadding = PaddingValues(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(126.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AvatarWithFrame(
+                                        name = profile.name.ifBlank { "Aura" },
+                                        avatarIndex = profile.avatarIndex,
+                                        svgaSource = frame.svgaUrl,
+                                        size = 110.dp,
+                                        frameColors = frameColors,
+                                        showRadialGlow = true
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Text(
+                                    text = frame.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                if (isEquipped) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable { toggleFrame() },
+                                        shape = RoundedCornerShape(50),
+                                        color = colors.statContainerBackground,
+                                        border = BorderStroke(1.dp, colors.accentPink)
+                                    ) {
+                                        Text(
+                                            text = "Laga Hua ✓",
+                                            color = colors.accentPink,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp)
+                                        )
+                                    }
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(50))
+                                            .background(AuraHorizontalBrush)
+                                            .clickable { toggleFrame() }
+                                            .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Lagao",
+                                            color = colors.onGradient,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        items(ownedInCategory, key = { it.id }) { item ->
                         val isEquipped = when (item.category) {
                             ShopCategory.FRAME -> profile.equippedFrameId == item.id
                             ShopCategory.ENTRY -> profile.equippedEntryId == item.id
@@ -305,6 +406,7 @@ fun BackpackScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

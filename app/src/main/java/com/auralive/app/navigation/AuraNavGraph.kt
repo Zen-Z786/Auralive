@@ -233,6 +233,10 @@ fun AuraNavGraph(
     }
 
     val activeRoomSession by roomController.session.collectAsState()
+
+    LaunchedEffect(Unit) {
+        userPreferences.ensureSampleSvgaFrameForTesting()
+    }
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
     val speakerLevels by roomController.speakerLevels.collectAsState()
 
@@ -926,6 +930,11 @@ fun AuraNavGraph(
                             userPreferences.purchaseShopItem(item)
                         }
                     },
+                    onBuyFrame = { frame ->
+                        coroutineScope.launch {
+                            userPreferences.purchaseFrameItem(frame)
+                        }
+                    },
                     onOpenWallet = {
                         navController.navigate(Screen.Wallet.route)
                     },
@@ -943,6 +952,11 @@ fun AuraNavGraph(
                     onEquipItem = { item ->
                         coroutineScope.launch {
                             userPreferences.equipBackpackItem(item)
+                        }
+                    },
+                    onEquipFrame = { frameId ->
+                        coroutineScope.launch {
+                            userPreferences.equipFrameById(frameId)
                         }
                     },
                     onOpenShop = {

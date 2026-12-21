@@ -125,6 +125,7 @@ import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.RoomSessionState
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraCyan
@@ -1567,13 +1568,13 @@ private fun RoomMicSeatItem(
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
-                // Layer 1 (bottom): Profile photo, Layer 2 (above photo): Frame overlay
-                GradientRingAvatar(
+                // Layer 1 (bottom): Profile photo, Layer 2 (above photo): SVGA Frame overlay
+                AvatarWithFrame(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
+                    svgaSource = frameAssetName,
                     size = avatarBoxSize,
-                    frameColors = frameColors,
-                    frameAssetName = frameAssetName
+                    frameColors = frameColors
                 )
 
                 if (occupant.role != RoomRole.MEMBER) {

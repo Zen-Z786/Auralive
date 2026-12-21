@@ -408,84 +408,17 @@ fun FramedAvatar(
     showRadialGlow: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
-    val colors = AuraTheme.colors
-    val palette = AvatarPalettes[avatarIndex.mod(AvatarPalettes.size)]
-    val glowPalette = if (!frameColors.isNullOrEmpty()) frameColors else listOf(AuraPurple, AuraPink, AuraOrange)
-    val initials = name.trim()
-        .split(" ")
-        .filter { it.isNotBlank() }
-        .take(2)
-        .joinToString("") { it.first().uppercaseChar().toString() }
-        .ifBlank { "AL" }
-
-    // 62% centered profile photo, 100% frame overlay on top-most layer
-    val innerSize = size * 0.62f
-
-    Box(
-        modifier = modifier
-            .size(size)
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        contentAlignment = Alignment.Center
-    ) {
-        // Layer 1 (Back): optional soft radial glow strictly behind avatar & frame
-        if (showRadialGlow) {
-            val primaryGlow = glowPalette.firstOrNull() ?: AuraPurple
-            val secondaryGlow = glowPalette.lastOrNull() ?: AuraPink
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(0f)
-            ) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            primaryGlow.copy(alpha = if (colors.isDark) 0.34f else 0.24f),
-                            secondaryGlow.copy(alpha = if (colors.isDark) 0.16f else 0.10f),
-                            Color.Transparent
-                        )
-                    ),
-                    radius = this.size.minDimension * 0.48f
-                )
-            }
-        }
-
-        // Layer 2 (Middle): 62% circular profile photo
-        Box(
-            modifier = Modifier
-                .size(innerSize)
-                .zIndex(1f)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(palette)),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = initials,
-                color = colors.onGradient,
-                fontSize = (innerSize.value * 0.40f).sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-
-        // Layer 3 (Top-most): 100% original animated WebP frame via Coil (Fit, alpha 1f, no tint/filter)
-        AnimatedWebpFrameOverlay(
-            assetFileName = frameAssetName,
-            modifier = Modifier
-                .fillMaxSize()
-                .zIndex(2f)
-        )
-
-        if (showOnlineDot) {
-            val dotSize = (size.value * 0.20f).coerceIn(10f, 16f).dp
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .zIndex(3f)
-                    .size(dotSize)
-                    .background(AuraOnlineGreen, CircleShape)
-                    .border(2.dp, colors.background, CircleShape)
-            )
-        }
-    }
+    AvatarWithFrame(
+        name = name,
+        avatarIndex = avatarIndex,
+        svgaSource = frameAssetName,
+        modifier = modifier,
+        size = size,
+        showOnlineDot = showOnlineDot,
+        frameColors = frameColors,
+        showRadialGlow = showRadialGlow,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -661,23 +594,14 @@ fun ShopItemVisualPreview(
     ) {
         when (category) {
             com.auralive.app.data.ShopCategory.FRAME -> {
-                if (!frameAssetName.isNullOrBlank()) {
-                    FramedAvatar(
-                        name = userName,
-                        avatarIndex = avatarIndex,
-                        frameAssetName = frameAssetName,
-                        size = 110.dp,
-                        frameColors = itemColors,
-                        showRadialGlow = true
-                    )
-                } else {
-                    GradientRingAvatar(
-                        name = userName,
-                        avatarIndex = avatarIndex,
-                        size = 110.dp,
-                        frameColors = itemColors
-                    )
-                }
+                AvatarWithFrame(
+                    name = userName,
+                    avatarIndex = avatarIndex,
+                    svgaSource = frameAssetName,
+                    size = 110.dp,
+                    frameColors = itemColors,
+                    showRadialGlow = true
+                )
             }
             com.auralive.app.data.ShopCategory.ENTRY -> {
                 Box(

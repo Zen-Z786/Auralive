@@ -74,9 +74,9 @@ import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraOrange
@@ -108,12 +108,12 @@ fun ProfileScreen(
     val clipboardManager = LocalClipboardManager.current
 
     val equippedFrameItem = remember(profile.equippedFrameId) {
-        ProfileStoreData.frameItemById(profile.equippedFrameId)
+        ProfileStoreData.svgaFrameById(profile.equippedFrameId)
     }
     val equippedFrameColors = remember(equippedFrameItem) {
         equippedFrameItem?.colorHexList?.map { Color(it) }
     }
-    val equippedFrameAsset = equippedFrameItem?.frameAssetName
+    val equippedFrameSvga = equippedFrameItem?.svgaUrl
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -172,12 +172,12 @@ fun ProfileScreen(
                                 .padding(end = 36.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GradientRingAvatar(
+                            AvatarWithFrame(
                                 name = profile.name.ifBlank { "Aura User" },
                                 avatarIndex = profile.avatarIndex,
+                                svgaSource = equippedFrameSvga,
                                 size = 104.dp,
-                                frameColors = equippedFrameColors,
-                                frameAssetName = equippedFrameAsset
+                                frameColors = equippedFrameColors
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))

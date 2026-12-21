@@ -35,7 +35,8 @@ data class LiveRoom(
     val language: String = "Hindi",
     val seatPermission: String = "Sab",
     val micPermission: String = "Sab",
-    val isPrivateRoom: Boolean = false
+    val isPrivateRoom: Boolean = false,
+    val hostFrameId: String? = null
 )
 
 data class DiscoverUser(
@@ -139,7 +140,8 @@ object DummyData {
             hostAvatarIndex = 0,
             seatCount = 8,
             uid = "1002",
-            ownerId = "user_1"
+            ownerId = "user_1",
+            hostFrameId = "frame_sample_aura"
         ),
         LiveRoom(
             id = "room_2",
@@ -167,7 +169,8 @@ object DummyData {
             hostAvatarIndex = 2,
             seatCount = 12,
             uid = "1003",
-            ownerId = "user_2"
+            ownerId = "user_2",
+            hostFrameId = "frame_vip_3"
         ),
         LiveRoom(
             id = "room_4",

@@ -159,15 +159,113 @@ object ProfileStoreData {
         )
     )
 
-    val shopItems: List<ShopItem> = listOf(
-        // VIP 1..7 Animated WebP Frames (7) - exact original assets
-        ShopItem("frame_vip_1", "VIP 1 • Sapphire Wings", ShopCategory.FRAME, 80, "VIP 1 Frame", "✨", listOf(0xFF9333EA, 0xFF38BDF8), "vip1_frame_animated.webp"),
-        ShopItem("frame_vip_2", "VIP 2 • Emerald Feather", ShopCategory.FRAME, 140, "VIP 2 Frame", "🦚", listOf(0xFF10B981, 0xFFF59E0B), "vip2_frame_animated.webp"),
-        ShopItem("frame_vip_3", "VIP 3 • Azure Gold Wings", ShopCategory.FRAME, 220, "VIP 3 Frame", "👑", listOf(0xFFFACC15, 0xFF2563EB), "vip3_frame_animated.webp"),
-        ShopItem("frame_vip_4", "VIP 4 • Amethyst Rose", ShopCategory.FRAME, 320, "VIP 4 Frame", "💜", listOf(0xFFA855F7, 0xFFF59E0B), "vip4_frame_animated.webp"),
-        ShopItem("frame_vip_5", "VIP 5 • Phoenix Flame", ShopCategory.FRAME, 480, "VIP 5 Frame", "🔥", listOf(0xFFEF4444, 0xFFFACC15), "vip5_frame_animated.webp"),
-        ShopItem("frame_vip_6", "VIP 6 • Dragon Cyber", ShopCategory.FRAME, 700, "VIP 6 Frame", "🐉", listOf(0xFF0EA5E9, 0xFF9333EA), "vip6_frame_animated.webp"),
-        ShopItem("frame_vip_7", "VIP 7 • Emperor Roses", ShopCategory.FRAME, 1000, "VIP 7 Frame", "🌹", listOf(0xFFF43F5E, 0xFFFACC15), "vip7_frame_animated.webp"),
+    val frames: List<FrameItem> = listOf(
+        FrameItem(
+            id = "frame_sample_aura",
+            name = "Aura Glow • Sample",
+            svgaUrl = "sample_aura_frame.svga",
+            previewImageUrl = "sample_aura_frame.svga",
+            vipLevel = 0,
+            priceDiamonds = 50,
+            isHidden = false,
+            colorHexList = listOf(0xFF9333EA, 0xFFEC4899, 0xFFF97316)
+        ),
+        FrameItem(
+            id = "frame_vip_1",
+            name = "VIP 1 • Sapphire Wings",
+            svgaUrl = "vip1_frame.svga",
+            previewImageUrl = "vip1_frame.svga",
+            vipLevel = 1,
+            priceDiamonds = 80,
+            isHidden = false,
+            colorHexList = listOf(0xFF38BDF8, 0xFF9333EA)
+        ),
+        FrameItem(
+            id = "frame_vip_2",
+            name = "VIP 2 • Emerald Feather",
+            svgaUrl = "vip2_frame.svga",
+            previewImageUrl = "vip2_frame.svga",
+            vipLevel = 2,
+            priceDiamonds = 140,
+            isHidden = false,
+            colorHexList = listOf(0xFF10B981, 0xFFF59E0B)
+        ),
+        FrameItem(
+            id = "frame_vip_3",
+            name = "VIP 3 • Azure Gold Wings",
+            svgaUrl = "vip3_frame.svga",
+            previewImageUrl = "vip3_frame.svga",
+            vipLevel = 3,
+            priceDiamonds = 220,
+            isHidden = false,
+            colorHexList = listOf(0xFFFACC15, 0xFF2563EB)
+        ),
+        FrameItem(
+            id = "frame_vip_4",
+            name = "VIP 4 • Amethyst Rose",
+            svgaUrl = "vip4_frame.svga",
+            previewImageUrl = "vip4_frame.svga",
+            vipLevel = 4,
+            priceDiamonds = 320,
+            isHidden = false,
+            colorHexList = listOf(0xFFA855F7, 0xFFF59E0B)
+        ),
+        FrameItem(
+            id = "frame_vip_5",
+            name = "VIP 5 • Phoenix Flame",
+            svgaUrl = "vip5_frame.svga",
+            previewImageUrl = "vip5_frame.svga",
+            vipLevel = 5,
+            priceDiamonds = 480,
+            isHidden = false,
+            colorHexList = listOf(0xFFEF4444, 0xFFFACC15)
+        ),
+        FrameItem(
+            id = "frame_vip_6",
+            name = "VIP 6 • Dragon Cyber",
+            svgaUrl = "vip6_frame.svga",
+            previewImageUrl = "vip6_frame.svga",
+            vipLevel = 6,
+            priceDiamonds = 700,
+            isHidden = false,
+            colorHexList = listOf(0xFF0EA5E9, 0xFF9333EA)
+        ),
+        FrameItem(
+            id = "frame_vip_7",
+            name = "VIP 7 • Emperor Roses",
+            svgaUrl = "vip7_frame.svga",
+            previewImageUrl = "vip7_frame.svga",
+            vipLevel = 7,
+            priceDiamonds = 1000,
+            isHidden = false,
+            colorHexList = listOf(0xFFF43F5E, 0xFFFACC15)
+        ),
+        FrameItem(
+            id = "frame_admin_secret",
+            name = "Admin Sovereign Halo",
+            svgaUrl = "vip7_frame.svga",
+            previewImageUrl = "vip7_frame.svga",
+            vipLevel = 0,
+            priceDiamonds = 0,
+            isHidden = true,
+            colorHexList = listOf(0xFFF43F5E, 0xFF9333EA)
+        )
+    )
+
+    val shopItems: List<ShopItem> = frames
+        .filter { !it.isHidden }
+        .map { frame ->
+            ShopItem(
+                id = frame.id,
+                name = frame.name,
+                category = ShopCategory.FRAME,
+                priceDiamonds = frame.priceDiamonds,
+                previewLabel = if (frame.vipLevel > 0) "VIP ${frame.vipLevel} Frame" else "Aura Frame",
+                emoji = "✨",
+                colorHexList = frame.colorHexList,
+                frameAssetName = frame.svgaUrl
+            )
+        } + listOf(
 
         // Entry Effects (6)
         ShopItem("entry_meteor", "Meteor Entry", ShopCategory.ENTRY, 80, "Star Trail", "☄️", listOf(0xFF6366F1, 0xFFEC4899)),
@@ -202,7 +300,9 @@ object ProfileStoreData {
         ShopItem("prop_castle", "Dream Castle", ShopCategory.PROP, 300, "Grand Gift", "🏰", listOf(0xFF7C3AED, 0xFFF97316))
     )
 
-    fun frameItemById(id: String?): ShopItem? {
+    fun shopVisibleFrames(): List<FrameItem> = frames.filter { !it.isHidden }
+
+    fun svgaFrameById(id: String?): FrameItem? {
         if (id.isNullOrBlank()) return null
         val mappedId = when (id) {
             "frame_neon", "frame_1" -> "frame_vip_1"
@@ -213,10 +313,26 @@ object ProfileStoreData {
             "frame_cyber", "frame_6" -> "frame_vip_6"
             else -> id
         }
-        return shopItems.firstOrNull { it.id == mappedId && it.category == ShopCategory.FRAME }
+        return frames.firstOrNull { it.id == mappedId }
     }
 
-    fun frameAssetForId(id: String?): String? = frameItemById(id)?.frameAssetName
+    fun frameSvgaForId(id: String?): String? = svgaFrameById(id)?.svgaUrl
 
-    fun frameColorsForId(id: String?): List<Long>? = frameItemById(id)?.colorHexList
+    fun frameItemById(id: String?): ShopItem? {
+        val frame = svgaFrameById(id) ?: return null
+        return ShopItem(
+            id = frame.id,
+            name = frame.name,
+            category = ShopCategory.FRAME,
+            priceDiamonds = frame.priceDiamonds,
+            previewLabel = if (frame.vipLevel > 0) "VIP ${frame.vipLevel} Frame" else "Aura Frame",
+            emoji = "✨",
+            colorHexList = frame.colorHexList,
+            frameAssetName = frame.svgaUrl
+        )
+    }
+
+    fun frameAssetForId(id: String?): String? = svgaFrameById(id)?.svgaUrl
+
+    fun frameColorsForId(id: String?): List<Long>? = svgaFrameById(id)?.colorHexList
 }

@@ -56,8 +56,8 @@ import com.auralive.app.data.VipTier
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
@@ -229,12 +229,12 @@ fun VipScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        GradientRingAvatar(
+                        AvatarWithFrame(
                             name = profile.name.ifBlank { "Aura User" },
                             avatarIndex = profile.avatarIndex,
+                            svgaSource = vipFrameItem?.frameAssetName,
                             size = 76.dp,
-                            frameColors = vipFrameColors,
-                            frameAssetName = vipFrameItem?.frameAssetName
+                            frameColors = vipFrameColors
                         )
                     }
                 }
@@ -247,12 +247,12 @@ fun VipScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            GradientRingAvatar(
+                            AvatarWithFrame(
                                 name = profile.name.ifBlank { "Aura User" },
                                 avatarIndex = profile.avatarIndex,
+                                svgaSource = vipFrameItem.frameAssetName,
                                 size = 72.dp,
-                                frameColors = vipFrameColors,
-                                frameAssetName = vipFrameItem.frameAssetName
+                                frameColors = vipFrameColors
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

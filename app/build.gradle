@@ -39,7 +39,7 @@ android {
     }
 
     androidResources {
-        noCompress += "webp"
+        noCompress += ["webp", "svga"]
     }
 }
 
@@ -58,6 +58,7 @@ dependencies {
     implementation libs.kotlinx.coroutines.android
     implementation libs.coil.compose
     implementation libs.coil.gif
+    implementation 'com.github.yyued:SVGAPlayer-Android:2.6.1'
 
     debugImplementation libs.androidx.ui.tooling
 }

@@ -51,11 +51,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.FrameItem
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.ShopCategory
 import com.auralive.app.data.ShopItem
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.ShopItemVisualPreview
 import com.auralive.app.ui.theme.AuraCyan
@@ -68,6 +70,7 @@ fun ShopScreen(
     ownedItemIds: Set<String>,
     onBack: () -> Unit,
     onBuyItem: (ShopItem) -> Unit,
+    onBuyFrame: (FrameItem) -> Unit = {},
     onOpenWallet: () -> Unit,
     onOpenBackpack: () -> Unit
 ) {
@@ -75,7 +78,15 @@ fun ShopScreen(
     val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(ShopCategory.FRAME) }
     var pendingItem by remember { mutableStateOf<ShopItem?>(null) }
+    var pendingFrame by remember { mutableStateOf<FrameItem?>(null) }
 
+    val shopFrames = remember(selectedCategory) {
+        if (selectedCategory == ShopCategory.FRAME) {
+            ProfileStoreData.shopVisibleFrames()
+        } else {
+            emptyList()
+        }
+    }
     val categoryItems = remember(selectedCategory) {
         ProfileStoreData.shopItems.filter { it.category == selectedCategory }
     }
@@ -200,7 +211,7 @@ fun ShopScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 2-Column Grid of 6 Items
+            // 2-Column Grid: Frame tab uses FrameItem with live SVGA preview (!isHidden)
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f),
@@ -208,90 +219,203 @@ fun ShopScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 18.dp)
             ) {
-                items(categoryItems, key = { it.id }) { item ->
-                    val isOwned = ownedItemIds.contains(item.id)
-                    val itemColors = item.colorHexList.map { Color(it) }
+                if (selectedCategory == ShopCategory.FRAME) {
+                    items(shopFrames, key = { it.id }) { frame ->
+                        val isOwned = ownedItemIds.contains(frame.id)
+                        val frameColors = frame.colorHexList.map { Color(it) }
 
-                    GlassCard(
-                        cornerRadius = 18.dp,
-                        contentPadding = PaddingValues(12.dp)
-                    ) {
-                        ShopItemVisualPreview(
-                            category = item.category,
-                            emoji = item.emoji,
-                            previewLabel = item.previewLabel,
-                            itemColors = itemColors,
-                            userName = profile.name.ifBlank { "Aura" },
-                            avatarIndex = profile.avatarIndex,
-                            frameAssetName = item.frameAssetName
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Text(
-                            text = item.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Diamond,
-                                contentDescription = null,
-                                tint = AuraCyan,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${item.priceDiamonds} Diamonds",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        if (isOwned && item.category != ShopCategory.PROP) {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable(onClick = onOpenBackpack),
-                                shape = RoundedCornerShape(50),
-                                color = colors.statContainerBackground,
-                                border = BorderStroke(1.dp, colors.cardBorder)
-                            ) {
-                                Text(
-                                    text = "Backpack me ✓",
-                                    color = colors.accentPink,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(vertical = 8.dp),
-                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                )
-                            }
-                        } else {
+                        GlassCard(
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(AuraHorizontalBrush)
-                                    .clickable { pendingItem = item }
-                                    .padding(vertical = 8.dp),
+                                    .height(126.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = "Kharido",
-                                    color = colors.onGradient,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold
+                                AvatarWithFrame(
+                                    name = profile.name.ifBlank { "Aura" },
+                                    avatarIndex = profile.avatarIndex,
+                                    svgaSource = frame.svgaUrl,
+                                    size = 110.dp,
+                                    frameColors = frameColors,
+                                    showRadialGlow = true
                                 )
+                                if (frame.vipLevel > 0) {
+                                    Surface(
+                                        modifier = Modifier.align(Alignment.TopEnd),
+                                        shape = RoundedCornerShape(50),
+                                        color = colors.accentPurple.copy(alpha = 0.20f),
+                                        border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.5f))
+                                    ) {
+                                        Text(
+                                            text = "VIP ${frame.vipLevel}",
+                                            color = colors.accentPink,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = frame.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = null,
+                                    tint = AuraCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${frame.priceDiamonds} Diamonds",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (isOwned) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(onClick = onOpenBackpack),
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.statContainerBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder)
+                                ) {
+                                    Text(
+                                        text = "Backpack me ✓",
+                                        color = colors.accentPink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AuraHorizontalBrush)
+                                        .clickable { pendingFrame = frame }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Kharido",
+                                        color = colors.onGradient,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    items(categoryItems, key = { it.id }) { item ->
+                        val isOwned = ownedItemIds.contains(item.id)
+                        val itemColors = item.colorHexList.map { Color(it) }
+
+                        GlassCard(
+                            cornerRadius = 18.dp,
+                            contentPadding = PaddingValues(12.dp)
+                        ) {
+                            ShopItemVisualPreview(
+                                category = item.category,
+                                emoji = item.emoji,
+                                previewLabel = item.previewLabel,
+                                itemColors = itemColors,
+                                userName = profile.name.ifBlank { "Aura" },
+                                avatarIndex = profile.avatarIndex,
+                                frameAssetName = item.frameAssetName
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = item.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = null,
+                                    tint = AuraCyan,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${item.priceDiamonds} Diamonds",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            if (isOwned && item.category != ShopCategory.PROP) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(onClick = onOpenBackpack),
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.statContainerBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder)
+                                ) {
+                                    Text(
+                                        text = "Backpack me ✓",
+                                        color = colors.accentPink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(vertical = 8.dp),
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(50))
+                                        .background(AuraHorizontalBrush)
+                                        .clickable { pendingItem = item }
+                                        .padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Kharido",
+                                        color = colors.onGradient,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
                             }
                         }
                     }
@@ -339,6 +463,51 @@ fun ShopScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingItem = null }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    val selectedFrame = pendingFrame
+    if (selectedFrame != null) {
+        AlertDialog(
+            onDismissRequest = { pendingFrame = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text("Pakka kharidna hai?", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text("${selectedFrame.name} (${selectedFrame.priceDiamonds} Diamonds) kharidkar Backpack me rakhein?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingFrame = null
+                        if (profile.diamonds < selectedFrame.priceDiamonds) {
+                            Toast.makeText(
+                                context,
+                                "Diamond kam hain, Wallet se lo",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            onOpenWallet()
+                        } else {
+                            onBuyFrame(selectedFrame)
+                            Toast.makeText(
+                                context,
+                                "${selectedFrame.name} Backpack me aa gaya!",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text("Haan, Kharido", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFrame = null }) {
                     Text("Cancel", color = colors.textSecondary)
                 }
             }

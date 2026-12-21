@@ -76,7 +76,9 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.data.BannerItem
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
+import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
@@ -221,8 +223,16 @@ fun HomeScreen(
                                 items = filteredRooms,
                                 key = { it.id }
                             ) { room ->
+                                val hostFrameId = if (room.ownerId == RoomController.LOCAL_USER_ID) {
+                                    profile.equippedFrameId
+                                } else {
+                                    room.hostFrameId
+                                }
+                                val hostFrame = ProfileStoreData.svgaFrameById(hostFrameId)
                                 LiveRoomCard(
                                     room = room,
+                                    hostFrameSvgaUrl = hostFrame?.svgaUrl,
+                                    hostFrameColors = hostFrame?.colorHexList?.map { Color(it) },
                                     onClick = { onRoomClick(room) }
                                 )
                             }

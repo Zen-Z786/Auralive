@@ -43,7 +43,9 @@ import com.auralive.app.ui.theme.AuraTheme
 fun LiveRoomCard(
     room: LiveRoom,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    hostFrameSvgaUrl: String? = null,
+    hostFrameColors: List<Color>? = null
 ) {
     val colors = AuraTheme.colors
     val shape = RoundedCornerShape(20.dp)
@@ -174,21 +176,36 @@ fun LiveRoomCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = room.hostName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "UID: ${room.uid}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.accentPink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AvatarWithFrame(
+                        name = room.hostName,
+                        avatarIndex = room.hostAvatarIndex,
+                        svgaSource = hostFrameSvgaUrl,
+                        size = 34.dp,
+                        frameColors = hostFrameColors
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = room.hostName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "UID: ${room.uid}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accentPink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

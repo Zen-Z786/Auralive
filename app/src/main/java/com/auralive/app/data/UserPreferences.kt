@@ -117,6 +117,7 @@ class UserPreferences(private val context: Context) {
         val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
         val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
+        val SAMPLE_SVGA_INIT_DONE = booleanPreferencesKey("sample_svga_init_v1")
         val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
@@ -165,7 +166,8 @@ class UserPreferences(private val context: Context) {
     }
 
     val backpackItemIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
-        prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+        val raw = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+        if (prefs[Keys.SAMPLE_SVGA_INIT_DONE] == true) raw else raw + DEFAULT_SAMPLE_SVGA_FRAME_ID
     }
 
     val familyStateFlow: Flow<FamilyState?> = context.auraDataStore.data.map { prefs ->
@@ -223,6 +225,12 @@ class UserPreferences(private val context: Context) {
         val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet())
             .mapNotNull { it.toIntOrNull() }
             .toSet()
+        val sampleInitDone = prefs[Keys.SAMPLE_SVGA_INIT_DONE] == true
+        val resolvedEquippedFrame = if (!sampleInitDone && prefs[Keys.EQUIPPED_FRAME_ID].isNullOrBlank()) {
+            DEFAULT_SAMPLE_SVGA_FRAME_ID
+        } else {
+            prefs[Keys.EQUIPPED_FRAME_ID]
+        }
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
@@ -237,7 +245,7 @@ class UserPreferences(private val context: Context) {
             diamonds = prefs[Keys.DIAMONDS] ?: 100,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
             ownedVipLevels = ownedVips,
-            equippedFrameId = prefs[Keys.EQUIPPED_FRAME_ID],
+            equippedFrameId = resolvedEquippedFrame,
             equippedEntryId = prefs[Keys.EQUIPPED_ENTRY_ID],
             equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
@@ -296,6 +304,43 @@ class UserPreferences(private val context: Context) {
         return success
     }
 
+    suspend fun ensureSampleSvgaFrameForTesting() {
+        context.auraDataStore.edit { prefs ->
+            if (prefs[Keys.SAMPLE_SVGA_INIT_DONE] != true) {
+                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                owned.add(DEFAULT_SAMPLE_SVGA_FRAME_ID)
+                prefs[Keys.BACKPACK_ITEM_IDS] = owned
+                if (prefs[Keys.EQUIPPED_FRAME_ID].isNullOrBlank()) {
+                    prefs[Keys.EQUIPPED_FRAME_ID] = DEFAULT_SAMPLE_SVGA_FRAME_ID
+                }
+                prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
+            }
+        }
+    }
+
+    suspend fun purchaseFrameItem(frame: FrameItem): Boolean {
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            if (currentDiamonds >= frame.priceDiamonds) {
+                prefs[Keys.DIAMONDS] = currentDiamonds - frame.priceDiamonds
+                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                owned.add(frame.id)
+                prefs[Keys.BACKPACK_ITEM_IDS] = owned
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + frame.priceDiamonds
+                prefs[Keys.WEALTH_XP] = newXp
+                prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+                appendWalletTransaction(
+                    prefs = prefs,
+                    title = "Shop: ${frame.name}",
+                    amountDelta = -frame.priceDiamonds
+                )
+                success = true
+            }
+        }
+        return success
+    }
+
     suspend fun purchaseShopItem(item: ShopItem): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->
@@ -323,6 +368,7 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             when (item.category) {
                 ShopCategory.FRAME -> {
+                    prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
                     val current = prefs[Keys.EQUIPPED_FRAME_ID]
                     if (current == item.id) {
                         prefs.remove(Keys.EQUIPPED_FRAME_ID)
@@ -356,6 +402,7 @@ class UserPreferences(private val context: Context) {
 
     suspend fun equipFrameById(frameId: String) {
         context.auraDataStore.edit { prefs ->
+            prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
             val current = prefs[Keys.EQUIPPED_FRAME_ID]
             if (current == frameId) {
                 prefs.remove(Keys.EQUIPPED_FRAME_ID)
@@ -363,6 +410,10 @@ class UserPreferences(private val context: Context) {
                 prefs[Keys.EQUIPPED_FRAME_ID] = frameId
             }
         }
+    }
+
+    companion object {
+        const val DEFAULT_SAMPLE_SVGA_FRAME_ID = "frame_sample_aura"
     }
 
     suspend fun joinAgency(name: String, code: String) {
