@@ -37,6 +37,10 @@ android {
     buildFeatures {
         compose true
     }
+
+    androidResources {
+        noCompress += "webp"
+    }
 }
 
 dependencies {
@@ -52,6 +56,8 @@ dependencies {
     implementation libs.androidx.navigation.compose
     implementation libs.androidx.datastore.preferences
     implementation libs.kotlinx.coroutines.android
+    implementation libs.coil.compose
+    implementation libs.coil.gif
 
     debugImplementation libs.androidx.ui.tooling
 }

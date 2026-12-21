@@ -575,8 +575,8 @@ private fun MomentCard(
     val frameColors = remember(post.authorFrameId) {
         if (post.authorFrameId != null) DiscoverCatalog.frameColorsForId(post.authorFrameId) else null
     }
-    val frameDrawableRes = remember(post.authorFrameId) {
-        ProfileStoreData.frameDrawableForId(post.authorFrameId)
+    val frameAssetName = remember(post.authorFrameId) {
+        ProfileStoreData.frameAssetForId(post.authorFrameId)
     }
 
     GlassCard(cornerRadius = 22.dp, contentPadding = PaddingValues(14.dp)) {
@@ -591,7 +591,7 @@ private fun MomentCard(
                     avatarIndex = post.authorAvatarIndex,
                     size = 46.dp,
                     frameColors = frameColors,
-                    frameDrawableRes = frameDrawableRes,
+                    frameAssetName = frameAssetName,
                     onClick = onAuthorClick
                 )
 

@@ -113,7 +113,7 @@ fun ProfileScreen(
     val equippedFrameColors = remember(equippedFrameItem) {
         equippedFrameItem?.colorHexList?.map { Color(it) }
     }
-    val equippedFrameRes = equippedFrameItem?.frameDrawableRes
+    val equippedFrameAsset = equippedFrameItem?.frameAssetName
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -177,7 +177,7 @@ fun ProfileScreen(
                                 avatarIndex = profile.avatarIndex,
                                 size = 104.dp,
                                 frameColors = equippedFrameColors,
-                                frameDrawableRes = equippedFrameRes
+                                frameAssetName = equippedFrameAsset
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))

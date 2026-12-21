@@ -320,7 +320,7 @@ fun RoomScreen(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
                                         frameColors = frameColors,
-                                        frameDrawableRes = frameItem?.frameDrawableRes,
+                                        frameAssetName = frameItem?.frameAssetName,
                                         onClick = { onSeatClick(seat) }
                                     )
                                 }
@@ -628,7 +628,7 @@ private fun RoomMicSeatItem(
     seat: RoomSeat,
     isSpeaking: Boolean,
     frameColors: List<Color>? = null,
-    frameDrawableRes: Int? = null,
+    frameAssetName: String? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -677,7 +677,7 @@ private fun RoomMicSeatItem(
                     avatarIndex = occupant.avatarIndex,
                     size = 64.dp,
                     frameColors = frameColors,
-                    frameDrawableRes = frameDrawableRes
+                    frameAssetName = frameAssetName
                 )
 
                 val micOn = occupant.isMicOn && !occupant.isMutedByMod

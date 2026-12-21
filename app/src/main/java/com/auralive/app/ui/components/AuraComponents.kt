@@ -1,15 +1,7 @@
 package com.auralive.app.ui.components
 
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
-import android.graphics.Paint
-import android.graphics.PorterDuff
-import android.graphics.Rect
-import android.graphics.drawable.AnimatedImageDrawable
-import android.graphics.drawable.Drawable
+import android.content.Context
 import android.os.Build
-import android.view.View
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,8 +35,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -53,14 +44,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import androidx.core.content.ContextCompat
+import coil.ImageLoader
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.request.ImageRequest
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOnlineGreen
 import com.auralive.app.ui.theme.AuraOrange
@@ -68,8 +63,6 @@ import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @Composable
 fun AuraBackground(
@@ -360,131 +353,46 @@ private val AvatarPalettes = listOf(
     listOf(Color(0xFFE11D48), Color(0xFF8B5CF6))
 )
 
-private class CleanWebpFrameView(context: android.content.Context) : View(context) {
-    private val bufferSize = 220
-    private val offscreenBitmap = Bitmap.createBitmap(bufferSize, bufferSize, Bitmap.Config.ARGB_8888)
-    private val offscreenCanvas = android.graphics.Canvas(offscreenBitmap)
-    private val pixels = IntArray(bufferSize * bufferSize)
-    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val dstRect = Rect()
+private object AuraFrameImageLoader {
+    @Volatile
+    private var instance: ImageLoader? = null
 
-    private var currentResId: Int = 0
-    private var frameDrawable: Drawable? = null
-
-    init {
-        setBackgroundColor(android.graphics.Color.TRANSPARENT)
-    }
-
-    override fun verifyDrawable(who: Drawable): Boolean {
-        return who === frameDrawable || super.verifyDrawable(who)
-    }
-
-    fun setDecodedDrawable(resId: Int, drawable: Drawable?) {
-        if (currentResId == resId && frameDrawable === drawable) {
-            if (isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                (frameDrawable as? AnimatedImageDrawable)?.let { if (!it.isRunning) it.start() }
-            }
-            return
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            (frameDrawable as? AnimatedImageDrawable)?.stop()
-        }
-        frameDrawable?.callback = null
-        currentResId = resId
-        frameDrawable = drawable
-        drawable?.let { d ->
-            d.callback = this
-            d.setBounds(0, 0, bufferSize, bufferSize)
-            if (isAttachedToWindow && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && d is AnimatedImageDrawable) {
-                d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                d.start()
-            }
-        }
-        invalidate()
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            (frameDrawable as? AnimatedImageDrawable)?.let { anim ->
-                anim.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                if (!anim.isRunning) anim.start()
-            }
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            (frameDrawable as? AnimatedImageDrawable)?.stop()
-        }
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: android.graphics.Canvas) {
-        val d = frameDrawable ?: return
-        if (width <= 0 || height <= 0) return
-
-        offscreenCanvas.drawColor(android.graphics.Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-        d.setBounds(0, 0, bufferSize, bufferSize)
-        d.draw(offscreenCanvas)
-
-        offscreenBitmap.getPixels(pixels, 0, bufferSize, 0, 0, bufferSize, bufferSize)
-        cleanFrameBackgroundPixels(pixels)
-        offscreenBitmap.setPixels(pixels, 0, bufferSize, 0, 0, bufferSize, bufferSize)
-
-        dstRect.set(0, 0, width, height)
-        canvas.drawBitmap(offscreenBitmap, null, dstRect, bitmapPaint)
-    }
-
-    private fun cleanFrameBackgroundPixels(buf: IntArray) {
-        for (i in buf.indices) {
-            val px = buf[i]
-            val a = (px ushr 24) and 0xFF
-            if (a < 26) {
-                buf[i] = 0
-                continue
-            }
-            val r = (px ushr 16) and 0xFF
-            val g = (px ushr 8) and 0xFF
-            val b = px and 0xFF
-            val maxChannel = maxOf(r, maxOf(g, b))
-            val isDarkPurpleOrBlackBg =
-                maxChannel <= 76 && g <= 38 && (a <= 190 || (b >= g + 8 && r <= 65))
-            if (isDarkPurpleOrBlackBg) {
-                buf[i] = 0
-            }
+    fun get(context: Context): ImageLoader {
+        return instance ?: synchronized(this) {
+            instance ?: ImageLoader.Builder(context.applicationContext)
+                .components {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        add(ImageDecoderDecoder.Factory())
+                    } else {
+                        add(GifDecoder.Factory())
+                    }
+                }
+                .build()
+                .also { instance = it }
         }
     }
 }
 
 @Composable
 fun AnimatedWebpFrameOverlay(
-    @DrawableRes resId: Int,
-    glowColors: List<Color>,
+    assetFileName: String,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val decodedDrawable by produceState<Drawable?>(initialValue = null, key1 = resId) {
-        value = withContext(Dispatchers.IO) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                try {
-                    val source = ImageDecoder.createSource(context.resources, resId)
-                    ImageDecoder.decodeDrawable(source)
-                } catch (_: Exception) {
-                    ContextCompat.getDrawable(context, resId)
-                }
-            } else {
-                ContextCompat.getDrawable(context, resId)
-            }
-        }
+    val imageLoader = remember(context) { AuraFrameImageLoader.get(context) }
+    val request = remember(context, assetFileName) {
+        ImageRequest.Builder(context)
+            .data("file:///android_asset/$assetFileName")
+            .allowHardware(false)
+            .build()
     }
 
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx -> CleanWebpFrameView(ctx) },
-        update = { view ->
-            view.setDecodedDrawable(resId, decodedDrawable)
-        }
+    AsyncImage(
+        model = request,
+        imageLoader = imageLoader,
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier
     )
 }
 
@@ -492,7 +400,7 @@ fun AnimatedWebpFrameOverlay(
 fun FramedAvatar(
     name: String,
     avatarIndex: Int,
-    @DrawableRes frameDrawableRes: Int,
+    frameAssetName: String,
     modifier: Modifier = Modifier,
     size: Dp = 96.dp,
     showOnlineDot: Boolean = false,
@@ -510,7 +418,7 @@ fun FramedAvatar(
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifBlank { "AL" }
 
-    // 62% centered profile photo, 100% frame overlay
+    // 62% centered profile photo, 100% frame overlay on top-most layer
     val innerSize = size * 0.62f
 
     Box(
@@ -519,10 +427,15 @@ fun FramedAvatar(
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center
     ) {
+        // Layer 1 (Back): optional soft radial glow strictly behind avatar & frame
         if (showRadialGlow) {
             val primaryGlow = glowPalette.firstOrNull() ?: AuraPurple
             val secondaryGlow = glowPalette.lastOrNull() ?: AuraPink
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(0f)
+            ) {
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
@@ -536,9 +449,11 @@ fun FramedAvatar(
             }
         }
 
+        // Layer 2 (Middle): 62% circular profile photo
         Box(
             modifier = Modifier
                 .size(innerSize)
+                .zIndex(1f)
                 .clip(CircleShape)
                 .background(Brush.linearGradient(palette)),
             contentAlignment = Alignment.Center
@@ -551,12 +466,12 @@ fun FramedAvatar(
             )
         }
 
+        // Layer 3 (Top-most): 100% original animated WebP frame via Coil (Fit, alpha 1f, no tint/filter)
         AnimatedWebpFrameOverlay(
-            resId = frameDrawableRes,
-            glowColors = glowPalette,
+            assetFileName = frameAssetName,
             modifier = Modifier
                 .fillMaxSize()
-                .zIndex(1f)
+                .zIndex(2f)
         )
 
         if (showOnlineDot) {
@@ -564,7 +479,7 @@ fun FramedAvatar(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .zIndex(2f)
+                    .zIndex(3f)
                     .size(dotSize)
                     .background(AuraOnlineGreen, CircleShape)
                     .border(2.dp, colors.background, CircleShape)
@@ -581,15 +496,15 @@ fun GradientRingAvatar(
     size: Dp = 96.dp,
     showOnlineDot: Boolean = false,
     frameColors: List<Color>? = null,
-    @DrawableRes frameDrawableRes: Int? = null,
+    frameAssetName: String? = null,
     showRadialGlow: Boolean = true,
     onClick: (() -> Unit)? = null
 ) {
-    if (frameDrawableRes != null) {
+    if (!frameAssetName.isNullOrBlank()) {
         FramedAvatar(
             name = name,
             avatarIndex = avatarIndex,
-            frameDrawableRes = frameDrawableRes,
+            frameAssetName = frameAssetName,
             modifier = modifier,
             size = size,
             showOnlineDot = showOnlineDot,
@@ -721,7 +636,7 @@ fun ShopItemVisualPreview(
     userName: String,
     avatarIndex: Int,
     modifier: Modifier = Modifier,
-    @DrawableRes frameDrawableRes: Int? = null
+    frameAssetName: String? = null
 ) {
     val colors = AuraTheme.colors
     val brush = Brush.horizontalGradient(itemColors)
@@ -746,11 +661,11 @@ fun ShopItemVisualPreview(
     ) {
         when (category) {
             com.auralive.app.data.ShopCategory.FRAME -> {
-                if (frameDrawableRes != null) {
+                if (!frameAssetName.isNullOrBlank()) {
                     FramedAvatar(
                         name = userName,
                         avatarIndex = avatarIndex,
-                        frameDrawableRes = frameDrawableRes,
+                        frameAssetName = frameAssetName,
                         size = 110.dp,
                         frameColors = itemColors,
                         showRadialGlow = true

@@ -234,7 +234,7 @@ fun VipScreen(
                             avatarIndex = profile.avatarIndex,
                             size = 76.dp,
                             frameColors = vipFrameColors,
-                            frameDrawableRes = vipFrameItem?.frameDrawableRes
+                            frameAssetName = vipFrameItem?.frameAssetName
                         )
                     }
                 }
@@ -252,7 +252,7 @@ fun VipScreen(
                                 avatarIndex = profile.avatarIndex,
                                 size = 72.dp,
                                 frameColors = vipFrameColors,
-                                frameDrawableRes = vipFrameItem.frameDrawableRes
+                                frameAssetName = vipFrameItem.frameAssetName
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
