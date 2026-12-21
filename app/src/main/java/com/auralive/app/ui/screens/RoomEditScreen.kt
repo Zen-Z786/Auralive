@@ -88,10 +88,12 @@ fun RoomEditScreen(
         announcement: String,
         category: String,
         language: String,
+        seatCount: Int,
         hasPassword: Boolean,
         password: String,
         seatPermission: String,
-        micPermission: String
+        micPermission: String,
+        isPrivateRoom: Boolean
     ) -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -104,10 +106,12 @@ fun RoomEditScreen(
     var announcement by remember(room.id) { mutableStateOf(room.announcement) }
     var category by remember(room.id) { mutableStateOf(room.category) }
     var language by remember(room.id) { mutableStateOf(room.language) }
+    var seatCount by remember(room.id) { mutableIntStateOf(room.seatCount) }
     var hasPassword by remember(room.id) { mutableStateOf(room.hasPassword) }
     var password by remember(room.id) { mutableStateOf(room.password) }
     var seatPermission by remember(room.id) { mutableStateOf(room.seatPermission) }
     var micPermission by remember(room.id) { mutableStateOf(room.micPermission) }
+    var isPrivateRoom by remember(room.id) { mutableStateOf(room.isPrivateRoom) }
 
     var nameError by remember { mutableStateOf<String?>(null) }
     var passwordError by remember { mutableStateOf<String?>(null) }
@@ -162,10 +166,12 @@ fun RoomEditScreen(
                 announcement.trim(),
                 category,
                 language,
+                seatCount,
                 hasPassword,
                 cleanPass,
                 seatPermission,
-                micPermission
+                micPermission,
+                isPrivateRoom
             )
         }
     }
@@ -366,10 +372,60 @@ fun RoomEditScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = "Room Seats (8 / 12 / 16 / 20)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(8, 12, 16, 20).forEach { count ->
+                            RoomEditOptionPill(
+                                label = "$count Seats",
+                                selected = seatCount == count,
+                                onClick = { seatCount = count }
+                            )
+                        }
+                    }
                 }
 
-                // 4. Lock + Seat & Mic Permissions
+                // 4. Lock + Private Room + Seat & Mic Permissions
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Private Room",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "System recommendation me nahi dikhega",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked = isPrivateRoom,
+                            onCheckedChange = { isPrivateRoom = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = colors.onGradient,
+                                checkedTrackColor = colors.accentPink
+                            )
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

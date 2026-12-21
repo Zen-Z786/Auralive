@@ -1,6 +1,7 @@
 package com.auralive.app.ui.screens
 
 import android.content.Intent
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
@@ -13,6 +14,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -48,10 +50,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -77,6 +81,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -99,7 +105,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -163,10 +171,15 @@ fun RoomScreen(
     onOpenRoomEdit: () -> Unit,
     onOpenSettings: () -> Unit,
     onMinimizeRoom: () -> Unit,
-    onLeaveRoom: () -> Unit
+    onLeaveRoom: () -> Unit,
+    pendingMentionName: String? = null,
+    onMentionConsumed: () -> Unit = {},
+    onTogglePrivateRoom: (Boolean) -> Unit = {},
+    onUnblockUser: (String) -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
@@ -188,6 +201,15 @@ fun RoomScreen(
     LaunchedEffect(session.messages.size) {
         if (session.messages.isNotEmpty()) {
             chatListState.animateScrollToItem(session.messages.lastIndex)
+        }
+    }
+
+    LaunchedEffect(pendingMentionName) {
+        val targetName = pendingMentionName
+        if (!targetName.isNullOrBlank()) {
+            chatInput = "@${targetName.trim()} "
+            showChatInput = true
+            onMentionConsumed()
         }
     }
 
@@ -248,105 +270,168 @@ fun RoomScreen(
                     .background(Brush.horizontalGradient(headerGradient))
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Left Side: Clickable Room Photo + Room Name (max ~13 chars) + Room UID
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showHeaderInfoSheet = true }
-                            .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        RoomCirclePhoto(
-                            photoPath = room.photoPath,
-                            gradientIndex = room.gradientIndex,
-                            emoji = room.emoji,
-                            size = 40.dp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(modifier = Modifier.width(114.dp)) {
-                            Text(
-                                text = formatShortRoomName(room.name),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = colors.onGradient,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                        // Left Side: Clickable Room Photo + Scrolling Marquee Room Name + Room UID
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { showHeaderInfoSheet = true }
+                                .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RoomCirclePhoto(
+                                photoPath = room.photoPath,
+                                gradientIndex = room.gradientIndex,
+                                emoji = room.emoji,
+                                size = 40.dp
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "UID: ${room.uid}",
-                                    color = colors.onGradient.copy(alpha = 0.9f),
+                                    text = room.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.onGradient,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.basicMarquee(
+                                        iterations = Int.MAX_VALUE,
+                                        initialDelayMillis = 1000,
+                                        velocity = 34.dp
+                                    )
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "UID: ${room.uid}",
+                                        color = colors.onGradient.copy(alpha = 0.9f),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    if (room.hasPassword) {
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = "Locked",
+                                            tint = colors.onGradient,
+                                            modifier = Modifier.size(11.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(6.dp))
+
+                        // Separate + Join / Joined pill button (does NOT open header menu sheet)
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onJoinRoomMember() },
+                            shape = RoundedCornerShape(50),
+                            color = if (isJoinedMember) {
+                                Color(0x40000000)
+                            } else {
+                                colors.onGradient.copy(alpha = 0.24f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                colors.onGradient.copy(alpha = if (isJoinedMember) 0.35f else 0.7f)
+                            )
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (isJoinedMember) Icons.Rounded.Check else Icons.Rounded.Add,
+                                    contentDescription = if (isJoinedMember) "Joined" else "Join",
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Text(
+                                    text = if (isJoinedMember) "Joined" else "Join",
+                                    color = colors.onGradient,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.ExtraBold,
                                     maxLines = 1,
                                     softWrap = false
                                 )
-                                if (room.hasPassword) {
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Icon(
-                                        imageVector = Icons.Rounded.Lock,
-                                        contentDescription = "Locked",
-                                        tint = colors.onGradient,
-                                        modifier = Modifier.size(11.dp)
-                                    )
-                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        // Top Right: Minimize + Exit X
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            // Minimize Icon (two inward facing arrows)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x3A000000))
+                                    .clickable(onClick = onMinimizeRoom),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MinimizeArrowsIcon(
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+
+                            // Exit X Icon (immediate exit, no confirm dialog)
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x3A000000))
+                                    .clickable(onClick = onLeaveRoom),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Exit Room",
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
                     }
 
-                    // Separate + Join / Joined pill button (does NOT open header menu sheet)
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onJoinRoomMember() },
-                        shape = RoundedCornerShape(50),
-                        color = if (isJoinedMember) {
-                            Color(0x40000000)
-                        } else {
-                            colors.onGradient.copy(alpha = 0.24f)
-                        },
-                        border = BorderStroke(
-                            1.dp,
-                            colors.onGradient.copy(alpha = if (isJoinedMember) 0.35f else 0.7f)
-                        )
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    // Sub-row under Header: Room Topic/Seats tag on left, Audience Pill directly under Exit (X) on right
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color(0x30000000)
                         ) {
-                            Icon(
-                                imageVector = if (isJoinedMember) Icons.Rounded.Check else Icons.Rounded.Add,
-                                contentDescription = if (isJoinedMember) "Joined" else "Join",
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = if (isJoinedMember) "Joined" else "Join",
-                                color = colors.onGradient,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
+                                text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
+                                color = colors.onGradient.copy(alpha = 0.92f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                softWrap = false
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    // Top Right: 3 separated non-overlapping controls -> Audience Pill, Minimize, X
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        // Compact Audience Pill
+                        // Compact Audience Pill placed below Exit X button
                         Surface(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
@@ -355,7 +440,7 @@ fun RoomScreen(
                             color = Color(0x3A000000)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
@@ -373,38 +458,6 @@ fun RoomScreen(
                                 )
                             }
                         }
-
-                        // Minimize Icon (two inward facing arrows)
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x3A000000))
-                                .clickable(onClick = onMinimizeRoom),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MinimizeArrowsIcon(
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-
-                        // Exit X Icon (immediate exit, no confirm dialog)
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x3A000000))
-                                .clickable(onClick = onLeaveRoom),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Exit Room",
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -417,13 +470,15 @@ fun RoomScreen(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // 8 or 12 Circular Mic Seats
+                // 8, 12, 16, or 20 Circular Mic Seats
                 GlassCard(
                     cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 14.dp)
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp)
                 ) {
-                    val rows = session.seats.chunked(4)
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val columns = if (session.seats.size >= 20) 5 else 4
+                    val compactSeats = columns == 5
+                    val rows = session.seats.chunked(columns)
+                    Column(verticalArrangement = Arrangement.spacedBy(if (compactSeats) 10.dp else 14.dp)) {
                         rows.forEach { rowSeats ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -447,6 +502,7 @@ fun RoomScreen(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
                                         voiceLevel = voiceLevel,
+                                        compactMode = compactSeats,
                                         frameColors = frameColors,
                                         frameAssetName = frameItem?.frameAssetName,
                                         onClick = { onSeatClick(seat) }
@@ -857,10 +913,12 @@ fun RoomScreen(
         }
     }
 
-    // Header Room Info + Members + Room Edit Sheet
+    // Header Room Information + Members + Records + Room Edit Sheet
     if (showHeaderInfoSheet) {
         val members = remember(session) { session.allMembers() }
         var showMembersList by remember { mutableStateOf(false) }
+        var showKickRecords by remember { mutableStateOf(false) }
+        val roomLevel = (room.seatCount / 4).coerceAtLeast(1)
 
         ModalBottomSheet(
             onDismissRequest = { showHeaderInfoSheet = false },
@@ -871,75 +929,201 @@ fun RoomScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 380.dp, max = 560.dp)
+                    .heightIn(min = 420.dp, max = 610.dp)
                     .navigationBarsPadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(horizontal = 18.dp, vertical = 8.dp)
             ) {
-                // Big Room Photo + Full Room Name + Room UID
-                Column(
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    RoomCirclePhoto(
-                        photoPath = room.photoPath,
-                        gradientIndex = room.gradientIndex,
-                        emoji = room.emoji,
-                        size = 76.dp
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = room.name,
+                        text = "Room Information",
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,
-                        fontWeight = FontWeight.ExtraBold,
-                        textAlign = TextAlign.Center
+                        fontWeight = FontWeight.ExtraBold
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colors.statContainerBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder)
-                        ) {
-                            Text(
-                                text = "UID: ${room.uid}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colors.accentPink.copy(alpha = 0.14f)
-                        ) {
-                            Text(
-                                text = "${room.category} • ${room.language}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accentPink,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                    if (room.announcement.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = room.announcement,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                            textAlign = TextAlign.Center
+                    IconButton(onClick = { showHeaderInfoSheet = false }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Band Karo",
+                            tint = colors.textSecondary
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                // Members Bar
+                // Main Room Information Card (Cover, UID, Name, Topic, Seats, Level, Country)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        // Room cover
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Room cover",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            RoomCirclePhoto(
+                                photoPath = room.photoPath,
+                                gradientIndex = room.gradientIndex,
+                                emoji = room.emoji,
+                                size = 44.dp
+                            )
+                        }
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+
+                        // UID with copy button
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    clipboardManager.setText(AnnotatedString(room.uid))
+                                    Toast.makeText(context, "Room UID copy ho gaya: ${room.uid}", Toast.LENGTH_SHORT).show()
+                                }
+                                .padding(vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "UID",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = room.uid,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy UID",
+                                    tint = colors.accentPink,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+
+                        RoomInfoKeyValueRow(label = "Room name", value = room.name)
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        RoomInfoKeyValueRow(label = "Room topic", value = "${room.emoji} ${room.category}")
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        RoomInfoKeyValueRow(label = "Room seats", value = "${room.seatCount} Seats")
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        RoomInfoKeyValueRow(label = "Room level", value = "Lv.$roomLevel")
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        RoomInfoKeyValueRow(label = "Room country / language", value = room.language)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Announcement, Password & Private Room Card
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = "Room announcement",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = room.announcement.ifBlank { "Abhi koi announcement nahi hai" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary
+                            )
+                        }
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        RoomInfoKeyValueRow(
+                            label = if (room.hasPassword) "Password Room" else "Non-Password Room",
+                            value = if (room.hasPassword) "Locked" else "Open Entry"
+                        )
+                        HorizontalDivider(color = colors.cardBorder, thickness = 0.6.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(
+                                    text = "Private room",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "System me recommend nahi hoga",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary
+                                )
+                            }
+                            Switch(
+                                checked = room.isPrivateRoom,
+                                onCheckedChange = { newVal ->
+                                    if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                                        onTogglePrivateRoom(newVal)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "Sirf Owner ya Admin badal sakte hain",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = colors.onGradient,
+                                    checkedTrackColor = colors.accentPink
+                                )
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Member List Bar
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -965,21 +1149,29 @@ fun RoomScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
-                                text = "Members (${members.size})",
+                                text = "Member List",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Icon(
-                            imageVector = if (showMembersList) {
-                                Icons.Rounded.KeyboardArrowDown
-                            } else {
-                                Icons.AutoMirrored.Rounded.KeyboardArrowRight
-                            },
-                            contentDescription = null,
-                            tint = colors.textSecondary
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${members.size} people",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (showMembersList) {
+                                    Icons.Rounded.KeyboardArrowDown
+                                } else {
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                                },
+                                contentDescription = null,
+                                tint = colors.textSecondary
+                            )
+                        }
                     }
                 }
 
@@ -987,7 +1179,7 @@ fun RoomScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp),
+                            .padding(top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         members.forEach { member ->
@@ -1077,7 +1269,132 @@ fun RoomScreen(
                     }
                 }
 
-                // Options below Members bar: ONLY visible to Owner & Admin
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Kick-out / Block Records Bar
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { showKickRecords = !showKickRecords },
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = colors.errorRed,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "Kick-out / Block Records",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${session.blockedUsers.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = if (showKickRecords) {
+                                    Icons.Rounded.KeyboardArrowDown
+                                } else {
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                                },
+                                contentDescription = null,
+                                tint = colors.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = showKickRecords) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (session.blockedUsers.isEmpty()) {
+                            Text(
+                                text = "Koi kick-out ya block record nahi hai",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            )
+                        } else {
+                            session.blockedUsers.forEach { blocked ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = colors.cardBackground,
+                                    border = BorderStroke(1.dp, colors.cardBorder)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        GradientRingAvatar(
+                                            name = blocked.name,
+                                            avatarIndex = blocked.avatarIndex,
+                                            size = 38.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = blocked.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Text(
+                                                text = "UID: ${blocked.uid}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                                            Surface(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .clickable { onUnblockUser(blocked.userId) },
+                                                shape = RoundedCornerShape(50),
+                                                color = colors.accentPink.copy(alpha = 0.16f)
+                                            ) {
+                                                Text(
+                                                    text = "Unblock",
+                                                    color = colors.accentPink,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Options below: ONLY visible to Owner & Admin
                 if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
                     Spacer(modifier = Modifier.height(14.dp))
                     HorizontalDivider(color = colors.cardBorder, thickness = 0.8.dp)
@@ -1176,12 +1493,33 @@ fun RoomScreen(
     }
 }
 
-private fun formatShortRoomName(name: String): String {
-    val clean = name.trim()
-    return if (clean.length > 14) {
-        clean.take(13).trimEnd() + "..."
-    } else {
-        clean
+@Composable
+private fun RoomInfoKeyValueRow(label: String, value: String) {
+    val colors = AuraTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textPrimary,
+            fontWeight = FontWeight.Medium
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f, fill = false)
+        )
     }
 }
 
@@ -1190,12 +1528,18 @@ private fun RoomMicSeatItem(
     seat: RoomSeat,
     isSpeaking: Boolean,
     voiceLevel: Float,
+    compactMode: Boolean = false,
     frameColors: List<Color>? = null,
     frameAssetName: String? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
     val occupant = seat.occupant
+    val itemWidth = if (compactMode) 58.dp else 74.dp
+    val avatarBoxSize = if (compactMode) 52.dp else 64.dp
+    val emptyCircleSize = if (compactMode) 44.dp else 54.dp
+    val micBadgeSize = if (compactMode) 20.dp else 24.dp
+    val micIconSize = if (compactMode) 13.dp else 16.dp
 
     // Hold mic badge for ~0.5s after speaking stops, independently per seat
     var showMicBadge by remember(seat.seatNumber, occupant?.userId) {
@@ -1212,14 +1556,14 @@ private fun RoomMicSeatItem(
 
     Column(
         modifier = Modifier
-            .width(74.dp)
+            .width(itemWidth)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(avatarBoxSize),
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
@@ -1227,7 +1571,7 @@ private fun RoomMicSeatItem(
                 GradientRingAvatar(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
-                    size = 64.dp,
+                    size = avatarBoxSize,
                     frameColors = frameColors,
                     frameAssetName = frameAssetName
                 )
@@ -1236,7 +1580,7 @@ private fun RoomMicSeatItem(
                     Text(
                         text = if (occupant.role == RoomRole.OWNER) "HOST" else "ADM",
                         color = colors.onGradient,
-                        fontSize = 8.sp,
+                        fontSize = if (compactMode) 7.sp else 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
@@ -1245,7 +1589,7 @@ private fun RoomMicSeatItem(
                                 brush = if (occupant.role == RoomRole.OWNER) AuraHorizontalBrush else Brush.linearGradient(listOf(AuraPurple, AuraPurple)),
                                 shape = RoundedCornerShape(50)
                             )
-                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                            .padding(horizontal = if (compactMode) 4.dp else 5.dp, vertical = 1.dp)
                     )
                 }
 
@@ -1256,7 +1600,7 @@ private fun RoomMicSeatItem(
                             .align(Alignment.BottomCenter)
                             .offset(y = 2.dp)
                             .zIndex(3f)
-                            .size(24.dp)
+                            .size(micBadgeSize)
                             .background(colors.surface, CircleShape)
                             .border(1.2.dp, colors.cardBorder, CircleShape),
                         contentAlignment = Alignment.Center
@@ -1264,14 +1608,14 @@ private fun RoomMicSeatItem(
                         MicLiquidWaveIcon(
                             voiceLevel = if (isSpeaking) voiceLevel else 0.15f,
                             outlineColor = colors.textPrimary,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(micIconSize)
                         )
                     }
                 }
             } else {
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
+                        .size(emptyCircleSize)
                         .clip(CircleShape)
                         .background(colors.statContainerBackground)
                         .border(
@@ -1289,17 +1633,17 @@ private fun RoomMicSeatItem(
                         imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Add,
                         contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
                         tint = if (seat.isLocked) colors.textMuted else colors.accentPink,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(if (compactMode) 18.dp else 22.dp)
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(if (compactMode) 4.dp else 6.dp))
 
         Text(
-            text = occupant?.name?.split(" ")?.firstOrNull() ?: "Seat ${seat.seatNumber}",
-            style = MaterialTheme.typography.labelMedium,
+            text = occupant?.name?.split(" ")?.firstOrNull() ?: "No.${seat.seatNumber}",
+            fontSize = if (compactMode) 10.sp else 12.sp,
             color = if (occupant != null) colors.textPrimary else colors.textSecondary,
             fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Normal,
             maxLines = 1,

@@ -34,7 +34,8 @@ data class LiveRoom(
     val announcement: String = "",
     val language: String = "Hindi",
     val seatPermission: String = "Sab",
-    val micPermission: String = "Sab"
+    val micPermission: String = "Sab",
+    val isPrivateRoom: Boolean = false
 )
 
 data class DiscoverUser(

@@ -192,7 +192,7 @@ fun CreateRoomSheet(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Seat Count Selector: 8 ya 12
+            // Seat Count Selector: 8, 12, 16, 20
             Text(
                 text = "Mic Seats",
                 style = MaterialTheme.typography.titleMedium,
@@ -201,9 +201,9 @@ fun CreateRoomSheet(
             Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                listOf(8, 12).forEach { count ->
+                listOf(8, 12, 16, 20).forEach { count ->
                     val isSelected = selectedSeatCount == count
                     Surface(
                         modifier = Modifier
@@ -223,9 +223,9 @@ fun CreateRoomSheet(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "$count Seats",
+                                text = "$count",
                                 color = if (isSelected) colors.onGradient else colors.textPrimary,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                         }

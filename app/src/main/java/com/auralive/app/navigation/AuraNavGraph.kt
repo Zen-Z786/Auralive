@@ -9,13 +9,41 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.EventSeat
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -26,9 +54,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -59,10 +91,12 @@ import com.auralive.app.room.FloatingRoomSnapshot
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
+import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.SeatTapResult
 import com.auralive.app.service.RoomFloatingService
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
+import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
@@ -149,6 +183,7 @@ sealed class Screen(val route: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuraNavGraph(
     userPreferences: UserPreferences,
@@ -214,6 +249,9 @@ fun AuraNavGraph(
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
+    var selectedEmptySeat by remember { mutableStateOf<RoomSeat?>(null) }
+    var inviteTargetSeatNumber by remember { mutableStateOf<Int?>(null) }
+    var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
     var showMusicPickerSheet by remember { mutableStateOf(false) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
 
@@ -265,6 +303,10 @@ fun AuraNavGraph(
             latestRoute == Screen.RoomEdit.route
         roomController.leaveRoom()
         musicPlayer.stopAndClear()
+        selectedParticipant = null
+        selectedEmptySeat = null
+        inviteTargetSeatNumber = null
+        pendingRoomMentionName = null
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
         if (wasInRoom) {
@@ -1132,6 +1174,9 @@ fun AuraNavGraph(
                             is SeatTapResult.OpenParticipant -> {
                                 selectedParticipant = result.participant
                             }
+                            is SeatTapResult.OpenEmptySeatSheet -> {
+                                selectedEmptySeat = result.seat
+                            }
                         }
                     },
                     onAudienceClick = { participant ->
@@ -1215,7 +1260,40 @@ fun AuraNavGraph(
                         }
                     },
                     onMinimizeRoom = { handleMinimizeAction() },
-                    onLeaveRoom = { closeActiveRoomCompletely() }
+                    onLeaveRoom = { closeActiveRoomCompletely() },
+                    pendingMentionName = pendingRoomMentionName,
+                    onMentionConsumed = { pendingRoomMentionName = null },
+                    onTogglePrivateRoom = { isPrivate ->
+                        val r = session.room
+                        val updated = roomController.updateRoomDetails(
+                            newName = r.name,
+                            newPhotoPath = r.photoPath,
+                            newGradientIndex = r.gradientIndex,
+                            newAnnouncement = r.announcement,
+                            newCategory = r.category,
+                            newLanguage = r.language,
+                            newSeatCount = r.seatCount,
+                            hasPassword = r.hasPassword,
+                            password = r.password,
+                            seatPermission = r.seatPermission,
+                            micPermission = r.micPermission,
+                            isPrivateRoom = isPrivate
+                        )
+                        if (updated != null) {
+                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            Toast.makeText(
+                                context,
+                                if (isPrivate) "Room Private kar diya gaya" else "Room Public kar diya gaya",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onUnblockUser = { userId ->
+                        val feedback = roomController.unblockUser(userId)
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 )
             }
 
@@ -1224,7 +1302,7 @@ fun AuraNavGraph(
                 RoomEditScreen(
                     room = session.room,
                     onBack = { navController.popBackStack() },
-                    onSave = { name, photoPath, gradientIndex, announcement, category, language, hasPassword, password, seatPerm, micPerm ->
+                    onSave = { name, photoPath, gradientIndex, announcement, category, language, seatCount, hasPassword, password, seatPerm, micPerm, isPrivateRoom ->
                         val updated = roomController.updateRoomDetails(
                             newName = name,
                             newPhotoPath = photoPath,
@@ -1232,10 +1310,12 @@ fun AuraNavGraph(
                             newAnnouncement = announcement,
                             newCategory = category,
                             newLanguage = language,
+                            newSeatCount = seatCount,
                             hasPassword = hasPassword,
                             password = password,
                             seatPermission = seatPerm,
-                            micPermission = micPerm
+                            micPermission = micPerm,
+                            isPrivateRoom = isPrivateRoom
                         )
                         if (updated != null) {
                             rooms = rooms.map { if (it.id == updated.id) updated else it }
@@ -1445,8 +1525,248 @@ fun AuraNavGraph(
             onBlockUser = {
                 val msg = roomController.blockUser(freshTarget.userId)
                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onMentionUser = {
+                pendingRoomMentionName = freshTarget.name
             }
         )
+    }
+
+    val emptySeatTarget = selectedEmptySeat
+    val activeSessionForEmptySeat = activeRoomSession
+    if (emptySeatTarget != null && activeSessionForEmptySeat != null) {
+        val freshSeat = activeSessionForEmptySeat.seats.firstOrNull { it.seatNumber == emptySeatTarget.seatNumber }
+            ?: emptySeatTarget
+        val colors = AuraTheme.colors
+        ModalBottomSheet(
+            onDismissRequest = { selectedEmptySeat = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Seat No.${freshSeat.seatNumber}",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = if (freshSeat.isLocked) "Ye seat abhi locked hai" else "Khali seat — option chuno",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+
+                // Option 1: Lock Mic / Unlock Mic
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            val msg = roomController.toggleSeatLock(freshSeat.seatNumber)
+                            selectedEmptySeat = null
+                            if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (freshSeat.isLocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = colors.accentOrange,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (freshSeat.isLocked) "Unlock Mic" else "Lock Mic",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Option 2: Invite user to this seat
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            val seatNum = freshSeat.seatNumber
+                            selectedEmptySeat = null
+                            inviteTargetSeatNumber = seatNum
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PersonAdd,
+                            contentDescription = null,
+                            tint = colors.accentPink,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Invite",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Option 3: Sit / Move to this seat
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable {
+                            val msg = roomController.moveOrSitOnSeat(freshSeat.seatNumber)
+                            selectedEmptySeat = null
+                            if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.EventSeat,
+                            contentDescription = null,
+                            tint = colors.accentCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = "Seat Par Baitho",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+        }
+    }
+
+    val inviteSeatNum = inviteTargetSeatNumber
+    val activeSessionForInvite = activeRoomSession
+    if (inviteSeatNum != null && activeSessionForInvite != null) {
+        val colors = AuraTheme.colors
+        val invitableUsers = activeSessionForInvite.audience
+        ModalBottomSheet(
+            onDismissRequest = { inviteTargetSeatNumber = null },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = colors.surface,
+            contentColor = colors.textPrimary
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 10.dp)
+            ) {
+                Text(
+                    text = "Seat No.$inviteSeatNum Par Invite Karo",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                if (invitableUsers.isEmpty()) {
+                    Text(
+                        text = "Abhi audience me koi user nahi hai",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(vertical = 20.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 300.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(invitableUsers, key = { it.userId }) { user ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        val msg = roomController.inviteUserToSeat(user.userId, inviteSeatNum)
+                                        inviteTargetSeatNumber = null
+                                        if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = colors.statContainerBackground,
+                                border = BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    GradientRingAvatar(
+                                        name = user.name,
+                                        avatarIndex = user.avatarIndex,
+                                        size = 40.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = user.name,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.textPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "UID: ${user.uid}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                    Text(
+                                        text = "Invite",
+                                        color = colors.accentPink,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
     }
 
     if (showMusicPickerSheet) {

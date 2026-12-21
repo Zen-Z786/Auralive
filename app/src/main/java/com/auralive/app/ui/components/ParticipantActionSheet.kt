@@ -2,7 +2,9 @@ package com.auralive.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -37,8 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
@@ -56,6 +61,7 @@ fun ParticipantActionSheet(
     onDismiss: () -> Unit,
     onViewProfile: () -> Unit,
     onSendMessage: () -> Unit,
+    onMentionUser: () -> Unit = {},
     onRemoveFromSeat: () -> Unit,
     onAssignToSeat: (Int) -> Unit,
     onToggleMute: () -> Unit,
@@ -90,11 +96,48 @@ fun ParticipantActionSheet(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            GradientRingAvatar(
-                name = participant.name,
-                avatarIndex = participant.avatarIndex,
-                size = 78.dp
-            )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                GradientRingAvatar(
+                    name = participant.name,
+                    avatarIndex = participant.avatarIndex,
+                    size = 78.dp,
+                    modifier = Modifier.align(Alignment.Center)
+                )
+
+                if (!isSelf) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .clip(RoundedCornerShape(50))
+                            .clickable {
+                                onDismiss()
+                                onMentionUser()
+                            },
+                        shape = RoundedCornerShape(50),
+                        color = colors.accentPink.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.55f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "@",
+                                color = colors.accentPink,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = "Mention",
+                                color = colors.textPrimary,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = participant.name,

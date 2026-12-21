@@ -212,20 +212,35 @@ class RoomController(
             return SeatTapResult.OpenParticipant(targetSeat.occupant)
         }
 
-        if (targetSeat.isLocked && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return SeatTapResult.Message("Ye seat lock hai")
+        val myRole = current.roleOf(LOCAL_USER_ID)
+        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+            return SeatTapResult.OpenEmptySeatSheet(targetSeat)
         }
 
-        if (current.room.seatPermission == "Sirf Bulaye Hue" && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return SeatTapResult.Message("Sirf bulaye hue log seat par baith sakte hain")
+        val msg = moveOrSitOnSeat(seatNumber)
+        return if (msg != null) SeatTapResult.Message(msg) else SeatTapResult.None
+    }
+
+    fun moveOrSitOnSeat(seatNumber: Int): String? {
+        val current = _session.value ?: return null
+        val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
+        if (targetSeat.occupant != null) return "Ye seat khali nahi hai"
+
+        val myRole = current.roleOf(LOCAL_USER_ID)
+        if (targetSeat.isLocked && myRole == RoomRole.MEMBER) {
+            return "Ye seat lock hai"
+        }
+        if (current.room.seatPermission == "Sirf Bulaye Hue" && myRole == RoomRole.MEMBER) {
+            return "Sirf bulaye hue log seat par baith sakte hain"
         }
 
-        val me = current.findParticipant(LOCAL_USER_ID) ?: return SeatTapResult.None
+        val me = current.findParticipant(LOCAL_USER_ID) ?: return null
+        val keepMicOn = if (me.isMutedByMod) false else me.isMicOn || myRole != RoomRole.MEMBER
         val updatedSeats = current.seats.map { seat ->
             when {
                 seat.occupant?.userId == LOCAL_USER_ID -> seat.copy(occupant = null)
                 seat.seatNumber == seatNumber -> seat.copy(
-                    occupant = me.copy(isMicOn = !me.isMutedByMod)
+                    occupant = me.copy(isMicOn = keepMicOn)
                 )
                 else -> seat
             }
@@ -239,9 +254,42 @@ class RoomController(
             messages = current.messages + joinMsg
         )
         _session.value = next
-        voiceEngine.setMicEnabled(!me.isMutedByMod)
+        voiceEngine.setMicEnabled(keepMicOn)
         syncVoiceSpeakers(next)
-        return SeatTapResult.None
+        return null
+    }
+
+    fun inviteUserToSeat(targetUserId: String, seatNumber: Int): String? {
+        val current = _session.value ?: return null
+        if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return "Sirf Owner ya Admin invite kar sakte hain"
+        }
+        val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
+        if (targetSeat.occupant != null) return "Ye seat khali nahi hai"
+
+        val user = current.findParticipant(targetUserId) ?: return null
+        val updatedSeats = current.seats.map { seat ->
+            when {
+                seat.occupant?.userId == targetUserId -> seat.copy(occupant = null)
+                seat.seatNumber == seatNumber -> seat.copy(
+                    occupant = user.copy(isMicOn = !user.isMutedByMod),
+                    isLocked = false
+                )
+                else -> seat
+            }
+        }
+        val updatedAudience = current.audience.filterNot { it.userId == targetUserId }
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            messages = current.messages + systemMessage("${user.name} ko Seat $seatNumber par bulaya gaya")
+        )
+        _session.value = next
+        if (targetUserId == LOCAL_USER_ID) {
+            voiceEngine.setMicEnabled(!user.isMutedByMod)
+        }
+        syncVoiceSpeakers(next)
+        return "${user.name} Seat $seatNumber par aa gaye"
     }
 
     fun toggleMyMic(): String? {
@@ -555,15 +603,18 @@ class RoomController(
         newAnnouncement: String,
         newCategory: String,
         newLanguage: String,
+        newSeatCount: Int,
         hasPassword: Boolean,
         password: String,
         seatPermission: String,
-        micPermission: String
+        micPermission: String,
+        isPrivateRoom: Boolean
     ): LiveRoom? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) return null
         val cleanName = newName.trim()
         val cleanAnnounce = newAnnouncement.trim()
+        val clampedSeats = newSeatCount.coerceIn(8, 20)
         val updatedRoom = current.room.copy(
             name = cleanName,
             photoPath = newPhotoPath,
@@ -572,11 +623,31 @@ class RoomController(
             category = newCategory,
             emoji = DummyData.emojiForCategory(newCategory),
             language = newLanguage,
+            seatCount = clampedSeats,
             hasPassword = hasPassword,
             password = if (hasPassword) password.trim() else "",
             seatPermission = seatPermission,
-            micPermission = micPermission
+            micPermission = micPermission,
+            isPrivateRoom = isPrivateRoom
         )
+
+        val currentSeats = current.seats
+        val resizedSeats = if (clampedSeats >= currentSeats.size) {
+            currentSeats + ((currentSeats.size + 1)..clampedSeats).map { num ->
+                RoomSeat(seatNumber = num)
+            }
+        } else {
+            currentSeats.take(clampedSeats)
+        }
+        val displaced = if (clampedSeats < currentSeats.size) {
+            currentSeats.drop(clampedSeats).mapNotNull { it.occupant?.copy(isMicOn = false) }
+        } else {
+            emptyList()
+        }
+        if (displaced.any { it.userId == LOCAL_USER_ID }) {
+            voiceEngine.setMicEnabled(false)
+        }
+
         val topMsgText = cleanAnnounce.ifBlank {
             "${updatedRoom.name} me swagat hai! Seat par baithkar mic on karein."
         }
@@ -584,10 +655,14 @@ class RoomController(
         val updatedMessages = current.messages.map { msg ->
             if (msg.id == welcomeId) msg.copy(text = topMsgText) else msg
         }
-        _session.value = current.copy(
+        val next = current.copy(
             room = updatedRoom,
+            seats = resizedSeats,
+            audience = current.audience + displaced,
             messages = updatedMessages + systemMessage("Room details update ho gayi")
         )
+        _session.value = next
+        syncVoiceSpeakers(next)
         return updatedRoom
     }
 
@@ -605,10 +680,12 @@ class RoomController(
             newAnnouncement = current.room.announcement,
             newCategory = newCategory,
             newLanguage = current.room.language,
+            newSeatCount = current.room.seatCount,
             hasPassword = hasPassword,
             password = password,
             seatPermission = current.room.seatPermission,
-            micPermission = current.room.micPermission
+            micPermission = current.room.micPermission,
+            isPrivateRoom = current.room.isPrivateRoom
         )
     }
 
@@ -690,4 +767,5 @@ sealed interface SeatTapResult {
     data object None : SeatTapResult
     data class Message(val text: String) : SeatTapResult
     data class OpenParticipant(val participant: RoomParticipant) : SeatTapResult
+    data class OpenEmptySeatSheet(val seat: RoomSeat) : SeatTapResult
 }
