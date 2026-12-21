@@ -1,19 +1,14 @@
 package com.auralive.app.ui.components
 
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.drawable.AnimatedImageDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.widget.ImageView
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,16 +43,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -387,83 +381,48 @@ fun AnimatedWebpFrameOverlay(
         }
     }
 
-    val glowTransition = rememberInfiniteTransition(label = "webp_frame_glow_$resId")
-    val glowAlpha by glowTransition.animateFloat(
-        initialValue = 0.36f,
-        targetValue = 0.80f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_alpha"
-    )
-    val glowScale by glowTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_scale"
-    )
-
-    val primaryGlow = glowColors.firstOrNull() ?: AuraPink
-    val secondaryGlow = glowColors.lastOrNull() ?: AuraPurple
-
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        // Radiant animated glow behind & around the frame
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .scale(glowScale)
-        ) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        primaryGlow.copy(alpha = glowAlpha),
-                        secondaryGlow.copy(alpha = glowAlpha * 0.55f),
-                        Color.Transparent
-                    )
-                ),
-                radius = size.minDimension * 0.50f
+    // Remove any faint semi-transparent dark/grey square box around the WebP frame
+    // while brightening the frame artwork itself cleanly.
+    val frameFilter = remember {
+        ColorMatrixColorFilter(
+            ColorMatrix(
+                floatArrayOf(
+                    1.08f, 0f, 0f, 0f, 4f,
+                    0f, 1.08f, 0f, 0f, 4f,
+                    0f, 0f, 1.08f, 0f, 4f,
+                    0.12f, 0.12f, 0.12f, 2.30f, -205f
+                )
             )
-            drawCircle(
-                brush = Brush.sweepGradient(
-                    colors = listOf(
-                        primaryGlow.copy(alpha = glowAlpha * 0.85f),
-                        secondaryGlow.copy(alpha = glowAlpha * 0.85f),
-                        primaryGlow.copy(alpha = glowAlpha * 0.85f)
-                    )
-                ),
-                radius = size.minDimension * 0.34f,
-                style = Stroke(width = 3.dp.toPx())
-            )
-        }
-
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { ctx ->
-                ImageView(ctx).apply {
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                }
-            },
-            update = { imageView ->
-                val drawable = decodedDrawable
-                if (drawable != null && imageView.drawable !== drawable) {
-                    imageView.setImageDrawable(drawable)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
-                        drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
-                        drawable.start()
-                    }
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    (imageView.drawable as? AnimatedImageDrawable)?.let { anim ->
-                        if (!anim.isRunning) anim.start()
-                    }
-                }
-            }
         )
     }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                colorFilter = frameFilter
+            }
+        },
+        update = { imageView ->
+            imageView.colorFilter = frameFilter
+            val drawable = decodedDrawable
+            if (drawable != null && imageView.drawable !== drawable) {
+                drawable.colorFilter = frameFilter
+                imageView.setImageDrawable(drawable)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && drawable is AnimatedImageDrawable) {
+                    drawable.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    drawable.start()
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                (imageView.drawable as? AnimatedImageDrawable)?.let { anim ->
+                    anim.colorFilter = frameFilter
+                    if (!anim.isRunning) anim.start()
+                }
+            }
+        }
+    )
 }
 
 @Composable
@@ -495,9 +454,9 @@ fun GradientRingAvatar(
         contentAlignment = Alignment.Center
     ) {
         if (frameDrawableRes != null) {
-            // Avatar photo centered inside the transparent circle of the frame
-            val innerSize = size * 0.70f
-            val overlaySize = size * 1.28f
+            // Avatar photo centered cleanly inside the transparent circle of the frame
+            val innerSize = size * 0.75f
+            val overlaySize = size * 1.24f
 
             Box(
                 modifier = Modifier
