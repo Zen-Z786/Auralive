@@ -84,20 +84,11 @@ fun RoomGiftSheet(
     val maxSheetHeight = (screenHeight * 0.47f).coerceIn(330.dp, 420.dp)
 
     val mySeatNumber = session.seatNumberOf(RoomController.LOCAL_USER_ID)
-    val meSeatedParticipant = remember(session, mySeatNumber) {
-        if (mySeatNumber != null) {
-            session.seats.firstOrNull { it.seatNumber == mySeatNumber }?.occupant
-        } else {
-            null
-        }
+    val occupiedSeats = remember(session) {
+        session.seats.filter { it.occupant != null }
     }
-    val occupiedOtherSeats = remember(session) {
-        session.seats.filter { seat ->
-            seat.occupant != null && seat.occupant.userId != RoomController.LOCAL_USER_ID
-        }
-    }
-    val allSeatedParticipants = remember(session) {
-        session.seats.mapNotNull { it.occupant }
+    val allSeatedParticipants = remember(occupiedSeats) {
+        occupiedSeats.mapNotNull { it.occupant }
     }
 
     // Selection is bound to userId (person), NOT seatNumber.
@@ -154,18 +145,104 @@ fun RoomGiftSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 4.dp)
         ) {
-            // Top Recipient Row: All -> Self (if seated) -> Occupied Seats (live updated)
+            // Top Dynamic Recipient Row: ONLY currently seated users (with seat number), and "All" ALWAYS at the end.
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
             ) {
-                // 1. All Circle
+                // 1. Currently Occupied Seat Users (live updated; empty seats never shown; scrolls left-right cleanly)
+                items(
+                    items = occupiedSeats,
+                    key = { seat -> "seat_${seat.seatNumber}_${seat.occupant?.userId.orEmpty()}" }
+                ) { seat ->
+                    val occupant = seat.occupant ?: return@items
+                    val isMe = occupant.userId == RoomController.LOCAL_USER_ID
+                    val isSelected = selectedRecipients.containsKey(occupant.userId)
+                    val displayName = if (isMe) {
+                        profile.name.ifBlank { occupant.name }
+                    } else {
+                        occupant.name
+                    }
+                    val displayAvatarIndex = if (isMe) profile.avatarIndex else occupant.avatarIndex
+                    val displaySvga = if (isMe) myEquippedSvga else null
+
+                    Column(
+                        modifier = Modifier
+                            .width(62.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                lowDiamondWarning = false
+                                isAllSelected = false
+                                selectedRecipients = if (isSelected) {
+                                    selectedRecipients - occupant.userId
+                                } else {
+                                    selectedRecipients + (occupant.userId to occupant)
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier.size(50.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(2.5.dp, AuraHorizontalBrush, CircleShape)
+                                        } else {
+                                            Modifier.border(1.dp, colors.cardBorder, CircleShape)
+                                        }
+                                    )
+                                    .padding(2.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AvatarWithFrame(
+                                    name = displayName,
+                                    avatarIndex = displayAvatarIndex,
+                                    svgaSource = displaySvga,
+                                    size = 44.dp
+                                )
+                            }
+
+                            // Small seat number badge at bottom-right corner
+                            Surface(
+                                modifier = Modifier.align(Alignment.BottomEnd),
+                                shape = CircleShape,
+                                color = if (isSelected) colors.accentPink else colors.surface,
+                                border = BorderStroke(1.dp, if (isSelected) colors.onGradient else colors.cardBorder)
+                            ) {
+                                Text(
+                                    text = seat.seatNumber.toString(),
+                                    color = if (isSelected) colors.onGradient else colors.textPrimary,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = if (isMe) "Self • S${seat.seatNumber}" else "Seat ${seat.seatNumber}",
+                            color = if (isSelected) colors.accentPink else colors.textSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // 2. "All" Circle ALWAYS at the end of the line
                 item(key = "recipient_all") {
                     val hasSeatedUsers = allSeatedParticipants.isNotEmpty()
                     Column(
                         modifier = Modifier
-                            .width(58.dp)
+                            .width(62.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .clickable(enabled = hasSeatedUsers) {
                                 lowDiamondWarning = false
@@ -182,7 +259,7 @@ fun RoomGiftSheet(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(
                                     brush = if (isAllSelected) AuraPrimaryBrush else SolidColor(colors.statContainerBackground)
@@ -216,113 +293,6 @@ fun RoomGiftSheet(
                             fontSize = 10.sp,
                             fontWeight = if (isAllSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                             maxLines = 1
-                        )
-                    }
-                }
-
-                // 2. Self Circle (ONLY shown when local user is sitting on a seat)
-                if (meSeatedParticipant != null) {
-                    item(key = "recipient_self_${meSeatedParticipant.userId}") {
-                        val isSelfSelected = selectedRecipients.containsKey(meSeatedParticipant.userId)
-                        Column(
-                            modifier = Modifier
-                                .width(58.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    lowDiamondWarning = false
-                                    isAllSelected = false
-                                    selectedRecipients = if (isSelfSelected) {
-                                        selectedRecipients - meSeatedParticipant.userId
-                                    } else {
-                                        selectedRecipients + (meSeatedParticipant.userId to meSeatedParticipant)
-                                    }
-                                }
-                                .padding(vertical = 2.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .then(
-                                        if (isSelfSelected) {
-                                            Modifier.border(2.5.dp, AuraHorizontalBrush, CircleShape)
-                                        } else {
-                                            Modifier.border(1.dp, colors.cardBorder, CircleShape)
-                                        }
-                                    )
-                                    .padding(2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                AvatarWithFrame(
-                                    name = profile.name.ifBlank { meSeatedParticipant.name },
-                                    avatarIndex = profile.avatarIndex,
-                                    svgaSource = myEquippedSvga,
-                                    size = 42.dp
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Text(
-                                text = "Self",
-                                color = if (isSelfSelected) colors.accentPink else colors.textSecondary,
-                                fontSize = 10.sp,
-                                fontWeight = if (isSelfSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
-
-                // 3. Occupied Seats Circles (empty seats hidden, updates instantaneously if user swaps)
-                items(
-                    items = occupiedOtherSeats,
-                    key = { seat -> "seat_${seat.seatNumber}" }
-                ) { seat ->
-                    val occupant = seat.occupant ?: return@items
-                    val isSelected = selectedRecipients.containsKey(occupant.userId)
-                    Column(
-                        modifier = Modifier
-                            .width(58.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                lowDiamondWarning = false
-                                isAllSelected = false
-                                selectedRecipients = if (isSelected) {
-                                    selectedRecipients - occupant.userId
-                                } else {
-                                    selectedRecipients + (occupant.userId to occupant)
-                                }
-                            }
-                            .padding(vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(46.dp)
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(2.5.dp, AuraHorizontalBrush, CircleShape)
-                                    } else {
-                                        Modifier.border(1.dp, colors.cardBorder, CircleShape)
-                                    }
-                                )
-                                .padding(2.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            AvatarWithFrame(
-                                name = occupant.name,
-                                avatarIndex = occupant.avatarIndex,
-                                svgaSource = null,
-                                size = 42.dp
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = "Seat ${seat.seatNumber}",
-                            color = if (isSelected) colors.accentPink else colors.textSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
