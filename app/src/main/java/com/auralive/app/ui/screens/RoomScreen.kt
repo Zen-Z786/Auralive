@@ -1292,7 +1292,7 @@ fun RoomScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Block,
                                 contentDescription = null,
-                                tint = colors.errorRed,
+                                tint = colors.error,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(10.dp))
