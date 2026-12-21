@@ -70,6 +70,7 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -140,7 +141,6 @@ import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GiftFlyOverlay
 import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
-import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
@@ -506,87 +506,78 @@ fun RoomScreen(
                 }
             }
 
-            // Middle Scrollable Stage: Seats + Room Chat (no big Audience card)
+            // Middle Stage: Transparent Seats (no card box) + Transparent Chat filling space down to Footer Icons
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                // 8, 12, 16, or 20 Circular Mic Seats
-                GlassCard(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        seatsCardBottomInRoot = coords.positionInRoot().y + coords.size.height
-                    },
-                    cornerRadius = 22.dp,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 14.dp)
+                // 8, 12, 16, or 20 Mic Seats directly on room background (no card box / gera)
+                val columns = if (session.seats.size >= 20) 5 else 4
+                val compactSeats = columns == 5
+                val rows = session.seats.chunked(columns)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { coords ->
+                            seatsCardBottomInRoot = coords.positionInRoot().y + coords.size.height
+                        }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (compactSeats) 10.dp else 14.dp)
                 ) {
-                    val columns = if (session.seats.size >= 20) 5 else 4
-                    val compactSeats = columns == 5
-                    val rows = session.seats.chunked(columns)
-                    Column(verticalArrangement = Arrangement.spacedBy(if (compactSeats) 10.dp else 14.dp)) {
-                        rows.forEach { rowSeats ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                rowSeats.forEach { seat ->
-                                    val occupant = seat.occupant
-                                    val voiceLevel = if (occupant != null && occupant.isMicOn && !occupant.isMutedByMod) {
-                                        speakerLevels[occupant.userId] ?: 0f
-                                    } else {
-                                        0f
-                                    }
-                                    val isSpeaking = voiceLevel > 0f
-                                    val frameItem = if (occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
-                                        ProfileStoreData.frameItemById(myEquippedFrameId)
-                                    } else {
-                                        null
-                                    }
-                                    val frameColors = frameItem?.colorHexList?.map { Color(it) }
-                                    val burstEntry = seatBurstTriggers[seat.seatNumber]
-                                    RoomMicSeatItem(
-                                        seat = seat,
-                                        isSpeaking = isSpeaking,
-                                        voiceLevel = voiceLevel,
-                                        compactMode = compactSeats,
-                                        frameColors = frameColors,
-                                        frameAssetName = frameItem?.frameAssetName,
-                                        burstGift = burstEntry?.first,
-                                        burstTriggerId = burstEntry?.second,
-                                        onAvatarPositioned = { centerInRoot ->
-                                            seatCentersInRoot[seat.seatNumber] = centerInRoot
-                                        },
-                                        onClick = { onSeatClick(seat) }
-                                    )
+                    rows.forEach { rowSeats ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            rowSeats.forEach { seat ->
+                                val occupant = seat.occupant
+                                val voiceLevel = if (occupant != null && occupant.isMicOn && !occupant.isMutedByMod) {
+                                    speakerLevels[occupant.userId] ?: 0f
+                                } else {
+                                    0f
                                 }
+                                val isSpeaking = voiceLevel > 0f
+                                val frameItem = if (occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
+                                    ProfileStoreData.frameItemById(myEquippedFrameId)
+                                } else {
+                                    null
+                                }
+                                val frameColors = frameItem?.colorHexList?.map { Color(it) }
+                                val burstEntry = seatBurstTriggers[seat.seatNumber]
+                                RoomMicSeatItem(
+                                    seat = seat,
+                                    isSpeaking = isSpeaking,
+                                    voiceLevel = voiceLevel,
+                                    compactMode = compactSeats,
+                                    frameColors = frameColors,
+                                    frameAssetName = frameItem?.frameAssetName,
+                                    burstGift = burstEntry?.first,
+                                    burstTriggerId = burstEntry?.second,
+                                    onAvatarPositioned = { centerInRoot ->
+                                        seatCentersInRoot[seat.seatNumber] = centerInRoot
+                                    },
+                                    onClick = { onSeatClick(seat) }
+                                )
                             }
                         }
                     }
                 }
 
-                // In-Room Chat Feed
-                GlassCard(
-                    cornerRadius = 18.dp,
-                    contentPadding = PaddingValues(12.dp)
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Transparent Room Chat below seats and above footer icons (no card box)
+                LazyColumn(
+                    state = chatListState,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
                 ) {
-                    Text(
-                        text = "Room Chat",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    LazyColumn(
-                        state = chatListState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(200.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        items(session.messages, key = { it.id }) { msg ->
-                            RoomChatRow(message = msg)
-                        }
+                    items(session.messages, key = { it.id }) { msg ->
+                        RoomChatRow(message = msg)
                     }
                 }
             }
@@ -769,61 +760,54 @@ fun RoomScreen(
                 }
             }
 
-            // Bottom Bar: Strictly 5 items in exact order -> Chat, Mic, Speaker, Gift, Menu (2x2 grid icon)
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = colors.navBarBackground,
-                shadowElevation = if (colors.isDark) 0.dp else 8.dp,
-                border = BorderStroke(0.5.dp, colors.cardBorder)
+            // Transparent Icon-Only Footer (no footer box/background/gera so room wallpapers stay unobstructed)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    RoomControlIconButton(
-                        icon = Icons.Rounded.ChatBubbleOutline,
-                        label = "Chat",
-                        isActive = showChatInput,
-                        onClick = { showChatInput = !showChatInput }
-                    )
-                    RoomControlIconButton(
-                        icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                        label = "Mic",
-                        isActive = isMyMicOn,
-                        onClick = onToggleMic
-                    )
-                    RoomControlIconButton(
-                        icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                        label = "Speaker",
-                        isActive = isSpeakerOn,
-                        onClick = onToggleSpeaker
-                    )
-                    Box(
-                        modifier = Modifier.onGloballyPositioned { coords ->
-                            val pos = coords.positionInRoot()
-                            giftButtonCenterInRoot = Offset(
-                                x = pos.x + coords.size.width / 2f,
-                                y = pos.y + coords.size.height / 2f
-                            )
-                        }
-                    ) {
-                        RoomControlIconButton(
-                            icon = Icons.Rounded.CardGiftcard,
-                            label = "Gift",
-                            isActive = false,
-                            onClick = onOpenGift
+                RoomControlIconButton(
+                    icon = Icons.Rounded.ChatBubbleOutline,
+                    label = "Chat",
+                    isActive = showChatInput,
+                    onClick = { showChatInput = !showChatInput }
+                )
+                RoomControlIconButton(
+                    icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                    label = "Mic",
+                    isActive = isMyMicOn,
+                    onClick = onToggleMic
+                )
+                RoomControlIconButton(
+                    icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                    label = "Speaker",
+                    isActive = isSpeakerOn,
+                    onClick = onToggleSpeaker
+                )
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        giftButtonCenterInRoot = Offset(
+                            x = pos.x + coords.size.width / 2f,
+                            y = pos.y + coords.size.height / 2f
                         )
                     }
-                    // 4-square (2x2) Menu button
-                    RoomGridMenuButton(
-                        label = "Menu",
-                        isActive = showBottomMenuSheet,
-                        onClick = { showBottomMenuSheet = true }
+                ) {
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.CardGiftcard,
+                        label = "Gift",
+                        isActive = false,
+                        onClick = onOpenGift
                     )
                 }
+                // 4-square (2x2) Menu button
+                RoomGridMenuButton(
+                    label = "Menu",
+                    isActive = showBottomMenuSheet,
+                    onClick = { showBottomMenuSheet = true }
+                )
             }
         }
 
@@ -1810,27 +1794,16 @@ private fun RoomMicSeatItem(
                     )
                 }
             } else {
+                // Sofa icon only (no circular box/border around empty seat)
                 Box(
-                    modifier = Modifier
-                        .size(emptyCircleSize)
-                        .clip(CircleShape)
-                        .background(colors.statContainerBackground)
-                        .border(
-                            width = 1.4.dp,
-                            brush = if (seat.isLocked) {
-                                Brush.linearGradient(listOf(colors.textMuted, colors.textMuted))
-                            } else {
-                                AuraPrimaryBrush
-                            },
-                            shape = CircleShape
-                        ),
+                    modifier = Modifier.size(emptyCircleSize),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Add,
-                        contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
-                        tint = if (seat.isLocked) colors.textMuted else colors.accentPink,
-                        modifier = Modifier.size(if (compactMode) 18.dp else 22.dp)
+                        imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
+                        contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Sofa Seat",
+                        tint = if (seat.isLocked) colors.textMuted else colors.accentGold,
+                        modifier = Modifier.size(if (compactMode) 26.dp else 32.dp)
                     )
                 }
             }
@@ -1997,50 +1970,25 @@ private fun RoomGridMenuButton(
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
-    val tint = if (isActive) colors.onGradient else colors.textPrimary
+    val tint = if (isActive) colors.accentPink else colors.textPrimary
 
-    Column(
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    brush = if (isActive) {
-                        AuraPrimaryBrush
-                    } else {
-                        Brush.linearGradient(
-                            listOf(colors.statContainerBackground, colors.statContainerBackground)
-                        )
-                    }
-                )
-                .border(1.dp, colors.cardBorder, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            // 4 small squares: 2 on top, 2 on bottom
-            Canvas(modifier = Modifier.size(16.dp)) {
-                val boxSize = size.width * 0.40f
-                val gap = size.width * 0.20f
-                val radius = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
-                drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), radius)
-                drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), radius)
-                drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), radius)
-                drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), radius)
-            }
+        // 4 small squares: 2 on top, 2 on bottom (icon-only, no border/label)
+        Canvas(modifier = Modifier.size(22.dp)) {
+            val boxSize = size.width * 0.40f
+            val gap = size.width * 0.20f
+            val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+            drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), radius)
+            drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), radius)
+            drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), radius)
+            drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), radius)
         }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textSecondary,
-            maxLines = 1
-        )
     }
 }
 
@@ -2119,51 +2067,22 @@ private fun RoomControlIconButton(
     val colors = AuraTheme.colors
     val tint = when {
         isDestructive -> colors.error
-        isActive -> colors.onGradient
+        isActive -> colors.accentPink
         else -> colors.textPrimary
     }
 
-    Column(
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .size(44.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(
-                    brush = if (isActive) {
-                        AuraPrimaryBrush
-                    } else {
-                        Brush.linearGradient(
-                            listOf(colors.statContainerBackground, colors.statContainerBackground)
-                        )
-                    }
-                )
-                .border(
-                    width = 1.dp,
-                    color = if (isDestructive) colors.error.copy(alpha = 0.45f) else colors.cardBorder,
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = label,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isDestructive) colors.error else colors.textSecondary,
-            maxLines = 1
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(24.dp)
         )
     }
 }
