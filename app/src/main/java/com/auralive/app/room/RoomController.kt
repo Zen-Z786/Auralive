@@ -689,6 +689,19 @@ class RoomController(
         )
     }
 
+    fun postGiftMessage(text: String) {
+        val current = _session.value ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val giftMsg = RoomChatMessage(
+            id = "gift_${System.nanoTime()}",
+            senderName = "Gift",
+            text = clean,
+            isSystem = true
+        )
+        _session.value = current.copy(messages = current.messages + giftMsg)
+    }
+
     fun sendRoomChat(text: String, senderName: String) {
         val current = _session.value ?: return
         val clean = text.trim()

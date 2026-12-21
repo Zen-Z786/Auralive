@@ -81,6 +81,7 @@ import com.auralive.app.data.DummyData
 import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
@@ -94,12 +95,15 @@ import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.SeatTapResult
 import com.auralive.app.service.RoomFloatingService
+import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.CreateRoomSheet
+import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
+import com.auralive.app.ui.components.RoomGiftSheet
 import com.auralive.app.ui.screens.AccountSecurityScreen
 import com.auralive.app.ui.screens.BackpackScreen
 import com.auralive.app.ui.screens.BlacklistScreen
@@ -131,6 +135,16 @@ import com.auralive.app.ui.screens.WealthLevelScreen
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private data class ActiveGiftComboState(
+    val id: Long,
+    val gift: RoomGift,
+    val recipients: List<RoomParticipant>,
+    val senderName: String,
+    val targetLabel: String,
+    val count: Int,
+    val resetToken: Long
+)
 
 sealed class Screen(val route: String) {
     data object Login : Screen("login")
@@ -258,6 +272,27 @@ fun AuraNavGraph(
     var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
     var showMusicPickerSheet by remember { mutableStateOf(false) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
+    var showGiftSheet by remember { mutableStateOf(false) }
+    var showGiftLowDiamondDialog by remember { mutableStateOf(false) }
+    var activeStageGift by remember { mutableStateOf<ActiveStageGift?>(null) }
+    var pendingFlyAfterStage by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
+    var flyQueue by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
+    var currentFlyGift by remember { mutableStateOf<FlyGiftBurst?>(null) }
+    var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<String, Long>>>(emptyMap()) }
+    var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
+
+    LaunchedEffect(flyQueue, currentFlyGift, activeRoomSession?.room?.id) {
+        if (currentFlyGift == null && flyQueue.isNotEmpty() && activeRoomSession != null) {
+            val (nextGift, nextTarget) = flyQueue.first()
+            flyQueue = flyQueue.drop(1)
+            val seatNum = activeRoomSession?.seatNumberOf(nextTarget.userId)
+            currentFlyGift = FlyGiftBurst(
+                id = System.nanoTime(),
+                gift = nextGift,
+                targetSeatNumber = seatNum
+            )
+        }
+    }
 
     val audioPermission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         Manifest.permission.READ_MEDIA_AUDIO
@@ -311,6 +346,13 @@ fun AuraNavGraph(
         selectedEmptySeat = null
         inviteTargetSeatNumber = null
         pendingRoomMentionName = null
+        showGiftSheet = false
+        activeStageGift = null
+        pendingFlyAfterStage = emptyList()
+        flyQueue = emptyList()
+        currentFlyGift = null
+        seatBurstTriggers = emptyMap()
+        activeGiftCombo = null
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
         if (wasInRoom) {
@@ -1232,7 +1274,7 @@ fun AuraNavGraph(
                         )
                     },
                     onOpenGift = {
-                        Toast.makeText(context, "Gift system jald aa raha hai", Toast.LENGTH_SHORT).show()
+                        showGiftSheet = true
                     },
                     onOpenMusic = {
                         val granted = ContextCompat.checkSelfPermission(
@@ -1307,6 +1349,62 @@ fun AuraNavGraph(
                         if (feedback != null) {
                             Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
                         }
+                    },
+                    activeStageGift = activeStageGift,
+                    onStageGiftCompleted = {
+                        activeStageGift = null
+                        if (pendingFlyAfterStage.isNotEmpty()) {
+                            flyQueue = flyQueue + pendingFlyAfterStage
+                            pendingFlyAfterStage = emptyList()
+                        }
+                    },
+                    activeFlyGift = currentFlyGift,
+                    onFlyGiftArrived = { landedSeatNum ->
+                        val landedEmoji = currentFlyGift?.gift?.emoji
+                        if (landedSeatNum != null && landedEmoji != null) {
+                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedEmoji to System.nanoTime()))
+                        }
+                        currentFlyGift = null
+                    },
+                    seatBurstTriggers = seatBurstTriggers,
+                    comboCount = activeGiftCombo?.count ?: 0,
+                    comboResetToken = activeGiftCombo?.resetToken ?: 0L,
+                    onComboTap = {
+                        val combo = activeGiftCombo ?: return@RoomScreen
+                        val unitCost = combo.gift.priceDiamonds * combo.recipients.size
+                        coroutineScope.launch {
+                            val nextCount = combo.count + 1
+                            val paid = userPreferences.spendDiamondsForRoomGift(
+                                totalCost = unitCost,
+                                giftTitle = "${combo.gift.name} x$nextCount ➔ ${combo.targetLabel}"
+                            )
+                            if (!paid) {
+                                if (combo.count > 1) {
+                                    roomController.postGiftMessage(
+                                        "🔥 COMBO x${combo.count}! ${combo.senderName} ne ${combo.targetLabel} ko kul ${combo.count}x ${combo.gift.emoji} ${combo.gift.name} bheje!"
+                                    )
+                                }
+                                activeGiftCombo = null
+                                Toast.makeText(context, "Diamond kam hai", Toast.LENGTH_SHORT).show()
+                                showGiftLowDiamondDialog = true
+                            } else {
+                                activeGiftCombo = combo.copy(
+                                    count = nextCount,
+                                    resetToken = System.nanoTime()
+                                )
+                                // Combo tap plays small fly-to-seat effect only (no full center stage lag)
+                                flyQueue = flyQueue + combo.recipients.map { combo.gift to it }
+                            }
+                        }
+                    },
+                    onComboExpired = {
+                        val combo = activeGiftCombo ?: return@RoomScreen
+                        if (combo.count > 1) {
+                            roomController.postGiftMessage(
+                                "🔥 COMBO x${combo.count}! ${combo.senderName} ne ${combo.targetLabel} ko kul ${combo.count}x ${combo.gift.emoji} ${combo.gift.name} bheje!"
+                            )
+                        }
+                        activeGiftCombo = null
                     }
                 )
             }
@@ -1871,6 +1969,102 @@ fun AuraNavGraph(
                 rooms = listOf(createdRoom) + rooms
                 showCreateRoomSheet = false
                 enterRoomInternal(createdRoom)
+            }
+        )
+    }
+
+    val giftSession = activeRoomSession
+    if (showGiftSheet && giftSession != null) {
+        RoomGiftSheet(
+            session = giftSession,
+            profile = currentProfile,
+            onDismiss = { showGiftSheet = false },
+            onOpenWallet = {
+                navController.navigate(Screen.Wallet.route) {
+                    launchSingleTop = true
+                }
+            },
+            onSendGift = { gift, recipients, isAll, isSelf ->
+                showGiftSheet = false
+                val totalCost = gift.priceDiamonds * recipients.size
+                val senderName = currentProfile.name.ifBlank { "Aap" }
+                val targetLabel = when {
+                    isSelf -> "Self"
+                    isAll -> "All (${recipients.size})"
+                    recipients.size == 1 -> recipients.first().name
+                    else -> recipients.joinToString(", ") { it.name.split(" ").firstOrNull() ?: it.name }
+                }
+
+                coroutineScope.launch {
+                    val paid = userPreferences.spendDiamondsForRoomGift(
+                        totalCost = totalCost,
+                        giftTitle = "${gift.name} ➔ $targetLabel"
+                    )
+                    if (!paid) {
+                        Toast.makeText(context, "Diamond kam hai", Toast.LENGTH_SHORT).show()
+                        showGiftLowDiamondDialog = true
+                        return@launch
+                    }
+
+                    val chatLine = when {
+                        isSelf -> "🎁 $senderName ne khud (Self) ko ${gift.emoji} ${gift.name} bheja!"
+                        isAll -> "🎁 $senderName ne sabhi (${recipients.size} logo) ko ${gift.emoji} ${gift.name} bheja!"
+                        else -> "🎁 $senderName ne $targetLabel ko ${gift.emoji} ${gift.name} bheja!"
+                    }
+                    roomController.postGiftMessage(chatLine)
+
+                    val now = System.nanoTime()
+                    activeGiftCombo = ActiveGiftComboState(
+                        id = now,
+                        gift = gift,
+                        recipients = recipients,
+                        senderName = senderName,
+                        targetLabel = targetLabel,
+                        count = 1,
+                        resetToken = now
+                    )
+
+                    pendingFlyAfterStage = recipients.map { gift to it }
+                    activeStageGift = ActiveStageGift(
+                        id = now,
+                        gift = gift,
+                        senderName = senderName,
+                        targetLabel = targetLabel
+                    )
+                }
+            }
+        )
+    }
+
+    if (showGiftLowDiamondDialog) {
+        val colors = AuraTheme.colors
+        AlertDialog(
+            onDismissRequest = { showGiftLowDiamondDialog = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text("Diamond kam hai", fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Text("Aapke Wallet me is gift ke liye kaafi Diamonds nahi hain. Abhi Wallet se Diamonds recharge karo!")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showGiftLowDiamondDialog = false
+                        navController.navigate(Screen.Wallet.route) {
+                            launchSingleTop = true
+                        }
+                    }
+                ) {
+                    Text("Wallet Kholo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showGiftLowDiamondDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
             }
         )
     }

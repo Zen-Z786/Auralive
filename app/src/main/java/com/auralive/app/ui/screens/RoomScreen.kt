@@ -88,6 +88,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,6 +106,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -124,10 +127,16 @@ import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
 import com.auralive.app.room.RoomSessionState
+import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AvatarWithFrame
+import com.auralive.app.ui.components.FlyGiftBurst
+import com.auralive.app.ui.components.GiftFlyOverlay
+import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
+import com.auralive.app.ui.components.RoomComboFloatingButton
+import com.auralive.app.ui.components.SeatGiftArrivalBurst
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -176,7 +185,16 @@ fun RoomScreen(
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
-    onUnblockUser: (String) -> Unit = {}
+    onUnblockUser: (String) -> Unit = {},
+    activeStageGift: ActiveStageGift? = null,
+    onStageGiftCompleted: () -> Unit = {},
+    activeFlyGift: FlyGiftBurst? = null,
+    onFlyGiftArrived: (Int?) -> Unit = {},
+    seatBurstTriggers: Map<Int, Pair<String, Long>> = emptyMap(),
+    comboCount: Int = 0,
+    comboResetToken: Long = 0L,
+    onComboTap: () -> Unit = {},
+    onComboExpired: () -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -187,6 +205,9 @@ fun RoomScreen(
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showAudienceSheet by remember { mutableStateOf(false) }
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
+    var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var rootSizePx by remember { mutableStateOf(Size.Zero) }
+    val seatCentersInRoot = remember { mutableStateMapOf<Int, Offset>() }
 
     BackHandler {
         onMinimizeRoom()
@@ -257,6 +278,14 @@ fun RoomScreen(
     }
 
     AuraBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    rootOriginInRoot = coords.positionInRoot()
+                    rootSizePx = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
+                }
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -499,6 +528,7 @@ fun RoomScreen(
                                         null
                                     }
                                     val frameColors = frameItem?.colorHexList?.map { Color(it) }
+                                    val burstEntry = seatBurstTriggers[seat.seatNumber]
                                     RoomMicSeatItem(
                                         seat = seat,
                                         isSpeaking = isSpeaking,
@@ -506,6 +536,11 @@ fun RoomScreen(
                                         compactMode = compactSeats,
                                         frameColors = frameColors,
                                         frameAssetName = frameItem?.frameAssetName,
+                                        burstEmoji = burstEntry?.first,
+                                        burstTriggerId = burstEntry?.second,
+                                        onAvatarPositioned = { centerInRoot ->
+                                            seatCentersInRoot[seat.seatNumber] = centerInRoot
+                                        },
                                         onClick = { onSeatClick(seat) }
                                     )
                                 }
@@ -763,6 +798,56 @@ fun RoomScreen(
                     )
                 }
             }
+        }
+
+        // Phase 1: Center-Stage Gift Animation (SVGA or MP4; voice continues uninterrupted)
+        if (activeStageGift != null) {
+            GiftStageCenterPlayer(
+                stageGift = activeStageGift,
+                onCompleted = onStageGiftCompleted,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(15f)
+            )
+        }
+
+        // Phase 2: Shrinking Gift Flying to Target Seat
+        if (activeFlyGift != null && rootSizePx.width > 0f && rootSizePx.height > 0f) {
+            val centerOffset = Offset(rootSizePx.width * 0.5f, rootSizePx.height * 0.42f)
+            val targetGlobal = activeFlyGift.targetSeatNumber?.let { seatCentersInRoot[it] }
+            val endOffset = if (targetGlobal != null) {
+                targetGlobal - rootOriginInRoot
+            } else {
+                Offset(rootSizePx.width * 0.85f, rootSizePx.height * 0.16f)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(16f)
+            ) {
+                GiftFlyOverlay(
+                    flyGift = activeFlyGift,
+                    startOffset = centerOffset,
+                    endOffset = endOffset,
+                    onArrived = onFlyGiftArrived
+                )
+            }
+        }
+
+        // Combo Button on Right Side (slightly above bottom bar) with 5s Neon Water-Drain Ring
+        if (comboCount > 0) {
+            RoomComboFloatingButton(
+                comboCount = comboCount,
+                resetToken = comboResetToken,
+                onComboTap = onComboTap,
+                onExpired = onComboExpired,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = 148.dp)
+                    .zIndex(18f)
+            )
+        }
         }
     }
 
@@ -1532,6 +1617,9 @@ private fun RoomMicSeatItem(
     compactMode: Boolean = false,
     frameColors: List<Color>? = null,
     frameAssetName: String? = null,
+    burstEmoji: String? = null,
+    burstTriggerId: Long? = null,
+    onAvatarPositioned: (Offset) -> Unit = {},
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -1564,7 +1652,17 @@ private fun RoomMicSeatItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
-            modifier = Modifier.size(avatarBoxSize),
+            modifier = Modifier
+                .size(avatarBoxSize)
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionInRoot()
+                    onAvatarPositioned(
+                        Offset(
+                            x = pos.x + coords.size.width / 2f,
+                            y = pos.y + coords.size.height / 2f
+                        )
+                    )
+                },
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
@@ -1612,6 +1710,16 @@ private fun RoomMicSeatItem(
                             modifier = Modifier.size(micIconSize)
                         )
                     }
+                }
+
+                if (burstEmoji != null && burstTriggerId != null) {
+                    SeatGiftArrivalBurst(
+                        emoji = burstEmoji,
+                        triggerId = burstTriggerId,
+                        modifier = Modifier
+                            .size(avatarBoxSize)
+                            .zIndex(4f)
+                    )
                 }
             } else {
                 Box(

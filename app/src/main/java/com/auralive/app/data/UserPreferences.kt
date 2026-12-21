@@ -318,6 +318,29 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun spendDiamondsForRoomGift(totalCost: Int, giftTitle: String): Boolean {
+        if (totalCost < 0) return false
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            if (currentDiamonds >= totalCost) {
+                prefs[Keys.DIAMONDS] = currentDiamonds - totalCost
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + totalCost
+                prefs[Keys.WEALTH_XP] = newXp
+                prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+                val currentScore = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
+                prefs[Keys.MY_GIFT_ACTIVITY_SCORE] = (currentScore + totalCost).toString()
+                appendWalletTransaction(
+                    prefs = prefs,
+                    title = giftTitle,
+                    amountDelta = -totalCost
+                )
+                success = true
+            }
+        }
+        return success
+    }
+
     suspend fun purchaseFrameItem(frame: FrameItem): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->

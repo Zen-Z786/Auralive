@@ -39,7 +39,7 @@ android {
     }
 
     androidResources {
-        noCompress += ["webp", "svga"]
+        noCompress += ["webp", "svga", "mp4"]
     }
 }
 
