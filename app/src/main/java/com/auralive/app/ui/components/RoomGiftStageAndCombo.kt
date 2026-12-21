@@ -361,10 +361,18 @@ fun GiftFlyOverlay(
             .scale(scale),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = flyGift.gift.emoji,
-            fontSize = 28.sp
-        )
+        if (flyGift.gift.mediaType == GiftMediaType.SVGA && !flyGift.gift.mediaUrl.isNullOrBlank()) {
+            SvgaFrameView(
+                svgaSource = flyGift.gift.mediaUrl,
+                loops = 0,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = flyGift.gift.emoji,
+                fontSize = 28.sp
+            )
+        }
     }
 }
 
@@ -373,7 +381,7 @@ fun GiftFlyOverlay(
  */
 @Composable
 fun SeatGiftArrivalBurst(
-    emoji: String,
+    gift: RoomGift,
     triggerId: Long,
     modifier: Modifier = Modifier
 ) {
@@ -392,13 +400,24 @@ fun SeatGiftArrivalBurst(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = emoji,
-            fontSize = (22f - 6f * t).sp,
-            modifier = Modifier
-                .offset(y = (-14f * t).dp)
-                .scale(1.1f - 0.35f * t)
-        )
+        if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
+            SvgaFrameView(
+                svgaSource = gift.mediaUrl,
+                loops = 0,
+                modifier = Modifier
+                    .size(32.dp)
+                    .offset(y = (-12f * t).dp)
+                    .scale(1.1f - 0.35f * t)
+            )
+        } else {
+            Text(
+                text = gift.emoji,
+                fontSize = (22f - 6f * t).sp,
+                modifier = Modifier
+                    .offset(y = (-14f * t).dp)
+                    .scale(1.1f - 0.35f * t)
+            )
+        }
     }
 }
 

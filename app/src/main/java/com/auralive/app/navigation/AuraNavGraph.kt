@@ -278,7 +278,7 @@ fun AuraNavGraph(
     var pendingFlyAfterStage by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
     var flyQueue by remember { mutableStateOf<List<Pair<RoomGift, RoomParticipant>>>(emptyList()) }
     var currentFlyGift by remember { mutableStateOf<FlyGiftBurst?>(null) }
-    var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<String, Long>>>(emptyMap()) }
+    var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<RoomGift, Long>>>(emptyMap()) }
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
 
     LaunchedEffect(flyQueue, currentFlyGift, activeRoomSession?.room?.id) {
@@ -1360,9 +1360,9 @@ fun AuraNavGraph(
                     },
                     activeFlyGift = currentFlyGift,
                     onFlyGiftArrived = { landedSeatNum ->
-                        val landedEmoji = currentFlyGift?.gift?.emoji
-                        if (landedSeatNum != null && landedEmoji != null) {
-                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedEmoji to System.nanoTime()))
+                        val landedGift = currentFlyGift?.gift
+                        if (landedSeatNum != null && landedGift != null) {
+                            seatBurstTriggers = seatBurstTriggers + (landedSeatNum to (landedGift to System.nanoTime()))
                         }
                         currentFlyGift = null
                     },

@@ -121,6 +121,7 @@ import androidx.compose.ui.zIndex
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.DummyData
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomGift
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
@@ -190,7 +191,7 @@ fun RoomScreen(
     onStageGiftCompleted: (Boolean) -> Unit = {},
     activeFlyGift: FlyGiftBurst? = null,
     onFlyGiftArrived: (Int?) -> Unit = {},
-    seatBurstTriggers: Map<Int, Pair<String, Long>> = emptyMap(),
+    seatBurstTriggers: Map<Int, Pair<RoomGift, Long>> = emptyMap(),
     comboCount: Int = 0,
     comboResetToken: Long = 0L,
     onComboTap: () -> Unit = {},
@@ -536,7 +537,7 @@ fun RoomScreen(
                                         compactMode = compactSeats,
                                         frameColors = frameColors,
                                         frameAssetName = frameItem?.frameAssetName,
-                                        burstEmoji = burstEntry?.first,
+                                        burstGift = burstEntry?.first,
                                         burstTriggerId = burstEntry?.second,
                                         onAvatarPositioned = { centerInRoot ->
                                             seatCentersInRoot[seat.seatNumber] = centerInRoot
@@ -1617,7 +1618,7 @@ private fun RoomMicSeatItem(
     compactMode: Boolean = false,
     frameColors: List<Color>? = null,
     frameAssetName: String? = null,
-    burstEmoji: String? = null,
+    burstGift: RoomGift? = null,
     burstTriggerId: Long? = null,
     onAvatarPositioned: (Offset) -> Unit = {},
     onClick: () -> Unit
@@ -1712,9 +1713,9 @@ private fun RoomMicSeatItem(
                     }
                 }
 
-                if (burstEmoji != null && burstTriggerId != null) {
+                if (burstGift != null && burstTriggerId != null) {
                     SeatGiftArrivalBurst(
-                        emoji = burstEmoji,
+                        gift = burstGift,
                         triggerId = burstTriggerId,
                         modifier = Modifier
                             .size(avatarBoxSize)

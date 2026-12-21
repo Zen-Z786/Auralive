@@ -451,34 +451,47 @@ fun RoomGiftSheet(
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(
-                                        Brush.radialGradient(
-                                            listOf(
-                                                giftColors.first().copy(alpha = 0.28f),
-                                                Color.Transparent
-                                            )
-                                        ),
-                                        CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = gift.emoji,
-                                    fontSize = 26.sp
-                                )
-                                Text(
-                                    text = if (gift.mediaType == GiftMediaType.MP4) "MP4" else "SVGA",
-                                    color = colors.accentPink,
-                                    fontSize = 7.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                            if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier.size(48.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    SvgaFrameView(
+                                        svgaSource = gift.mediaUrl,
+                                        loops = 0,
+                                        modifier = Modifier.size(46.dp)
+                                    )
+                                }
+                            } else {
+                                Box(
                                     modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .background(colors.surface, RoundedCornerShape(4.dp))
-                                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                                )
+                                        .size(48.dp)
+                                        .background(
+                                            Brush.radialGradient(
+                                                listOf(
+                                                    giftColors.first().copy(alpha = 0.28f),
+                                                    Color.Transparent
+                                                )
+                                            ),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = gift.emoji,
+                                        fontSize = 26.sp
+                                    )
+                                    Text(
+                                        text = "MP4",
+                                        color = colors.accentPink,
+                                        fontSize = 7.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .background(colors.surface, RoundedCornerShape(4.dp))
+                                            .padding(horizontal = 3.dp, vertical = 1.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
