@@ -32,8 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
@@ -49,7 +49,7 @@ fun LiveRoomCard(
 ) {
     val colors = AuraTheme.colors
     val shape = RoundedCornerShape(20.dp)
-    val coverColors = DummyData.roomCardGradients[room.gradientIndex.mod(DummyData.roomCardGradients.size)]
+    val coverColors = RoomCatalog.roomCardGradients[room.gradientIndex.mod(RoomCatalog.roomCardGradients.size)]
 
     val borderBrush = if (colors.isDark) {
         Brush.linearGradient(

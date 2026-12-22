@@ -37,7 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.DiscoverUser
-import com.auralive.app.data.DummyData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
@@ -178,7 +178,7 @@ fun UserProfileScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = DummyData.formatCompactCount(followersDisplay),
+                                text = RoomCatalog.formatCompactCount(followersDisplay),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.ExtraBold
@@ -191,7 +191,7 @@ fun UserProfileScreen(
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = DummyData.formatCompactCount(user.followingCount),
+                                text = RoomCatalog.formatCompactCount(user.followingCount),
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.ExtraBold

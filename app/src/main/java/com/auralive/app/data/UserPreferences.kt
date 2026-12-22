@@ -41,7 +41,7 @@ data class UserProfile(
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
     val level: Int = 1,
-    val wealthXp: Int = 40,
+    val wealthXp: Int = 0,
     val diamonds: Int = 100,
     val vipLevel: Int = 0,
     val ownedVipLevels: Set<Int> = emptySet(),
@@ -117,7 +117,6 @@ class UserPreferences(private val context: Context) {
         val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
         val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
-        val SAMPLE_SVGA_INIT_DONE = booleanPreferencesKey("sample_svga_init_v1")
         val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
@@ -147,12 +146,8 @@ class UserPreferences(private val context: Context) {
     }
 
     val chatThreadsFlow: Flow<List<ChatThread>> = context.auraDataStore.data.map { prefs ->
-        val rawJson = prefs[Keys.CHAT_THREADS_JSON]
-        if (rawJson == null) {
-            DummyData.initialChatThreads
-        } else {
-            decodeChatThreads(rawJson)
-        }
+        val rawJson = prefs[Keys.CHAT_THREADS_JSON] ?: return@map emptyList()
+        decodeChatThreads(rawJson)
     }
 
     val roomModerationFlow: Flow<Map<String, RoomModerationState>> = context.auraDataStore.data.map { prefs ->
@@ -166,8 +161,7 @@ class UserPreferences(private val context: Context) {
     }
 
     val backpackItemIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
-        val raw = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
-        if (prefs[Keys.SAMPLE_SVGA_INIT_DONE] == true) raw else raw + DEFAULT_SAMPLE_SVGA_FRAME_ID
+        prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
     }
 
     val familyStateFlow: Flow<FamilyState?> = context.auraDataStore.data.map { prefs ->
@@ -203,12 +197,8 @@ class UserPreferences(private val context: Context) {
     }
 
     val momentsFlow: Flow<List<MomentPost>> = context.auraDataStore.data.map { prefs ->
-        val raw = prefs[Keys.MOMENTS_JSON]
-        if (raw == null) {
-            DiscoverCatalog.initialMoments
-        } else {
-            decodeMoments(raw).filterNot { it.isReported }
-        }
+        val raw = prefs[Keys.MOMENTS_JSON] ?: return@map emptyList()
+        decodeMoments(raw).filterNot { it.isReported }
     }
 
     val giftRankBoostsFlow: Flow<Map<String, Long>> = context.auraDataStore.data.map { prefs ->
@@ -225,12 +215,7 @@ class UserPreferences(private val context: Context) {
         val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet())
             .mapNotNull { it.toIntOrNull() }
             .toSet()
-        val sampleInitDone = prefs[Keys.SAMPLE_SVGA_INIT_DONE] == true
-        val resolvedEquippedFrame = if (!sampleInitDone && prefs[Keys.EQUIPPED_FRAME_ID].isNullOrBlank()) {
-            DEFAULT_SAMPLE_SVGA_FRAME_ID
-        } else {
-            prefs[Keys.EQUIPPED_FRAME_ID]
-        }
+        val resolvedEquippedFrame = prefs[Keys.EQUIPPED_FRAME_ID]
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
@@ -241,7 +226,7 @@ class UserPreferences(private val context: Context) {
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             level = prefs[Keys.LEVEL] ?: 1,
-            wealthXp = prefs[Keys.WEALTH_XP] ?: 40,
+            wealthXp = prefs[Keys.WEALTH_XP] ?: 0,
             diamonds = prefs[Keys.DIAMONDS] ?: 100,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
             ownedVipLevels = ownedVips,
@@ -264,7 +249,7 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
             prefs[Keys.DIAMONDS] = currentDiamonds + amount
-            val currentXp = prefs[Keys.WEALTH_XP] ?: 40
+            val currentXp = prefs[Keys.WEALTH_XP] ?: 0
             val newXp = currentXp + amount
             prefs[Keys.WEALTH_XP] = newXp
             prefs[Keys.LEVEL] = computeLevelForXp(newXp)
@@ -290,7 +275,7 @@ class UserPreferences(private val context: Context) {
                 backpack.add(vipTier.frameItemId)
                 prefs[Keys.BACKPACK_ITEM_IDS] = backpack
                 prefs[Keys.EQUIPPED_FRAME_ID] = vipTier.frameItemId
-                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + vipTier.priceDiamonds
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + vipTier.priceDiamonds
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
                 appendWalletTransaction(
@@ -304,20 +289,6 @@ class UserPreferences(private val context: Context) {
         return success
     }
 
-    suspend fun ensureSampleSvgaFrameForTesting() {
-        context.auraDataStore.edit { prefs ->
-            if (prefs[Keys.SAMPLE_SVGA_INIT_DONE] != true) {
-                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
-                owned.add(DEFAULT_SAMPLE_SVGA_FRAME_ID)
-                prefs[Keys.BACKPACK_ITEM_IDS] = owned
-                if (prefs[Keys.EQUIPPED_FRAME_ID].isNullOrBlank()) {
-                    prefs[Keys.EQUIPPED_FRAME_ID] = DEFAULT_SAMPLE_SVGA_FRAME_ID
-                }
-                prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
-            }
-        }
-    }
-
     suspend fun spendDiamondsForRoomGift(totalCost: Int, giftTitle: String): Boolean {
         if (totalCost < 0) return false
         var success = false
@@ -325,7 +296,7 @@ class UserPreferences(private val context: Context) {
             val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
             if (currentDiamonds >= totalCost) {
                 prefs[Keys.DIAMONDS] = currentDiamonds - totalCost
-                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + totalCost
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + totalCost
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
                 val currentScore = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
@@ -350,7 +321,7 @@ class UserPreferences(private val context: Context) {
                 val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
                 owned.add(frame.id)
                 prefs[Keys.BACKPACK_ITEM_IDS] = owned
-                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + frame.priceDiamonds
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + frame.priceDiamonds
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
                 appendWalletTransaction(
@@ -373,7 +344,7 @@ class UserPreferences(private val context: Context) {
                 val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
                 owned.add(item.id)
                 prefs[Keys.BACKPACK_ITEM_IDS] = owned
-                val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + item.priceDiamonds
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + item.priceDiamonds
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
                 appendWalletTransaction(
@@ -391,7 +362,6 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             when (item.category) {
                 ShopCategory.FRAME -> {
-                    prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
                     val current = prefs[Keys.EQUIPPED_FRAME_ID]
                     if (current == item.id) {
                         prefs.remove(Keys.EQUIPPED_FRAME_ID)
@@ -425,7 +395,6 @@ class UserPreferences(private val context: Context) {
 
     suspend fun equipFrameById(frameId: String) {
         context.auraDataStore.edit { prefs ->
-            prefs[Keys.SAMPLE_SVGA_INIT_DONE] = true
             val current = prefs[Keys.EQUIPPED_FRAME_ID]
             if (current == frameId) {
                 prefs.remove(Keys.EQUIPPED_FRAME_ID)
@@ -433,10 +402,6 @@ class UserPreferences(private val context: Context) {
                 prefs[Keys.EQUIPPED_FRAME_ID] = frameId
             }
         }
-    }
-
-    companion object {
-        const val DEFAULT_SAMPLE_SVGA_FRAME_ID = "frame_sample_aura"
     }
 
     suspend fun joinAgency(name: String, code: String) {
@@ -454,10 +419,7 @@ class UserPreferences(private val context: Context) {
                     name = userProfile.name.ifBlank { "Aap" },
                     roleLabel = "Leader",
                     avatarIndex = userProfile.avatarIndex
-                ),
-                FamilyMember("1002", "Aarav Sharma", "Member", 0),
-                FamilyMember("1003", "Kabir Khan", "Member", 2),
-                FamilyMember("1005", "Zoya Sheikh", "Member", 5)
+                )
             )
             val state = FamilyState(
                 name = familyName.trim(),
@@ -556,7 +518,7 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
-            if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 40
+            if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 0
             if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 100
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
@@ -589,7 +551,7 @@ class UserPreferences(private val context: Context) {
     ) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val newMoment = MomentPost(
                 id = "moment_${System.currentTimeMillis()}",
                 authorId = RoomController.LOCAL_USER_ID,
@@ -616,7 +578,7 @@ class UserPreferences(private val context: Context) {
     suspend fun toggleMomentLike(momentId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val updated = current.map { post ->
                 if (post.id == momentId) {
                     val nowLiked = !post.isLikedByMe
@@ -641,7 +603,7 @@ class UserPreferences(private val context: Context) {
         if (clean.isEmpty()) return
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val newComment = MomentComment(
                 id = "mc_${System.currentTimeMillis()}",
                 authorId = RoomController.LOCAL_USER_ID,
@@ -674,11 +636,11 @@ class UserPreferences(private val context: Context) {
                 return@edit
             }
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val targetPost = current.firstOrNull { it.id == momentId } ?: return@edit
 
             prefs[Keys.DIAMONDS] = currentBalance - gift.diamondsCost
-            val newXp = (prefs[Keys.WEALTH_XP] ?: 40) + gift.diamondsCost
+            val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + gift.diamondsCost
             prefs[Keys.WEALTH_XP] = newXp
             prefs[Keys.LEVEL] = computeLevelForXp(newXp)
             appendWalletTransaction(
@@ -711,7 +673,7 @@ class UserPreferences(private val context: Context) {
     suspend fun incrementMomentShare(momentId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val updated = current.map { post ->
                 if (post.id == momentId) post.copy(shareCount = post.shareCount + 1) else post
             }
@@ -722,7 +684,7 @@ class UserPreferences(private val context: Context) {
     suspend fun deleteMoment(momentId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val updated = current.filterNot { it.id == momentId }
             prefs[Keys.MOMENTS_JSON] = encodeMoments(updated)
         }
@@ -731,7 +693,7 @@ class UserPreferences(private val context: Context) {
     suspend fun reportMoment(momentId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.MOMENTS_JSON]?.let { decodeMoments(it) }
-                ?: DiscoverCatalog.initialMoments
+                ?: emptyList()
             val updated = current.map { post ->
                 if (post.id == momentId) post.copy(isReported = true) else post
             }
@@ -1113,7 +1075,7 @@ class UserPreferences(private val context: Context) {
                 }
             }
         } catch (_: Exception) {
-            DummyData.initialChatThreads
+            emptyList()
         }
     }
 
@@ -1206,7 +1168,7 @@ class UserPreferences(private val context: Context) {
                 }
             }
         } catch (_: Exception) {
-            DiscoverCatalog.initialMoments
+            emptyList()
         }
     }
 

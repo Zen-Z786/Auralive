@@ -59,6 +59,7 @@ dependencies {
     implementation libs.coil.compose
     implementation libs.coil.gif
     implementation 'com.github.yyued:SVGAPlayer-Android:2.6.1'
+    implementation 'io.agora.rtc:voice-sdk:4.6.4'
 
     debugImplementation libs.androidx.ui.tooling
 }

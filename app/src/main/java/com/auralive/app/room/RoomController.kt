@@ -1,19 +1,17 @@
 package com.auralive.app.room
 
 import com.auralive.app.audio.VoiceEngine
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserProfile
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 class RoomController(
     private val scope: CoroutineScope,
@@ -30,14 +28,6 @@ class RoomController(
     val isSpeakerOn: StateFlow<Boolean> = voiceEngine.isSpeakerOn
     val activeSpeakers: StateFlow<Set<String>> = voiceEngine.activeSpeakers
     val speakerLevels: StateFlow<Map<String, Float>> = voiceEngine.speakerLevels
-
-    private val dummyRoomReplies = listOf(
-        "Waah kya baat hai! 🔥",
-        "Welcome to the room! Mic par aao 🎙️",
-        "Full vibe chal rahi hai aaj 😍",
-        "Bilkul sahi kaha bhai 👏",
-        "Agla gaana kaunsa bajayein? 🎵"
-    )
 
     fun enterRoom(
         room: LiveRoom,
@@ -56,6 +46,7 @@ class RoomController(
         val myName = currentUser.name.ifBlank { "Aap" }
         val myUid = currentUser.uid.ifBlank { "1001" }
 
+        // User enters every room as Audience with Mic OFF and all seats empty.
         val meParticipant = RoomParticipant(
             userId = LOCAL_USER_ID,
             name = myName,
@@ -66,74 +57,20 @@ class RoomController(
                 savedAdmins.contains(LOCAL_USER_ID) -> RoomRole.ADMIN
                 else -> RoomRole.MEMBER
             },
-            isMicOn = isLocalOwner
+            isMicOn = false
         )
 
-        val dummyPool = DummyData.discoverUsers.filter {
-            !savedBlocked.any { b -> b.userId == it.id }
-        }
-
-        val hostParticipant = if (isLocalOwner) {
-            meParticipant
-        } else {
-            RoomParticipant(
-                userId = room.ownerId,
-                name = room.hostName,
-                uid = room.uid,
-                avatarIndex = room.hostAvatarIndex,
-                role = RoomRole.OWNER,
-                isMicOn = true
-            )
-        }
-
-        val coSpeakers = dummyPool
-            .filter { it.id != room.ownerId }
-            .take(if (isLocalOwner) 2 else 3)
-            .mapIndexed { idx, user ->
-                RoomParticipant(
-                    userId = user.id,
-                    name = user.name,
-                    uid = user.uid,
-                    avatarIndex = user.avatarIndex,
-                    role = if (savedAdmins.contains(user.id)) RoomRole.ADMIN else RoomRole.MEMBER,
-                    // Seat 1 (Host) & Seat 3 (coSpeakers[1]) speak in dummy test; all others silent
-                    isMicOn = idx == 1
-                )
-            }
-
         val seats = (1..room.seatCount).map { num ->
-            when {
-                num == 1 -> RoomSeat(seatNumber = 1, occupant = hostParticipant)
-                num - 2 in coSpeakers.indices -> RoomSeat(seatNumber = num, occupant = coSpeakers[num - 2])
-                else -> RoomSeat(seatNumber = num, occupant = null)
-            }
+            RoomSeat(seatNumber = num, occupant = null)
         }
 
-        val seatedIds = seats.mapNotNull { it.occupant?.userId }.toSet()
-        val initialAudience = buildList {
-            if (!isLocalOwner) add(meParticipant)
-            dummyPool
-                .filter { !seatedIds.contains(it.id) }
-                .take(5)
-                .forEach { user ->
-                    add(
-                        RoomParticipant(
-                            userId = user.id,
-                            name = user.name,
-                            uid = user.uid,
-                            avatarIndex = user.avatarIndex,
-                            role = if (savedAdmins.contains(user.id)) RoomRole.ADMIN else RoomRole.MEMBER,
-                            isMicOn = false
-                        )
-                    )
-                }
-        }
+        val initialAudience = listOf(meParticipant)
 
         val equippedEntry = ProfileStoreData.shopItems.firstOrNull {
             it.id == currentUser.equippedEntryId
         }
         val welcomeMsgText = room.announcement.ifBlank {
-            "${room.name} me swagat hai! Seat par baithkar mic on karein."
+            "${room.name} me swagat hai! Khali seat par tap karke mic join karein."
         }
         val initialMessages = buildList {
             add(
@@ -154,24 +91,11 @@ class RoomController(
                     )
                 )
             }
-            add(
-                RoomChatMessage(
-                    id = "msg_host_${room.id}",
-                    senderName = hostParticipant.name,
-                    text = if (isLocalOwner) {
-                        "Namaste doston! Room start ho gaya hai 🎙️"
-                    } else {
-                        "Swagat hai sabhi ka! Khali seat par '+' dabakar join karo 😊"
-                    },
-                    isFromMe = isLocalOwner
-                )
-            )
         }
 
         val initialJoinedMembers = buildSet {
-            add(hostParticipant.userId)
+            if (isLocalOwner) add(LOCAL_USER_ID)
             addAll(savedAdmins)
-            coSpeakers.forEach { add(it.userId) }
             addAll(savedJoinedMembers)
         }
 
@@ -187,10 +111,14 @@ class RoomController(
         )
 
         _session.value = newState
+        val channelUid = myUid.toIntOrNull() ?: 0
+        val roomChannelName = room.uid.trim().ifBlank { room.id }
         voiceEngine.joinChannel(
-            roomId = room.id,
-            localUserId = LOCAL_USER_ID,
-            initialMicOn = isLocalOwner
+            channelName = roomChannelName,
+            localUid = channelUid,
+            localParticipantId = LOCAL_USER_ID,
+            initialBroadcaster = false,
+            initialMicOn = false
         )
         syncVoiceSpeakers(newState)
     }
@@ -237,7 +165,10 @@ class RoomController(
         }
 
         val me = current.findParticipant(LOCAL_USER_ID) ?: return null
-        val keepMicOn = if (me.isMutedByMod) false else me.isMicOn || myRole != RoomRole.MEMBER
+        val wasAlreadySeated = current.seats.any { it.occupant?.userId == LOCAL_USER_ID }
+        // Sitting down from Audience keeps Mic OFF until user explicitly taps Mic button;
+        // switching seats preserves active mic state unless muted by mod.
+        val keepMicOn = if (wasAlreadySeated && !me.isMutedByMod) me.isMicOn else false
         val updatedSeats = current.seats.map { seat ->
             when {
                 seat.occupant?.userId == LOCAL_USER_ID -> seat.copy(occupant = null)
@@ -256,9 +187,32 @@ class RoomController(
             messages = current.messages + joinMsg
         )
         _session.value = next
+        voiceEngine.setBroadcasterRole(true)
         voiceEngine.setMicEnabled(keepMicOn)
         syncVoiceSpeakers(next)
         return null
+    }
+
+    fun stepDownFromSeat(): String? {
+        val current = _session.value ?: return null
+        val seat = current.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID } ?: return null
+        val me = seat.occupant ?: return null
+
+        val updatedSeats = current.seats.map {
+            if (it.seatNumber == seat.seatNumber) it.copy(occupant = null) else it
+        }
+        val updatedAudience = listOf(me.copy(isMicOn = false)) +
+            current.audience.filterNot { it.userId == LOCAL_USER_ID }
+        val next = current.copy(
+            seats = updatedSeats,
+            audience = updatedAudience,
+            messages = current.messages + systemMessage("${me.name} seat se utar kar Audience me aa gaye")
+        )
+        _session.value = next
+        voiceEngine.setMicEnabled(false)
+        voiceEngine.setBroadcasterRole(false)
+        syncVoiceSpeakers(next)
+        return "Aap seat se utar gaye"
     }
 
     fun inviteUserToSeat(targetUserId: String, seatNumber: Int): String? {
@@ -274,7 +228,7 @@ class RoomController(
             when {
                 seat.occupant?.userId == targetUserId -> seat.copy(occupant = null)
                 seat.seatNumber == seatNumber -> seat.copy(
-                    occupant = user.copy(isMicOn = !user.isMutedByMod),
+                    occupant = user.copy(isMicOn = false),
                     isLocked = false
                 )
                 else -> seat
@@ -288,7 +242,8 @@ class RoomController(
         )
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
-            voiceEngine.setMicEnabled(!user.isMutedByMod)
+            voiceEngine.setBroadcasterRole(true)
+            voiceEngine.setMicEnabled(false)
         }
         syncVoiceSpeakers(next)
         return "${user.name} Seat $seatNumber par aa gaye"
@@ -351,6 +306,7 @@ class RoomController(
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
             voiceEngine.setMicEnabled(false)
+            voiceEngine.setBroadcasterRole(false)
         }
         syncVoiceSpeakers(next)
         return "${target.name} ko seat se utha diya"
@@ -368,7 +324,7 @@ class RoomController(
         val updatedSeats = current.seats.map { seat ->
             when {
                 seat.occupant?.userId == userId -> seat.copy(occupant = null)
-                seat.seatNumber == seatNumber -> seat.copy(occupant = user.copy(isMicOn = !user.isMutedByMod))
+                seat.seatNumber == seatNumber -> seat.copy(occupant = user.copy(isMicOn = false))
                 else -> seat
             }
         }
@@ -379,6 +335,10 @@ class RoomController(
             messages = current.messages + systemMessage("${user.name} ko Seat $seatNumber di gayi")
         )
         _session.value = next
+        if (userId == LOCAL_USER_ID) {
+            voiceEngine.setBroadcasterRole(true)
+            voiceEngine.setMicEnabled(false)
+        }
         syncVoiceSpeakers(next)
         return "${user.name} ko Seat $seatNumber par bithaya"
     }
@@ -413,7 +373,8 @@ class RoomController(
         if (targetUserId == LOCAL_USER_ID) {
             voiceEngine.setMicEnabled(!newMuted)
         } else {
-            voiceEngine.muteRemoteUser(targetUserId, newMuted)
+            val remoteAgoraUid = target.uid.toIntOrNull() ?: 0
+            voiceEngine.muteRemoteUser(remoteAgoraUid, newMuted)
         }
         syncVoiceSpeakers(next)
         return if (newMuted) "${target.name} mute ho gaya" else "${target.name} unmute ho gaya"
@@ -570,7 +531,8 @@ class RoomController(
                 if (occ.userId == LOCAL_USER_ID) {
                     voiceEngine.setMicEnabled(false)
                 } else {
-                    voiceEngine.muteRemoteUser(occ.userId, true)
+                    val remoteAgoraUid = occ.uid.trim().toIntOrNull() ?: 0
+                    voiceEngine.muteRemoteUser(remoteAgoraUid, true)
                 }
                 seat.copy(occupant = occ.copy(isMicOn = false, isMutedByMod = true))
             } else {
@@ -623,7 +585,7 @@ class RoomController(
             gradientIndex = newGradientIndex,
             announcement = cleanAnnounce,
             category = newCategory,
-            emoji = DummyData.emojiForCategory(newCategory),
+            emoji = RoomCatalog.emojiForCategory(newCategory),
             language = newLanguage,
             seatCount = clampedSeats,
             hasPassword = hasPassword,
@@ -648,6 +610,7 @@ class RoomController(
         }
         if (displaced.any { it.userId == LOCAL_USER_ID }) {
             voiceEngine.setMicEnabled(false)
+            voiceEngine.setBroadcasterRole(false)
         }
 
         val topMsgText = cleanAnnounce.ifBlank {
@@ -719,27 +682,6 @@ class RoomController(
             isFromMe = true
         )
         _session.value = current.copy(messages = current.messages + myMsg)
-
-        scope.launch {
-            val roomId = current.room.id
-            delay(1800)
-            val latest = _session.value ?: return@launch
-            if (latest.room.id != roomId) return@launch
-            val responder = latest.seats
-                .mapNotNull { it.occupant }
-                .firstOrNull { it.userId != LOCAL_USER_ID }
-                ?: latest.audience.firstOrNull { it.userId != LOCAL_USER_ID }
-                ?: return@launch
-
-            val replyIdx = latest.messages.count { !it.isFromMe && !it.isSystem }
-            val reply = RoomChatMessage(
-                id = "rc_reply_${System.currentTimeMillis()}",
-                senderName = responder.name,
-                text = dummyRoomReplies[replyIdx % dummyRoomReplies.size],
-                isFromMe = false
-            )
-            _session.value = latest.copy(messages = latest.messages + reply)
-        }
     }
 
     private fun canModerate(state: RoomSessionState, targetUserId: String): Boolean {
@@ -772,12 +714,15 @@ class RoomController(
     )
 
     private fun syncVoiceSpeakers(state: RoomSessionState) {
-        val micOnIds = state.seats
-            .mapNotNull { it.occupant }
-            .filter { it.isMicOn && !it.isMutedByMod }
-            .map { it.userId }
-            .toSet()
-        voiceEngine.updateCandidateSpeakers(micOnIds)
+        val uidToParticipant = mutableMapOf<Int, String>()
+        state.seats.forEach { seat ->
+            val occ = seat.occupant ?: return@forEach
+            val numericUid = occ.uid.trim().toIntOrNull()
+            if (numericUid != null && numericUid > 0) {
+                uidToParticipant[numericUid] = occ.userId
+            }
+        }
+        voiceEngine.updateParticipantUidMap(uidToParticipant)
     }
 }
 

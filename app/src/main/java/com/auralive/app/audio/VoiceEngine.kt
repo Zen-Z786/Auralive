@@ -1,17 +1,32 @@
 package com.auralive.app.audio
 
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import android.content.Context
+import io.agora.rtc2.ChannelMediaOptions
+import io.agora.rtc2.Constants
+import io.agora.rtc2.IRtcEngineEventHandler
+import io.agora.rtc2.RtcEngine
+import io.agora.rtc2.RtcEngineConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
- * Abstraction for live voice transport.
- * Currently backed by [DummyVoiceEngine]; can be swapped with Agora RTC / WebRTC
- * without changing RoomScreen or RoomController UI logic.
+ * Provides Agora App ID and token retrieval hook.
+ * Never store Agora App Certificate inside the client app.
+ * Replace [fetchTokenForChannel] with a backend API request when deploying token auth.
+ */
+object AgoraTokenProvider {
+    const val APP_ID: String = "4288d3bebadb4e94b4eef3b3fe609d88"
+
+    fun fetchTokenForChannel(channelName: String, uid: Int): String? {
+        // Hook for future backend RTC token server response.
+        // Returns null when using App ID without token certificate enforcement.
+        return null
+    }
+}
+
+/**
+ * Live audio-only voice transport interface used by RoomController.
  */
 interface VoiceEngine {
     val isLocalMicOn: StateFlow<Boolean>
@@ -19,17 +34,31 @@ interface VoiceEngine {
     val activeSpeakers: StateFlow<Set<String>>
     val speakerLevels: StateFlow<Map<String, Float>>
 
-    fun joinChannel(roomId: String, localUserId: String, initialMicOn: Boolean = false)
+    fun joinChannel(
+        channelName: String,
+        localUid: Int,
+        localParticipantId: String,
+        initialBroadcaster: Boolean = false,
+        initialMicOn: Boolean = false
+    )
+
     fun leaveChannel()
+    fun setBroadcasterRole(enabled: Boolean)
     fun setMicEnabled(enabled: Boolean)
     fun setSpeakerEnabled(enabled: Boolean)
-    fun updateCandidateSpeakers(speakerIds: Set<String>)
-    fun muteRemoteUser(userId: String, muted: Boolean)
+    fun updateParticipantUidMap(uidToParticipantId: Map<Int, String>)
+    fun muteRemoteUser(agoraUid: Int, muted: Boolean)
+    fun destroy()
 }
 
-class DummyVoiceEngine(
-    private val scope: CoroutineScope
+/**
+ * Real Agora RTC Audio-Only implementation (video disabled permanently).
+ */
+class AgoraVoiceEngine(
+    context: Context
 ) : VoiceEngine {
+
+    private val appContext = context.applicationContext
 
     private val _isLocalMicOn = MutableStateFlow(false)
     override val isLocalMicOn: StateFlow<Boolean> = _isLocalMicOn.asStateFlow()
@@ -43,76 +72,202 @@ class DummyVoiceEngine(
     private val _speakerLevels = MutableStateFlow<Map<String, Float>>(emptyMap())
     override val speakerLevels: StateFlow<Map<String, Float>> = _speakerLevels.asStateFlow()
 
-    private var localUserId: String = "me"
-    private var candidateSpeakers: Set<String> = emptySet()
-    private val mutedRemoteUsers = mutableSetOf<String>()
-    private var pulseJob: Job? = null
+    private var rtcEngine: RtcEngine? = null
+    private var localParticipantId: String = "me"
+    private var localNumericUid: Int = 0
+    private var isBroadcaster: Boolean = false
+    private var isInChannel: Boolean = false
 
-    override fun joinChannel(roomId: String, localUserId: String, initialMicOn: Boolean) {
-        this.localUserId = localUserId
-        _isLocalMicOn.value = initialMicOn
-        _isSpeakerOn.value = true
-        mutedRemoteUsers.clear()
-        startSimulation()
-    }
+    @Volatile
+    private var uidMap: Map<Int, String> = emptyMap()
 
-    override fun leaveChannel() {
-        pulseJob?.cancel()
-        pulseJob = null
-        candidateSpeakers = emptySet()
-        mutedRemoteUsers.clear()
-        _isLocalMicOn.value = false
-        _activeSpeakers.value = emptySet()
-        _speakerLevels.value = emptyMap()
-    }
+    private val rtcEventHandler = object : IRtcEngineEventHandler() {
+        override fun onAudioVolumeIndication(
+            speakers: Array<out AudioVolumeInfo>?,
+            totalVolume: Int
+        ) {
+            if (speakers == null) return
+            val levels = mutableMapOf<String, Float>()
+            val currentMap = uidMap
 
-    override fun setMicEnabled(enabled: Boolean) {
-        _isLocalMicOn.value = enabled
-        refreshActiveSpeakers(tick = 0)
-    }
+            for (info in speakers) {
+                if (info.uid == 0 || (localNumericUid > 0 && info.uid == localNumericUid)) {
+                    val isLocalSpeaking = isBroadcaster &&
+                        _isLocalMicOn.value &&
+                        info.volume > 10 &&
+                        info.vad != 0
+                    if (isLocalSpeaking) {
+                        levels[localParticipantId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
+                    }
+                } else if (info.volume > 12) {
+                    val mappedId = currentMap[info.uid] ?: info.uid.toString()
+                    levels[mappedId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
+                }
+            }
 
-    override fun setSpeakerEnabled(enabled: Boolean) {
-        _isSpeakerOn.value = enabled
-    }
+            _speakerLevels.value = levels
+            _activeSpeakers.value = levels.keys
+        }
 
-    override fun updateCandidateSpeakers(speakerIds: Set<String>) {
-        candidateSpeakers = speakerIds
-        refreshActiveSpeakers(tick = 0)
-    }
-
-    override fun muteRemoteUser(userId: String, muted: Boolean) {
-        if (muted) mutedRemoteUsers.add(userId) else mutedRemoteUsers.remove(userId)
-        refreshActiveSpeakers(tick = 0)
-    }
-
-    private fun startSimulation() {
-        pulseJob?.cancel()
-        pulseJob = scope.launch {
-            var tick = 0
-            while (true) {
-                refreshActiveSpeakers(tick)
-                tick++
-                delay(240)
+        override fun onUserOffline(uid: Int, reason: Int) {
+            val mappedId = uidMap[uid] ?: uid.toString()
+            if (_speakerLevels.value.containsKey(mappedId)) {
+                val updated = _speakerLevels.value - mappedId
+                _speakerLevels.value = updated
+                _activeSpeakers.value = updated.keys
             }
         }
     }
 
-    private fun refreshActiveSpeakers(tick: Int) {
-        val levels = mutableMapOf<String, Float>()
-        if (_isLocalMicOn.value && candidateSpeakers.contains(localUserId)) {
-            val wave = 0.58f + 0.36f * kotlin.math.sin(tick * 0.65).toFloat()
-            levels[localUserId] = wave.coerceIn(0.25f, 1.0f)
+    private fun ensureEngine(): RtcEngine? {
+        rtcEngine?.let { return it }
+        return try {
+            val config = RtcEngineConfig().apply {
+                mContext = appContext
+                mAppId = AgoraTokenProvider.APP_ID
+                mEventHandler = rtcEventHandler
+            }
+            RtcEngine.create(config).apply {
+                disableVideo()
+                setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
+                enableAudioVolumeIndication(200, 3, true)
+                rtcEngine = this
+            }
+        } catch (_: Throwable) {
+            null
         }
-        val remotes = candidateSpeakers
-            .filter { it != localUserId && !mutedRemoteUsers.contains(it) }
-            .sorted()
-        remotes.forEachIndexed { idx, id ->
-            val phaseOffset = (id.hashCode() and 0xFF) * 0.11 + idx * 1.7
-            val speed = 0.55 + (idx % 3) * 0.18
-            val raw = 0.56f + 0.40f * kotlin.math.sin(tick * speed + phaseOffset).toFloat()
-            levels[id] = raw.coerceIn(0.22f, 1.0f)
+    }
+
+    override fun joinChannel(
+        channelName: String,
+        localUid: Int,
+        localParticipantId: String,
+        initialBroadcaster: Boolean,
+        initialMicOn: Boolean
+    ) {
+        val engine = ensureEngine() ?: return
+        if (isInChannel) {
+            runCatching { engine.leaveChannel() }
         }
-        _speakerLevels.value = levels
-        _activeSpeakers.value = levels.keys
+
+        this.localParticipantId = localParticipantId
+        this.localNumericUid = localUid
+        this.isBroadcaster = initialBroadcaster
+        _isLocalMicOn.value = initialBroadcaster && initialMicOn
+        _isSpeakerOn.value = true
+        _speakerLevels.value = emptyMap()
+        _activeSpeakers.value = emptySet()
+
+        val cleanChannel = channelName.trim().ifBlank { "1001" }
+        val token = AgoraTokenProvider.fetchTokenForChannel(cleanChannel, localUid)
+        val role = if (initialBroadcaster) {
+            Constants.CLIENT_ROLE_BROADCASTER
+        } else {
+            Constants.CLIENT_ROLE_AUDIENCE
+        }
+
+        runCatching {
+            engine.disableVideo()
+            engine.setClientRole(role)
+            engine.muteLocalAudioStream(!(initialBroadcaster && initialMicOn))
+            engine.muteAllRemoteAudioStreams(false)
+            engine.setEnableSpeakerphone(true)
+
+            val options = ChannelMediaOptions().apply {
+                channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                clientRoleType = role
+                publishMicrophoneTrack = initialBroadcaster && initialMicOn
+                autoSubscribeAudio = true
+                autoSubscribeVideo = false
+            }
+            engine.joinChannel(token, cleanChannel, localUid, options)
+            isInChannel = true
+        }
+    }
+
+    override fun leaveChannel() {
+        runCatching { rtcEngine?.leaveChannel() }
+        isInChannel = false
+        isBroadcaster = false
+        uidMap = emptyMap()
+        _isLocalMicOn.value = false
+        _isSpeakerOn.value = true
+        _speakerLevels.value = emptyMap()
+        _activeSpeakers.value = emptySet()
+    }
+
+    override fun setBroadcasterRole(enabled: Boolean) {
+        isBroadcaster = enabled
+        if (!enabled) {
+            _isLocalMicOn.value = false
+            val updated = _speakerLevels.value - localParticipantId
+            _speakerLevels.value = updated
+            _activeSpeakers.value = updated.keys
+        }
+        val engine = rtcEngine ?: return
+        val role = if (enabled) {
+            Constants.CLIENT_ROLE_BROADCASTER
+        } else {
+            Constants.CLIENT_ROLE_AUDIENCE
+        }
+        val publishMic = enabled && _isLocalMicOn.value
+        runCatching {
+            engine.setClientRole(role)
+            engine.muteLocalAudioStream(!publishMic)
+            val options = ChannelMediaOptions().apply {
+                channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                clientRoleType = role
+                publishMicrophoneTrack = publishMic
+                autoSubscribeAudio = true
+                autoSubscribeVideo = false
+            }
+            engine.updateChannelMediaOptions(options)
+        }
+    }
+
+    override fun setMicEnabled(enabled: Boolean) {
+        val effectiveEnabled = enabled && isBroadcaster
+        _isLocalMicOn.value = effectiveEnabled
+        if (!effectiveEnabled) {
+            val updated = _speakerLevels.value - localParticipantId
+            _speakerLevels.value = updated
+            _activeSpeakers.value = updated.keys
+        }
+        val engine = rtcEngine ?: return
+        runCatching {
+            engine.muteLocalAudioStream(!effectiveEnabled)
+            val options = ChannelMediaOptions().apply {
+                publishMicrophoneTrack = effectiveEnabled
+            }
+            engine.updateChannelMediaOptions(options)
+        }
+    }
+
+    override fun setSpeakerEnabled(enabled: Boolean) {
+        _isSpeakerOn.value = enabled
+        val engine = rtcEngine ?: return
+        runCatching {
+            engine.muteAllRemoteAudioStreams(!enabled)
+            if (enabled) {
+                engine.setEnableSpeakerphone(true)
+            }
+        }
+    }
+
+    override fun updateParticipantUidMap(uidToParticipantId: Map<Int, String>) {
+        uidMap = uidToParticipantId
+    }
+
+    override fun muteRemoteUser(agoraUid: Int, muted: Boolean) {
+        if (agoraUid <= 0) return
+        runCatching {
+            rtcEngine?.muteRemoteAudioStream(agoraUid, muted)
+        }
+    }
+
+    override fun destroy() {
+        leaveChannel()
+        runCatching { RtcEngine.destroy() }
+        rtcEngine = null
     }
 }

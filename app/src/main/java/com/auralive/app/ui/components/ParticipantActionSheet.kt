@@ -175,6 +175,24 @@ fun ParticipantActionSheet(
                         }
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+                    AuraGlassButton(
+                        text = "Seat Chhodo (Audience)",
+                        onClick = {
+                            onRemoveFromSeat()
+                            onDismiss()
+                        },
+                        borderColor = colors.accentOrange.copy(alpha = 0.55f),
+                        contentColor = colors.textPrimary,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.EventSeat,
+                                contentDescription = null,
+                                tint = colors.accentOrange,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
                 AuraGlassButton(
                     text = "Apni Profile Dekho",

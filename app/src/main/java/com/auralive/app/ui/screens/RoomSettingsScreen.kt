@@ -53,7 +53,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.auralive.app.data.DummyData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSessionState
@@ -93,9 +93,7 @@ fun RoomSettingsScreen(
 
     val currentAdmins: List<RoomParticipant> = remember(session) {
         session.adminIds.mapNotNull { id ->
-            session.findParticipant(id) ?: DummyData.discoverUsers.firstOrNull { it.id == id }?.let {
-                RoomParticipant(it.id, it.name, it.uid, it.avatarIndex, RoomRole.ADMIN)
-            }
+            session.findParticipant(id)
         }
     }
 
@@ -192,7 +190,7 @@ fun RoomSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        DummyData.createRoomCategories.forEach { cat ->
+                        RoomCatalog.createRoomCategories.forEach { cat ->
                             val isSelected = cat == category
                             Surface(
                                 modifier = Modifier

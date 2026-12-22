@@ -57,13 +57,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.FamilyState
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RankedEntry
 import com.auralive.app.data.RankingKind
 import com.auralive.app.data.RankingPeriod
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GlassCard
@@ -701,7 +701,7 @@ private fun StickyMyRankBar(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = "Meri Rank: ${myEntry.rank}",
+                    text = if (myEntry.rank > 0) "Meri Rank: ${myEntry.rank}" else "Meri Rank: -",
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onGradient,
                     fontWeight = FontWeight.ExtraBold
@@ -767,8 +767,8 @@ private fun RoomRankThumb(
     frameColors: List<Color>
 ) {
     val colors = AuraTheme.colors
-    val coverColors = DummyData.roomCardGradients[
-        room.gradientIndex.mod(DummyData.roomCardGradients.size)
+    val coverColors = RoomCatalog.roomCardGradients[
+        room.gradientIndex.mod(RoomCatalog.roomCardGradients.size)
     ]
     val shape = RoundedCornerShape(14.dp)
 

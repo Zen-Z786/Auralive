@@ -69,7 +69,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.auralive.app.audio.DummyVoiceEngine
+import com.auralive.app.audio.AgoraVoiceEngine
 import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
 import com.auralive.app.data.AppSettingsState
@@ -78,10 +78,10 @@ import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserPreferences
@@ -228,14 +228,14 @@ fun AuraNavGraph(
     val familyState by userPreferences.familyStateFlow.collectAsState(initial = null)
     val recentUserSearches by userPreferences.recentUserSearchesFlow.collectAsState(initial = emptyList())
     val recentRoomSearches by userPreferences.recentRoomSearchesFlow.collectAsState(initial = emptyList())
-    val moments by userPreferences.momentsFlow.collectAsState(initial = DiscoverCatalog.initialMoments)
+    val moments by userPreferences.momentsFlow.collectAsState(initial = emptyList())
     val giftScoreBoosts by userPreferences.giftRankBoostsFlow.collectAsState(initial = emptyMap())
     val myGiftActivityScore by userPreferences.myGiftActivityScoreFlow.collectAsState(initial = 0L)
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
 
-    val voiceEngine = remember { DummyVoiceEngine(coroutineScope) }
+    val voiceEngine = remember { AgoraVoiceEngine(context.applicationContext) }
     val roomController = remember {
         RoomController(
             scope = coroutineScope,
@@ -252,15 +252,12 @@ fun AuraNavGraph(
     DisposableEffect(Unit) {
         onDispose {
             musicPlayer.stopAndClear()
+            voiceEngine.destroy()
             RoomFloatingService.stop(context)
         }
     }
 
     val activeRoomSession by roomController.session.collectAsState()
-
-    LaunchedEffect(Unit) {
-        userPreferences.ensureSampleSvgaFrameForTesting()
-    }
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
     val speakerLevels by roomController.speakerLevels.collectAsState()
 
@@ -273,7 +270,7 @@ fun AuraNavGraph(
     val homeGridState = rememberLazyGridState()
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
-    var rooms by remember { mutableStateOf(DummyData.initialLiveRooms) }
+    var rooms by remember { mutableStateOf<List<LiveRoom>>(emptyList()) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
@@ -408,6 +405,43 @@ fun AuraNavGraph(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { _ -> }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val feedback = roomController.toggleMyMic()
+            if (feedback != null) {
+                Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "Bolne ke liye Mic permission zaroori hai",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    fun toggleMyMicWithPermission() {
+        val currentSession = activeRoomSession ?: return
+        val mySeat = currentSession.seats.firstOrNull { it.occupant?.userId == RoomController.LOCAL_USER_ID }
+        if (mySeat == null) {
+            Toast.makeText(context, "Pehle kisi khali seat par baitho", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val isTurningOn = !(mySeat.occupant?.isMicOn == true)
+        if (isTurningOn &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+        ) {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            val feedback = roomController.toggleMyMic()
+            if (feedback != null) {
+                Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val latestChatThreads by rememberUpdatedState(chatThreads)
     val latestModerationMap by rememberUpdatedState(roomModerationMap)
@@ -614,7 +648,7 @@ fun AuraNavGraph(
         }
     }
 
-    fun sendMessageAndAutoReply(userId: String, text: String) {
+    fun sendMessageToUser(userId: String, text: String) {
         coroutineScope.launch {
             val myMsg = ChatMessage(
                 id = "msg_${System.currentTimeMillis()}",
@@ -630,27 +664,6 @@ fun AuraNavGraph(
             )
             val afterSend = listOf(updatedTarget) + latestChatThreads.filterNot { it.userId == userId }
             userPreferences.saveChatThreads(afterSend)
-
-            delay(2000)
-
-            val currentThreads = latestChatThreads
-            val targetAfterDelay = currentThreads.firstOrNull { it.userId == userId } ?: return@launch
-            val incomingCount = targetAfterDelay.messages.count { !it.isFromMe }
-            val replyText = DummyData.autoReplies[incomingCount % DummyData.autoReplies.size]
-            val autoReplyMsg = ChatMessage(
-                id = "reply_${System.currentTimeMillis()}",
-                text = replyText,
-                isFromMe = false,
-                timestampLabel = "Abhi"
-            )
-            val stillInSameChat = latestRoute == Screen.Chat.route && latestChatUserId == userId
-            val updatedWithReply = targetAfterDelay.copy(
-                unreadCount = if (stillInSameChat) 0 else targetAfterDelay.unreadCount + 1,
-                lastTimeLabel = "Abhi",
-                messages = targetAfterDelay.messages + autoReplyMsg
-            )
-            val afterReply = listOf(updatedWithReply) + currentThreads.filterNot { it.userId == userId }
-            userPreferences.saveChatThreads(afterReply)
         }
     }
 
@@ -1300,18 +1313,22 @@ fun AuraNavGraph(
                 )
             ) { backStackEntry ->
                 val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
-                val fallbackRoom = rooms.firstOrNull { it.id == roomId }
-                    ?: DummyData.initialLiveRooms.first()
+                val matchedRoom = rooms.firstOrNull { it.id == roomId }
                 val session = activeRoomSession?.takeIf { it.room.id == roomId }
-                    ?: run {
-                        val mod = latestModerationMap[fallbackRoom.id] ?: RoomModerationState()
+                    ?: if (matchedRoom != null) {
+                        val mod = latestModerationMap[matchedRoom.id] ?: RoomModerationState()
                         roomController.enterRoom(
-                            room = fallbackRoom,
+                            room = matchedRoom,
                             currentUser = currentProfile,
                             savedAdmins = mod.adminIds,
                             savedBlocked = mod.blockedUsers,
                             savedJoinedMembers = mod.joinedMemberIds
                         )
+                        return@composable
+                    } else {
+                        LaunchedEffect(Unit) {
+                            navController.popBackStack()
+                        }
                         return@composable
                     }
 
@@ -1358,10 +1375,7 @@ fun AuraNavGraph(
                         ).show()
                     },
                     onToggleMic = {
-                        val feedback = roomController.toggleMyMic()
-                        if (feedback != null) {
-                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
-                        }
+                        toggleMyMicWithPermission()
                     },
                     onToggleSpeaker = {
                         val nowOn = roomController.toggleSpeaker()
@@ -1646,7 +1660,10 @@ fun AuraNavGraph(
             ) { backStackEntry ->
                 val userId = backStackEntry.arguments?.getString("userId").orEmpty()
                 val user = DiscoverCatalog.findUserById(userId)
-                    ?: DummyData.discoverUsers.first()
+                if (user == null) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
                 UserProfileScreen(
                     user = user,
                     isFollowing = followedUserIds.contains(user.id),
@@ -1682,7 +1699,10 @@ fun AuraNavGraph(
                             messages = emptyList()
                         )
                     }
-                    ?: DummyData.initialChatThreads.first()
+                if (thread == null) {
+                    LaunchedEffect(Unit) { navController.popBackStack() }
+                    return@composable
+                }
 
                 val bubbleColors = ProfileStoreData.shopItems
                     .firstOrNull { it.id == currentProfile.equippedBubbleId }
@@ -1694,7 +1714,7 @@ fun AuraNavGraph(
                     equippedBubbleColors = bubbleColors,
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
-                        sendMessageAndAutoReply(userId = thread.userId, text = text)
+                        sendMessageToUser(userId = thread.userId, text = text)
                     }
                 )
             }
@@ -1752,7 +1772,7 @@ fun AuraNavGraph(
                 if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
                     navigateTopTab(Screen.Profile.route)
                 } else {
-                    val discoverMatch = DummyData.discoverUsers.firstOrNull { it.id == freshTarget.userId }
+                    val discoverMatch = DiscoverCatalog.findUserById(freshTarget.userId)
                     if (discoverMatch != null) {
                         navController.navigate(Screen.UserProfileRoute.createRoute(discoverMatch.id))
                     } else {
@@ -1774,7 +1794,11 @@ fun AuraNavGraph(
                 )
             },
             onRemoveFromSeat = {
-                val msg = roomController.removeFromSeat(freshTarget.userId)
+                val msg = if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
+                    roomController.stepDownFromSeat()
+                } else {
+                    roomController.removeFromSeat(freshTarget.userId)
+                }
                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
             onAssignToSeat = { seatNum ->
@@ -1782,8 +1806,12 @@ fun AuraNavGraph(
                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
             onToggleMute = {
-                val msg = roomController.toggleMuteParticipant(freshTarget.userId)
-                if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
+                    toggleMyMicWithPermission()
+                } else {
+                    val msg = roomController.toggleMuteParticipant(freshTarget.userId)
+                    if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                }
             },
             onToggleAdmin = {
                 val msg = roomController.toggleAdmin(freshTarget.userId)
@@ -2114,7 +2142,7 @@ fun AuraNavGraph(
                     hostName = currentProfile.name.ifBlank { "Aura Host" },
                     category = category,
                     listenerCount = "1",
-                    emoji = DummyData.emojiForCategory(category),
+                    emoji = RoomCatalog.emojiForCategory(category),
                     gradientIndex = gradientIndex,
                     badge = "New",
                     hostAvatarIndex = currentProfile.avatarIndex,

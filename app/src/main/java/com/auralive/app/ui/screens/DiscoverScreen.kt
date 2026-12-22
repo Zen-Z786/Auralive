@@ -1,10 +1,7 @@
 package com.auralive.app.ui.screens
 
-import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -45,7 +42,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
@@ -103,7 +99,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
@@ -220,20 +215,11 @@ fun DiscoverScreen(
             onOpenOwnProfile()
         } else {
             val found = DiscoverCatalog.findUserById(authorId)
-                ?: DiscoverCatalog.allUsersForLookup.firstOrNull { it.uid == authorUid }
-                ?: DiscoverUser(
-                    id = authorId,
-                    name = authorName,
-                    bio = "Aura Live Creator",
-                    uid = authorUid,
-                    category = "Music",
-                    followersCount = 120,
-                    followingCount = 35,
-                    avatarIndex = avatarIndex,
-                    isTrending = false,
-                    isOnline = true
-                )
-            onOpenUserProfile(found)
+            if (found != null) {
+                onOpenUserProfile(found)
+            } else {
+                Toast.makeText(context, "$authorName (UID: $authorUid)", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -404,42 +390,7 @@ fun DiscoverScreen(
 
                             if (moments.isEmpty()) {
                                 item(key = "moments_empty") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 24.dp, vertical = 42.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(72.dp)
-                                                    .background(AuraPrimaryBrush, CircleShape),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.PhotoLibrary,
-                                                    contentDescription = null,
-                                                    tint = colors.onGradient,
-                                                    modifier = Modifier.size(34.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.height(16.dp))
-                                            Text(
-                                                text = "Abhi koi moment nahi hai, pehla moment tum daalo",
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = colors.textPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.Center
-                                            )
-                                            Spacer(modifier = Modifier.height(16.dp))
-                                            AuraGradientButton(
-                                                text = "Moment Daalo",
-                                                onClick = { showCreateSheet = true },
-                                                modifier = Modifier.width(210.dp)
-                                            )
-                                        }
-                                    }
+                                    Spacer(modifier = Modifier.height(140.dp))
                                 }
                             } else {
                                 items(moments, key = { it.id }) { post ->
@@ -774,46 +725,47 @@ private fun RankingShowcaseCard(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        // Rank #2
-                        AvatarWithFrame(
-                            name = rankTwo?.title ?: "2",
-                            avatarIndex = rankTwo?.avatarIndex ?: 1,
-                            size = 30.dp,
-                            photoBorderWidth = 1.5.dp,
-                            photoBorderColor = Color(0xFFE2E8F0)
-                        )
-
-                        Spacer(modifier = Modifier.width(4.dp))
-
-                        // Rank #1 (larger + crown)
-                        Box(
-                            modifier = Modifier.offset(y = (-4).dp),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
+                        if (rankTwo != null) {
                             AvatarWithFrame(
-                                name = rankOne?.title ?: "1",
-                                avatarIndex = rankOne?.avatarIndex ?: 0,
-                                size = 38.dp,
-                                photoBorderWidth = 2.dp,
-                                photoBorderColor = Color(0xFFFACC15)
+                                name = rankTwo.title,
+                                avatarIndex = rankTwo.avatarIndex,
+                                size = 30.dp,
+                                photoBorderWidth = 1.5.dp,
+                                photoBorderColor = Color(0xFFE2E8F0)
                             )
-                            Text(
-                                text = "👑",
-                                fontSize = 10.sp,
-                                modifier = Modifier.offset(y = (-7).dp)
-                            )
+                            Spacer(modifier = Modifier.width(4.dp))
                         }
 
-                        Spacer(modifier = Modifier.width(4.dp))
+                        if (rankOne != null) {
+                            Box(
+                                modifier = Modifier.offset(y = (-4).dp),
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                AvatarWithFrame(
+                                    name = rankOne.title,
+                                    avatarIndex = rankOne.avatarIndex,
+                                    size = 38.dp,
+                                    photoBorderWidth = 2.dp,
+                                    photoBorderColor = Color(0xFFFACC15)
+                                )
+                                Text(
+                                    text = "👑",
+                                    fontSize = 10.sp,
+                                    modifier = Modifier.offset(y = (-7).dp)
+                                )
+                            }
+                        }
 
-                        // Rank #3
-                        AvatarWithFrame(
-                            name = rankThree?.title ?: "3",
-                            avatarIndex = rankThree?.avatarIndex ?: 2,
-                            size = 30.dp,
-                            photoBorderWidth = 1.5.dp,
-                            photoBorderColor = Color(0xFFFB923C)
-                        )
+                        if (rankThree != null) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            AvatarWithFrame(
+                                name = rankThree.title,
+                                avatarIndex = rankThree.avatarIndex,
+                                size = 30.dp,
+                                photoBorderWidth = 1.5.dp,
+                                photoBorderColor = Color(0xFFFB923C)
+                            )
+                        }
                     }
                 }
             }
@@ -1171,7 +1123,6 @@ private fun CreateMomentSheet(
 
     var caption by rememberSaveable { mutableStateOf("") }
     var savedPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     val previewBitmap by produceState<Bitmap?>(initialValue = null, key1 = savedPhotoPath) {
         value = savedPhotoPath?.let { path ->
@@ -1193,44 +1144,6 @@ private fun CreateMomentSheet(
                     Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-    }
-
-    val cameraLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.TakePicture()
-    ) { captured ->
-        val uri = pendingCameraUri
-        if (captured && uri != null) {
-            coroutineScope.launch {
-                val path = withContext(Dispatchers.IO) {
-                    MomentImageHelper.persistUriToMomentFile(context, uri)
-                }
-                if (path != null) {
-                    savedPhotoPath = path
-                } else {
-                    Toast.makeText(context, "Camera photo save nahi ho payi", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-
-    fun launchCameraNow() {
-        val (_, uri) = MomentImageHelper.createTempCameraImage(context)
-        pendingCameraUri = uri
-        cameraLauncher.launch(uri)
-    }
-
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            launchCameraNow()
-        } else {
-            Toast.makeText(
-                context,
-                "Camera se photo lene ke liye Camera permission zaroori hai",
-                Toast.LENGTH_LONG
-            ).show()
         }
     }
 
@@ -1256,83 +1169,38 @@ private fun CreateMomentSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Gallery & Camera Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            // Gallery Button (Camera permission removed — voice-only app)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                shape = RoundedCornerShape(16.dp),
+                color = colors.statContainerBackground,
+                border = BorderStroke(1.dp, colors.cardBorder)
             ) {
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            galleryLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.statContainerBackground,
-                    border = BorderStroke(1.dp, colors.cardBorder)
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = null,
-                            tint = colors.accentPink,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Gallery se chuno",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            val granted = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.CAMERA
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (granted) {
-                                launchCameraNow()
-                            } else {
-                                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
-                            }
-                        },
-                    shape = RoundedCornerShape(16.dp),
-                    color = colors.statContainerBackground,
-                    border = BorderStroke(1.dp, colors.cardBorder)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CameraAlt,
-                            contentDescription = null,
-                            tint = colors.accentOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Camera se lo",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = null,
+                        tint = colors.accentPink,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Gallery se Photo chuno",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

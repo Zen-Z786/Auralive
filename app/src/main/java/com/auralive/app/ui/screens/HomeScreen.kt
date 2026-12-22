@@ -74,9 +74,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.BannerItem
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.UserProfile
 import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
@@ -148,7 +148,7 @@ fun HomeScreen(
                     onNotificationClick = {
                         Toast.makeText(
                             context,
-                            "Nayi notifications jald aayengi",
+                            "Abhi koi notification nahi hai",
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -188,12 +188,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            HomeBannerCarousel(banners = DummyData.banners)
+                            HomeBannerCarousel(banners = RoomCatalog.homeBanners)
                         }
 
                         item(span = { GridItemSpan(maxLineSpan) }) {
                             CategoryChipsRow(
-                                categories = DummyData.categories,
+                                categories = RoomCatalog.categories,
                                 selectedCategory = selectedCategory,
                                 onSelectCategory = { selectedCategory = it }
                             )
@@ -205,18 +205,7 @@ fun HomeScreen(
 
                         if (filteredRooms.isEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 36.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "Koi live room nahi mila, doosri category ya search try karo",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = colors.textSecondary
-                                    )
-                                }
+                                Spacer(modifier = Modifier.height(120.dp))
                             }
                         } else {
                             items(
@@ -328,7 +317,7 @@ private fun HomeTopBar(
                 }
             }
 
-            // Notification Bell Icon with Red Dot
+            // Notification Bell Icon (no fake red dot)
             Surface(
                 modifier = Modifier
                     .size(36.dp)
@@ -345,14 +334,6 @@ private fun HomeTopBar(
                         contentDescription = "Notifications",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = (-7).dp, y = 7.dp)
-                            .size(7.dp)
-                            .background(colors.error, CircleShape)
-                            .border(1.dp, colors.surface, CircleShape)
                     )
                 }
             }

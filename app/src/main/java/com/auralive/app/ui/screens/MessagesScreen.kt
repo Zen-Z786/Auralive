@@ -188,42 +188,8 @@ fun MessagesScreen(
                 }
 
                 if (threads.isEmpty()) {
-                    // Empty State when no chats exist
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 32.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(92.dp)
-                                .background(colors.statContainerBackground, CircleShape)
-                                .border(1.5.dp, colors.cardBorder, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
-                                contentDescription = null,
-                                tint = colors.accentPink,
-                                modifier = Modifier.size(44.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Text(
-                            text = "Abhi koi chat nahi hai, Discover se dost banao",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            textAlign = TextAlign.Center
-                        )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        AuraGradientButton(
-                            text = "Discover Par Jao",
-                            onClick = onDiscoverClick,
-                            modifier = Modifier.width(210.dp)
-                        )
-                    }
+                    // Clean empty space when no real chats exist
+                    Spacer(modifier = Modifier.fillMaxSize())
                 } else if (filteredThreads.isEmpty()) {
                     Box(
                         modifier = Modifier

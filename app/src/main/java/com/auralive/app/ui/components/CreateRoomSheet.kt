@@ -51,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.auralive.app.data.DummyData
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
 
@@ -71,7 +71,7 @@ fun CreateRoomSheet(
     val colors = AuraTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var roomName by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf(DummyData.createRoomCategories.first()) }
+    var selectedCategory by remember { mutableStateOf(RoomCatalog.createRoomCategories.first()) }
     var selectedGradientIndex by remember { mutableIntStateOf(0) }
     var isPasswordEnabled by remember { mutableStateOf(false) }
     var roomPassword by remember { mutableStateOf("") }
@@ -163,7 +163,7 @@ fun CreateRoomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                DummyData.roomCardGradients.forEachIndexed { index, gradient ->
+                RoomCatalog.roomCardGradients.forEachIndexed { index, gradient ->
                     val isSelected = index == selectedGradientIndex
                     Box(
                         modifier = Modifier
@@ -247,7 +247,7 @@ fun CreateRoomSheet(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                DummyData.createRoomCategories.forEach { category ->
+                RoomCatalog.createRoomCategories.forEach { category ->
                     val isSelected = category == selectedCategory
                     Surface(
                         modifier = Modifier

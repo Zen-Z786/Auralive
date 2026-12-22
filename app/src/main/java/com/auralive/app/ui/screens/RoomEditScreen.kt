@@ -63,8 +63,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.auralive.app.data.DummyData
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.RoomCatalog
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
@@ -236,7 +236,7 @@ fun RoomEditScreen(
                         RoomCirclePhoto(
                             photoPath = photoPath,
                             gradientIndex = gradientIndex,
-                            emoji = DummyData.emojiForCategory(category),
+                            emoji = RoomCatalog.emojiForCategory(category),
                             size = 70.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -275,7 +275,7 @@ fun RoomEditScreen(
                             }
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DummyData.roomCardGradients.forEachIndexed { idx, grad ->
+                                RoomCatalog.roomCardGradients.forEachIndexed { idx, grad ->
                                     val isSelected = photoPath == null && gradientIndex == idx
                                     Box(
                                         modifier = Modifier
@@ -545,8 +545,8 @@ fun RoomCirclePhoto(
     modifier: Modifier = Modifier
 ) {
     val colors = AuraTheme.colors
-    val gradientColors = DummyData.roomCardGradients[
-        gradientIndex.mod(DummyData.roomCardGradients.size)
+    val gradientColors = RoomCatalog.roomCardGradients[
+        gradientIndex.mod(RoomCatalog.roomCardGradients.size)
     ]
 
     val loadedBitmap by produceState<Bitmap?>(initialValue = null, key1 = photoPath) {

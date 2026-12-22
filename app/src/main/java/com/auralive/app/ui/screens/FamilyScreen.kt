@@ -78,12 +78,6 @@ private val FamilyDailyTasks = listOf(
     DailyFamilyTask("ft_4", "Aaj live room chat me 10 messages bhejo", 20)
 )
 
-private val SuggestedFamilies = listOf(
-    "Royal Singers",
-    "Shayari Lovers",
-    "Night Gamers"
-)
-
 @Composable
 fun FamilyScreen(
     familyState: FamilyState?,
@@ -430,6 +424,9 @@ fun FamilyScreen(
     }
 
     if (showJoinDialog) {
+        var joinName by remember { mutableStateOf("") }
+        var joinError by remember { mutableStateOf<String?>(null) }
+
         AlertDialog(
             onDismissRequest = { showJoinDialog = false },
             containerColor = colors.surface,
@@ -437,47 +434,38 @@ fun FamilyScreen(
             textContentColor = colors.textSecondary,
             title = { Text("Family Join Karo", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Kisi bhi open family par tap karke join karein:")
-                    SuggestedFamilies.forEach { famName ->
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable {
-                                    onCreateOrJoinFamily(famName)
-                                    showJoinDialog = false
-                                    Toast
-                                        .makeText(context, "$famName join ho gayi!", Toast.LENGTH_SHORT)
-                                        .show()
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            color = colors.statContainerBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = famName,
-                                    color = colors.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "Join",
-                                    color = colors.accentPink,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                    }
-                }
+                AuraInputField(
+                    value = joinName,
+                    onValueChange = {
+                        joinName = it
+                        joinError = null
+                    },
+                    label = "Family Name / ID",
+                    placeholder = "Family ka naam ya code daalo",
+                    isError = joinError != null,
+                    errorText = joinError
+                )
             },
             confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (joinName.trim().length < 2) {
+                            joinError = "Kam se kam 2 letters ka naam daalo"
+                        } else {
+                            onCreateOrJoinFamily(joinName.trim())
+                            showJoinDialog = false
+                            Toast
+                                .makeText(context, "${joinName.trim()} join ho gayi!", Toast.LENGTH_SHORT)
+                                .show()
+                        }
+                    }
+                ) {
+                    Text("Join", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
                 TextButton(onClick = { showJoinDialog = false }) {
-                    Text("Band Karo", color = colors.textSecondary)
+                    Text("Cancel", color = colors.textSecondary)
                 }
             }
         )
