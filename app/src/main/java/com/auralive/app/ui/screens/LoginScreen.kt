@@ -428,7 +428,7 @@ fun LoginScreen(
                         text = infoMessage.orEmpty(),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = colors.success
+                        color = colors.accentCyan
                     )
                 }
 
