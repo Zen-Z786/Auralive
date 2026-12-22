@@ -2,6 +2,7 @@ package com.auralive.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,10 +24,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -52,6 +58,14 @@ fun MusicPickerSheet(
     isPlaying: Boolean,
     isLoading: Boolean,
     hasAudioPermission: Boolean,
+    roomMusicTitle: String = "",
+    roomMusicArtist: String = "",
+    isRoomMusicPlaying: Boolean = false,
+    roomMusicStarter: String = "",
+    onPreviousSong: () -> Unit = {},
+    onTogglePlayPause: () -> Unit = {},
+    onNextSong: () -> Unit = {},
+    onStopSong: () -> Unit = {},
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onSelectSong: (LocalSong) -> Unit,
@@ -102,7 +116,92 @@ fun MusicPickerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+
+            val activeTitle = currentSong?.title ?: roomMusicTitle
+            val activeArtist = currentSong?.artist ?: roomMusicArtist
+            val activePlaying = if (currentSong != null) isPlaying else isRoomMusicPlaying
+            if (activeTitle.isNotBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = colors.statContainerBackground,
+                    border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .background(AuraPrimaryBrush, CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (activePlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                                contentDescription = null,
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = activeTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                            )
+                            Text(
+                                text = when {
+                                    currentSong != null -> activeArtist.ifBlank { "Playing in room" }
+                                    roomMusicStarter.isNotBlank() -> "$roomMusicStarter bajaa rahe hain"
+                                    else -> "Room me chal raha hai"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                        if (currentSong != null) {
+                            IconButton(onClick = onPreviousSong, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Pichhla Gaana",
+                                    tint = colors.textPrimary
+                                )
+                            }
+                            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play Pause",
+                                    tint = colors.accentPink
+                                )
+                            }
+                            IconButton(onClick = onNextSong, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipNext,
+                                    contentDescription = "Agla Gaana",
+                                    tint = colors.textPrimary
+                                )
+                            }
+                            IconButton(onClick = onStopSong, modifier = Modifier.size(32.dp)) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Music Stop Karo",
+                                    tint = colors.error
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             if (!hasAudioPermission) {
                 GlassCard(contentPadding = PaddingValues(16.dp)) {

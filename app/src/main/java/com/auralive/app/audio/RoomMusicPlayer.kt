@@ -119,6 +119,19 @@ class RoomMusicPlayer(
         playSong(all[nextIndex])
     }
 
+    fun playPrevious() {
+        val all = _songs.value
+        if (all.isEmpty()) return
+        val current = _currentSong.value
+        val prevIndex = if (current == null) {
+            all.lastIndex
+        } else {
+            val idx = all.indexOfFirst { it.id == current.id }
+            if (idx <= 0) all.lastIndex else idx - 1
+        }
+        playSong(all[prevIndex])
+    }
+
     fun setVolume(newVolume: Float) {
         val clamped = newVolume.coerceIn(0f, 1f)
         _volume.value = clamped

@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -73,9 +74,11 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Weekend
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -90,6 +93,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -193,6 +197,7 @@ fun RoomScreen(
     myEquippedFrameId: String? = null,
     currentSong: LocalSong?,
     isMusicPlaying: Boolean,
+    isMusicBarVisible: Boolean = true,
     musicVolume: Float,
     onSeatClick: (RoomSeat) -> Unit,
     onAudienceClick: (RoomParticipant) -> Unit,
@@ -203,9 +208,10 @@ fun RoomScreen(
     onSendChat: (String) -> Unit,
     onOpenGift: () -> Unit,
     onOpenMusic: () -> Unit,
+    onPreviousMusic: () -> Unit = {},
     onToggleMusicPlayPause: () -> Unit,
     onNextMusic: () -> Unit,
-    onStopMusic: () -> Unit,
+    onHideMusicBar: () -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
     onOpenRoomEdit: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -239,6 +245,8 @@ fun RoomScreen(
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showAudienceSheet by remember { mutableStateOf(false) }
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
+    var showMinimizeConfirm by remember { mutableStateOf(false) }
+    var showExitConfirm by remember { mutableStateOf(false) }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var rootSizePx by remember { mutableStateOf(Size.Zero) }
     var giftButtonCenterInRoot by remember { mutableStateOf<Offset?>(null) }
@@ -249,7 +257,7 @@ fun RoomScreen(
             showChatInput = false
             keyboardController?.hide()
         } else {
-            onMinimizeRoom()
+            showMinimizeConfirm = true
         }
     }
 
@@ -482,7 +490,7 @@ fun RoomScreen(
                                 .clip(CircleShape)
                                 .background(GlassPillDark)
                                 .border(0.7.dp, GlassBorderSubtle, CircleShape)
-                                .clickable(onClick = onMinimizeRoom),
+                                .clickable { showMinimizeConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
                             MinimizeArrowsIcon(
@@ -497,7 +505,7 @@ fun RoomScreen(
                                 .clip(CircleShape)
                                 .background(GlassPillDark)
                                 .border(0.7.dp, GlassBorderSubtle, CircleShape)
-                                .clickable(onClick = onLeaveRoom),
+                                .clickable { showExitConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
@@ -512,28 +520,71 @@ fun RoomScreen(
 
                 Spacer(modifier = Modifier.height(7.dp))
 
-                // Sub-row under Header Pill: Room Category/Seats pill on left, Audience Pill on right
+                // Sub-row under Header Pill: Clickable Music Status/Marquee Button on left, Room User Count Pill on right
+                val roomMusicTitle = currentSong?.title ?: room.activeMusicTitle
+                val roomMusicArtist = currentSong?.artist ?: room.activeMusicArtist
+                val hasActiveMusic = roomMusicTitle.isNotBlank()
+                val cleanArtist = roomMusicArtist.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
+                val slidingMusicLabel = if (hasActiveMusic) {
+                    if (cleanArtist.isNotBlank()) "$roomMusicTitle - $cleanArtist" else roomMusicTitle
+                } else {
+                    ""
+                }
+                val isPlayingNow = if (currentSong != null) isMusicPlaying else room.isMusicActive
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onOpenMusic),
                         shape = RoundedCornerShape(50),
                         color = GlassPillDark,
-                        border = BorderStroke(0.6.dp, GlassBorderSubtle)
-                    ) {
-                        Text(
-                            text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
-                            color = Color.White.copy(alpha = 0.86f),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        border = BorderStroke(
+                            0.7.dp,
+                            if (hasActiveMusic && isPlayingNow) colors.accentPink.copy(alpha = 0.7f) else GlassBorderSubtle
                         )
+                    ) {
+                        if (hasActiveMusic) {
+                            Row(
+                                modifier = Modifier
+                                    .widthIn(max = 210.dp)
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MusicNote,
+                                    contentDescription = "Music Window",
+                                    tint = if (isPlayingNow) SeatGoldSofa else colors.accentPink,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (isPlayingNow) slidingMusicLabel else "$slidingMusicLabel (Paused)",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
+                                color = Color.White.copy(alpha = 0.86f),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
 
-                    // Compact Audience Pill
+                    // Compact Room Users Count Pill (seats + audience)
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
@@ -548,13 +599,13 @@ fun RoomScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Groups,
-                                contentDescription = "Audience",
+                                contentDescription = "Room Users",
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = session.audience.size.toString(),
+                                text = session.totalPeopleCount.toString(),
                                 color = Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
@@ -735,8 +786,8 @@ fun RoomScreen(
                 }
             }
 
-            // Mini Music Player Bar (shown when a song is selected)
-            if (currentSong != null) {
+            // Mini Music Player Bar (X hides only the bar; music keeps playing until paused)
+            if (currentSong != null && isMusicBarVisible) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.surface,
@@ -771,7 +822,7 @@ fun RoomScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = colors.textPrimary,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                 )
                                 Text(
                                     text = currentSong.artist,
@@ -782,8 +833,18 @@ fun RoomScreen(
                                 )
                             }
                             IconButton(
+                                onClick = onPreviousMusic,
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SkipPrevious,
+                                    contentDescription = "Pichhla Gaana",
+                                    tint = colors.textPrimary
+                                )
+                            }
+                            IconButton(
                                 onClick = onToggleMusicPlayPause,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -793,7 +854,7 @@ fun RoomScreen(
                             }
                             IconButton(
                                 onClick = onNextMusic,
-                                modifier = Modifier.size(34.dp)
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SkipNext,
@@ -802,13 +863,13 @@ fun RoomScreen(
                                 )
                             }
                             IconButton(
-                                onClick = onStopMusic,
-                                modifier = Modifier.size(34.dp)
+                                onClick = onHideMusicBar,
+                                modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Music Band Karo",
-                                    tint = colors.error,
+                                    contentDescription = "Music Bar Chhupao",
+                                    tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -1104,8 +1165,11 @@ fun RoomScreen(
         }
     }
 
-    // Audience List Sheet (when tapping top-right Audience pill)
+    // Room Users List Sheet (when tapping top-right user count pill)
     if (showAudienceSheet) {
+        val allUsersInRoom = remember(session) {
+            (session.seats.mapNotNull { it.occupant } + session.audience).distinctBy { it.userId }
+        }
         ModalBottomSheet(
             onDismissRequest = { showAudienceSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -1119,15 +1183,15 @@ fun RoomScreen(
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "Audience (${session.audience.size})",
+                    text = "Room Users (${session.totalPeopleCount})",
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                if (session.audience.isEmpty()) {
+                if (allUsersInRoom.isEmpty()) {
                     Text(
-                        text = "Sabhi log mic seats par baithe hain",
+                        text = "Abhi room me koi user nahi hai",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(vertical = 20.dp)
@@ -1139,7 +1203,8 @@ fun RoomScreen(
                             .heightIn(max = 300.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(session.audience, key = { it.userId }) { listener ->
+                        items(allUsersInRoom, key = { it.userId }) { listener ->
+                            val seatNo = session.seatNumberOf(listener.userId)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1166,7 +1231,11 @@ fun RoomScreen(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "UID: ${listener.uid}",
+                                        text = if (seatNo != null) {
+                                            "UID: ${listener.uid} • Seat $seatNo"
+                                        } else {
+                                            "UID: ${listener.uid} • Audience"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary
                                     )
@@ -1763,6 +1832,72 @@ fun RoomScreen(
                 Spacer(modifier = Modifier.height(18.dp))
             }
         }
+    }
+
+    if (showMinimizeConfirm) {
+        AlertDialog(
+            onDismissRequest = { showMinimizeConfirm = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = "Room Minimize Karein?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("Kya aap room ko minimize karke floating window me chalana chahte hain?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMinimizeConfirm = false
+                        onMinimizeRoom()
+                    }
+                ) {
+                    Text("Haan, Minimize Karo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMinimizeConfirm = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showExitConfirm) {
+        AlertDialog(
+            onDismissRequest = { showExitConfirm = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = "Room se Exit Karein?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text("Kya aap sach me room se bahar nikalna chahte hain?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showExitConfirm = false
+                        onLeaveRoom()
+                    }
+                ) {
+                    Text("Haan, Exit Karo", color = colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showExitConfirm = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 

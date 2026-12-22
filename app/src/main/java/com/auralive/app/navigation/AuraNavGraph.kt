@@ -289,6 +289,7 @@ fun AuraNavGraph(
     var inviteTargetSeatNumber by remember { mutableStateOf<Int?>(null) }
     var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
     var showMusicPickerSheet by remember { mutableStateOf(false) }
+    var isMusicBarVisible by remember { mutableStateOf(true) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showGiftSheet by remember { mutableStateOf(false) }
     var showGiftLowDiamondDialog by remember { mutableStateOf(false) }
@@ -503,6 +504,9 @@ fun AuraNavGraph(
                 val merged = (remoteRooms + rooms.filter { local -> remoteRooms.none { it.id == local.id } })
                     .distinctBy { it.id }
                 rooms = merged
+                merged.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
+                    roomController.syncRoomMetadata(latestRoom)
+                }
                 coroutineScope.launch {
                     userPreferences.replaceSavedRooms(merged)
                     modMap.forEach { (rid, mod) ->
@@ -580,13 +584,55 @@ fun AuraNavGraph(
         }
     }
 
+    LaunchedEffect(
+        currentSong?.id,
+        currentSong?.title,
+        currentSong?.artist,
+        isMusicPlaying,
+        activeRoomSession?.room?.id
+    ) {
+        val room = activeRoomSession?.room ?: return@LaunchedEffect
+        val song = currentSong
+        if (song != null) {
+            val starter = currentProfile.name.ifBlank { "Host" }
+            roomController.updateRoomMusic(
+                title = song.title,
+                artist = song.artist,
+                isPlaying = isMusicPlaying,
+                startedBy = starter
+            )
+            FirebaseRoomRepository.setRoomMusicState(
+                context = context,
+                roomId = room.id,
+                title = song.title,
+                artist = song.artist,
+                isPlaying = isMusicPlaying,
+                startedBy = starter
+            )
+        }
+    }
+
     fun closeActiveRoomCompletely() {
         val wasInRoom = latestRoute == Screen.Room.route ||
             latestRoute == Screen.RoomSettings.route ||
             latestRoute == Screen.RoomEdit.route
+        val closingRoomId = activeRoomSession?.room?.id
         deactivateOwnedRoomIfNeeded(roomController.session.value)
+        if (closingRoomId != null && currentSong != null) {
+            coroutineScope.launch {
+                FirebaseRoomRepository.setRoomMusicState(
+                    context = context,
+                    roomId = closingRoomId,
+                    title = "",
+                    artist = "",
+                    isPlaying = false,
+                    startedBy = ""
+                )
+            }
+        }
         roomController.leaveRoom()
         musicPlayer.stopAndClear()
+        isMusicBarVisible = true
         selectedParticipant = null
         selectedEmptySeat = null
         inviteTargetSeatNumber = null
@@ -1508,6 +1554,7 @@ fun AuraNavGraph(
                     myEquippedFrameId = currentProfile.equippedFrameId,
                     currentSong = currentSong,
                     isMusicPlaying = isMusicPlaying,
+                    isMusicBarVisible = isMusicBarVisible,
                     musicVolume = musicVolume,
                     onSeatClick = { seat ->
                         when (val result = roomController.tapSeat(seat.seatNumber)) {
@@ -1572,11 +1619,21 @@ fun AuraNavGraph(
                         } else if (!granted) {
                             audioPermissionLauncher.launch(audioPermission)
                         }
+                        if (currentSong != null) {
+                            isMusicBarVisible = true
+                        }
                         showMusicPickerSheet = true
                     },
+                    onPreviousMusic = {
+                        isMusicBarVisible = true
+                        musicPlayer.playPrevious()
+                    },
                     onToggleMusicPlayPause = { musicPlayer.togglePlayPause() },
-                    onNextMusic = { musicPlayer.playNext() },
-                    onStopMusic = { musicPlayer.stopAndClear() },
+                    onNextMusic = {
+                        isMusicBarVisible = true
+                        musicPlayer.playNext()
+                    },
+                    onHideMusicBar = { isMusicBarVisible = false },
                     onMusicVolumeChange = { vol -> musicPlayer.setVolume(vol) },
                     onOpenRoomEdit = {
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
@@ -2231,12 +2288,48 @@ fun AuraNavGraph(
     }
 
     if (showMusicPickerSheet) {
+        val activeRoom = activeRoomSession?.room
         MusicPickerSheet(
             songs = songs,
             currentSong = currentSong,
             isPlaying = isMusicPlaying,
             isLoading = isLoadingSongs,
             hasAudioPermission = hasAudioPermission,
+            roomMusicTitle = activeRoom?.activeMusicTitle.orEmpty(),
+            roomMusicArtist = activeRoom?.activeMusicArtist.orEmpty(),
+            isRoomMusicPlaying = activeRoom?.isMusicActive ?: false,
+            roomMusicStarter = activeRoom?.musicStartedBy.orEmpty(),
+            onPreviousSong = {
+                isMusicBarVisible = true
+                musicPlayer.playPrevious()
+            },
+            onTogglePlayPause = { musicPlayer.togglePlayPause() },
+            onNextSong = {
+                isMusicBarVisible = true
+                musicPlayer.playNext()
+            },
+            onStopSong = {
+                musicPlayer.stopAndClear()
+                roomController.updateRoomMusic(
+                    title = "",
+                    artist = "",
+                    isPlaying = false,
+                    startedBy = ""
+                )
+                val rid = activeRoom?.id
+                if (rid != null) {
+                    coroutineScope.launch {
+                        FirebaseRoomRepository.setRoomMusicState(
+                            context = context,
+                            roomId = rid,
+                            title = "",
+                            artist = "",
+                            isPlaying = false,
+                            startedBy = ""
+                        )
+                    }
+                }
+            },
             onRequestPermission = { audioPermissionLauncher.launch(audioPermission) },
             onOpenAppSettings = {
                 val intent = Intent(
@@ -2245,7 +2338,10 @@ fun AuraNavGraph(
                 )
                 context.startActivity(intent)
             },
-            onSelectSong = { song -> musicPlayer.playSong(song) },
+            onSelectSong = { song ->
+                isMusicBarVisible = true
+                musicPlayer.playSong(song)
+            },
             onDismiss = { showMusicPickerSheet = false }
         )
     }

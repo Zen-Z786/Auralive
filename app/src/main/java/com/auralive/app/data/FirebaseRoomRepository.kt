@@ -126,6 +126,10 @@ object FirebaseRoomRepository {
             "isPrivateRoom" to room.isPrivateRoom,
             "isLive" to room.isLive,
             "listenerCount" to if (room.isLive) room.listenerCount else "0",
+            "activeMusicTitle" to room.activeMusicTitle,
+            "activeMusicArtist" to room.activeMusicArtist,
+            "isMusicActive" to room.isMusicActive,
+            "musicStartedBy" to room.musicStartedBy,
             "adminIds" to moderation.adminIds.toList(),
             "joinedMemberIds" to moderation.joinedMemberIds.toList(),
             "members" to membersPayload,
@@ -204,6 +208,28 @@ object FirebaseRoomRepository {
                 "adminIds" to moderation.adminIds.toList(),
                 "joinedMemberIds" to moderation.joinedMemberIds.toList(),
                 "blockedUsers" to blockedPayload,
+                "updatedAt" to ServerValue.TIMESTAMP
+            )
+            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun setRoomMusicState(
+        context: Context,
+        roomId: String,
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        startedBy: String
+    ) {
+        val db = getDatabase(context) ?: return
+        try {
+            val updates = mapOf<String, Any?>(
+                "activeMusicTitle" to title,
+                "activeMusicArtist" to artist,
+                "isMusicActive" to isPlaying,
+                "musicStartedBy" to startedBy,
                 "updatedAt" to ServerValue.TIMESTAMP
             )
             db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
@@ -365,7 +391,11 @@ object FirebaseRoomRepository {
                 seatPermission = child.child("seatPermission").getValue(String::class.java).orEmpty().ifBlank { "Sab" },
                 micPermission = child.child("micPermission").getValue(String::class.java).orEmpty().ifBlank { "Sab" },
                 isPrivateRoom = child.child("isPrivateRoom").getValue(Boolean::class.java) ?: false,
-                hostFrameId = frameRaw.ifBlank { null }
+                hostFrameId = frameRaw.ifBlank { null },
+                activeMusicTitle = child.child("activeMusicTitle").getValue(String::class.java).orEmpty(),
+                activeMusicArtist = child.child("activeMusicArtist").getValue(String::class.java).orEmpty(),
+                isMusicActive = child.child("isMusicActive").getValue(Boolean::class.java) ?: false,
+                musicStartedBy = child.child("musicStartedBy").getValue(String::class.java).orEmpty()
             )
             rooms.add(room)
 

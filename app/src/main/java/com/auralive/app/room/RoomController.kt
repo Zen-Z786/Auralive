@@ -667,6 +667,36 @@ class RoomController(
         )
     }
 
+    fun syncRoomMetadata(remoteRoom: LiveRoom) {
+        val current = _session.value ?: return
+        if (current.room.id != remoteRoom.id) return
+        _session.value = current.copy(
+            room = current.room.copy(
+                activeMusicTitle = remoteRoom.activeMusicTitle,
+                activeMusicArtist = remoteRoom.activeMusicArtist,
+                isMusicActive = remoteRoom.isMusicActive,
+                musicStartedBy = remoteRoom.musicStartedBy
+            )
+        )
+    }
+
+    fun updateRoomMusic(
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        startedBy: String
+    ) {
+        val current = _session.value ?: return
+        _session.value = current.copy(
+            room = current.room.copy(
+                activeMusicTitle = title,
+                activeMusicArtist = artist,
+                isMusicActive = isPlaying,
+                musicStartedBy = startedBy
+            )
+        )
+    }
+
     fun postGiftMessage(
         senderName: String,
         gift: RoomGift,

@@ -39,7 +39,11 @@ data class LiveRoom(
     val seatPermission: String = "Sab",
     val micPermission: String = "Sab",
     val isPrivateRoom: Boolean = false,
-    val hostFrameId: String? = null
+    val hostFrameId: String? = null,
+    val activeMusicTitle: String = "",
+    val activeMusicArtist: String = "",
+    val isMusicActive: Boolean = false,
+    val musicStartedBy: String = ""
 )
 
 data class DiscoverUser(
