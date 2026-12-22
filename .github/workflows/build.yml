@@ -1,4 +1,4 @@
-name: Build Aura Live Debug APK
+name: Build Aura Live APK
 
 on:
   push:
@@ -39,21 +39,74 @@ jobs:
             echo "Decoded google-services.json from secret."
           fi
 
-      - name: Build Debug APK
+      - name: Build Debug and Release APKs
         env:
           KEYSTORE_FILE: ${{ github.workspace }}/app/auralive-signing.jks
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug assembleRelease --no-daemon
 
-      - name: Verify APK Signing Certificate SHA-1
+      - name: Measure APK Sizes & Inspect Native Dependencies
+        run: |
+          python3 - <<'EOF'
+          import zipfile, os
+          from collections import defaultdict
+
+          for label, path in [
+              ("DEBUG APK", "app/build/outputs/apk/debug/app-debug.apk"),
+              ("RELEASE APK (minified + shrunk)", "app/build/outputs/apk/release/app-release.apk"),
+          ]:
+              size_b = os.path.getsize(path)
+              print(f"\n=== {label}: {size_b / (1024 * 1024):.2f} MB ({size_b} bytes) ===")
+              cats = defaultdict(int)
+              abis = defaultdict(int)
+              libs = defaultdict(int)
+              with zipfile.ZipFile(path) as z:
+                  for i in z.infolist():
+                      c = i.compress_size
+                      fn = i.filename
+                      if fn.startswith("lib/"):
+                          parts = fn.split("/")
+                          cats["native libs (lib/)"] += c
+                          if len(parts) > 1:
+                              abis[parts[1]] += c
+                          libs[parts[-1]] += c
+                      elif fn.startswith("assets/"):
+                          cats["assets/"] += c
+                      elif fn.endswith(".dex"):
+                          cats["classes*.dex"] += c
+                      elif fn.startswith("res/"):
+                          cats["res/"] += c
+                      else:
+                          cats["other (arsc, manifest, meta)"] += c
+              for k, v in sorted(cats.items(), key=lambda x: -x[1]):
+                  print(f"  {k}: {v/(1024*1024):.2f} MB")
+              print("  ABIs:", {k: f"{v/(1024*1024):.2f} MB" for k, v in sorted(abis.items())})
+              print("  Top .so:", [(k, f"{v/(1024*1024):.2f} MB") for k, v in sorted(libs.items(), key=lambda x: -x[1])[:10]])
+          EOF
+          mkdir -p /tmp/so_check
+          unzip -p app/build/outputs/apk/release/app-release.apk lib/arm64-v8a/libagora-rtc-sdk.so > /tmp/so_check/libagora-rtc-sdk.so
+          echo "=== Dynamic NEEDED libs of libagora-rtc-sdk.so ==="
+          readelf -d /tmp/so_check/libagora-rtc-sdk.so | grep NEEDED || true
+          rm -rf /tmp/so_check
+
+      - name: Verify APK Signing Certificates
         run: |
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          echo "--- Debug APK ---"
           "$APKSIGNER" verify --print-certs app/build/outputs/apk/debug/app-debug.apk
+          echo "--- Release APK ---"
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: auralive-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auralive-release-apk
+          path: app/build/outputs/apk/release/app-release.apk

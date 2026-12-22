@@ -16,6 +16,10 @@ android {
         versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters "arm64-v8a", "armeabi-v7a"
+        }
     }
 
     signingConfigs {
@@ -43,7 +47,8 @@ android {
             if (signingConfigs.findByName("auralive") != null) {
                 signingConfig signingConfigs.auralive
             }
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
@@ -63,6 +68,18 @@ android {
 
     androidResources {
         noCompress += ["webp", "svga", "mp4"]
+    }
+
+    packaging {
+        jniLibs {
+            excludes += [
+                "**/libagora_lip_sync_extension.so",
+                "**/libagora_spatial_audio_extension.so",
+                "**/libagora_audio_beauty_extension.so",
+                "**/libagora_ai_echo_cancellation_extension.so",
+                "**/libagora_ai_noise_suppression_extension.so"
+            ]
+        }
     }
 }
 
