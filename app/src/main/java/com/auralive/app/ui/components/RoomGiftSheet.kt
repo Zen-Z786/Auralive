@@ -186,7 +186,11 @@ fun RoomGiftSheet(
                     }
                     val displayAvatarIndex = if (isMe) profile.avatarIndex else occupant.avatarIndex
                     val displayAvatarUrl = if (isMe) profile.avatarUrl else occupant.avatarUrl
-                    val displaySvga = if (isMe) myEquippedSvga else null
+                    val displaySvga = if (isMe) {
+                        myEquippedSvga
+                    } else {
+                        occupant.frameId?.let { ProfileStoreData.frameSvgaForId(it) }
+                    }
 
                     Column(
                         modifier = Modifier

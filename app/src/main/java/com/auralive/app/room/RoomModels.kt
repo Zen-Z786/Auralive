@@ -14,6 +14,7 @@ data class RoomParticipant(
     val uid: String,
     val avatarIndex: Int,
     val avatarUrl: String = "",
+    val frameId: String? = null,
     val role: RoomRole,
     val isMicOn: Boolean = false,
     val isMutedByMod: Boolean = false

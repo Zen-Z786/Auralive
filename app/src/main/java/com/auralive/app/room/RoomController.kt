@@ -44,9 +44,11 @@ class RoomController(
             return
         }
 
-        val isLocalOwner = room.ownerId == LOCAL_USER_ID || room.isUserCreated
         val myName = currentUser.name.ifBlank { runtimeStr("You", "आप") }
         val myUid = currentUser.uid.ifBlank { "1001" }
+        val isLocalOwner = room.ownerId == LOCAL_USER_ID ||
+            (myUid.isNotBlank() && room.ownerUid == myUid) ||
+            room.isUserCreated
 
         // User enters every room as Audience with Mic OFF and all seats empty.
         val meParticipant = RoomParticipant(
@@ -55,6 +57,7 @@ class RoomController(
             uid = myUid,
             avatarIndex = currentUser.avatarIndex,
             avatarUrl = currentUser.avatarUrl,
+            frameId = currentUser.equippedFrameId,
             role = when {
                 isLocalOwner -> RoomRole.OWNER
                 savedAdmins.contains(LOCAL_USER_ID) -> RoomRole.ADMIN
@@ -751,6 +754,42 @@ class RoomController(
         val current = _session.value ?: return null
         val updatedRoom = current.room.copy(wallpaperUrl = wallpaperUrl)
         _session.value = current.copy(room = updatedRoom)
+        return updatedRoom
+    }
+
+    fun updateLocalUserProfile(profile: UserProfile): LiveRoom? {
+        val current = _session.value ?: return null
+        val cleanName = profile.name.ifBlank { runtimeStr("You", "आप") }
+        fun patch(p: RoomParticipant): RoomParticipant =
+            if (p.userId == LOCAL_USER_ID) {
+                p.copy(
+                    name = cleanName,
+                    uid = profile.uid.ifBlank { p.uid },
+                    avatarIndex = profile.avatarIndex,
+                    avatarUrl = profile.avatarUrl,
+                    frameId = profile.equippedFrameId
+                )
+            } else {
+                p
+            }
+
+        val isOwner = current.roleOf(LOCAL_USER_ID) == RoomRole.OWNER
+        val updatedRoom = if (isOwner) {
+            current.room.copy(
+                hostName = cleanName,
+                hostAvatarIndex = profile.avatarIndex,
+                hostAvatarUrl = profile.avatarUrl,
+                hostFrameId = profile.equippedFrameId
+            )
+        } else {
+            current.room
+        }
+        _session.value = current.copy(
+            room = updatedRoom,
+            seats = current.seats.map { s -> s.copy(occupant = s.occupant?.let(::patch)) },
+            audience = current.audience.map(::patch),
+            savedMembers = current.savedMembers.map(::patch)
+        )
         return updatedRoom
     }
 

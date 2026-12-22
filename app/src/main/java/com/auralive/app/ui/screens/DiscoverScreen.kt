@@ -404,6 +404,7 @@ fun DiscoverScreen(
                                         post.copy(
                                             authorName = currentProfile.name.ifBlank { post.authorName },
                                             authorAvatarIndex = currentProfile.avatarIndex,
+                                            authorAvatarUrl = currentProfile.avatarUrl,
                                             authorLevel = currentProfile.level,
                                             authorFrameId = currentProfile.equippedFrameId
                                         )

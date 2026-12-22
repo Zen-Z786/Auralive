@@ -384,9 +384,20 @@ fun AnimatedWebpFrameOverlay(
 ) {
     val context = LocalContext.current
     val imageLoader = remember(context) { AuraFrameImageLoader.get(context) }
-    val request = remember(context, assetFileName) {
+    val cleanSource = assetFileName.trim()
+    val modelData = remember(cleanSource) {
+        when {
+            cleanSource.startsWith("http://", ignoreCase = true) ||
+                cleanSource.startsWith("https://", ignoreCase = true) ||
+                cleanSource.startsWith("file://", ignoreCase = true) ||
+                cleanSource.startsWith("content://", ignoreCase = true) -> cleanSource
+            cleanSource.startsWith("/") -> java.io.File(cleanSource)
+            else -> "file:///android_asset/${cleanSource.removePrefix("assets/")}"
+        }
+    }
+    val request = remember(context, modelData) {
         ImageRequest.Builder(context)
-            .data("file:///android_asset/$assetFileName")
+            .data(modelData)
             .allowHardware(false)
             .build()
     }

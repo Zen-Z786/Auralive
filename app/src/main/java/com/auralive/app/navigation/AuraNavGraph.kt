@@ -602,6 +602,23 @@ fun AuraNavGraph(
         }
     }
 
+    fun syncEquippedFrameEverywhere(nextFrameId: String?) {
+        val patchedProfile = currentProfile.copy(equippedFrameId = nextFrameId)
+        roomController.updateLocalUserProfile(patchedProfile)
+        findMyRoom()?.let { ownedRoom ->
+            persistRoomChanges(ownedRoom.copy(hostFrameId = nextFrameId))
+        }
+        coroutineScope.launch {
+            FirebaseRoomRepository.saveUserProfile(
+                context = context,
+                ownerUid = patchedProfile.uid.ifBlank { "1001" },
+                name = patchedProfile.name,
+                avatarUrl = patchedProfile.avatarUrl,
+                equippedFrameId = nextFrameId.orEmpty()
+            )
+        }
+    }
+
     LaunchedEffect(
         currentSong?.id,
         currentSong?.title,
@@ -919,16 +936,27 @@ fun AuraNavGraph(
                 LoginScreen(
                     onAuthSuccess = { email, displayName, method, isNewUser ->
                         coroutineScope.launch {
-                            if (!isNewUser && displayName.isNotBlank()) {
+                            val remoteUser = FirebaseRoomRepository.fetchUserProfile(context)
+                            val resolvedName = remoteUser?.name?.ifBlank { displayName } ?: displayName
+                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null } ?: "1001"
+                            val resolvedAvatarUrl = remoteUser?.avatarUrl.orEmpty()
+                            if (!isNewUser && resolvedName.isNotBlank()) {
                                 userPreferences.saveProfile(
                                     email = email,
                                     loginMethod = method,
-                                    name = displayName,
+                                    name = resolvedName,
                                     bio = "",
                                     interests = emptySet(),
                                     avatarIndex = 0,
-                                    existingUid = "1001"
+                                    avatarUrl = resolvedAvatarUrl.ifBlank { null },
+                                    existingUid = resolvedUid
                                 )
+                                remoteUser?.myRoomId?.takeIf { it.isNotBlank() }?.let { rid ->
+                                    userPreferences.setMyRoomId(rid)
+                                }
+                                remoteUser?.equippedFrameId?.takeIf { it.isNotBlank() }?.let { fid ->
+                                    userPreferences.equipFrameById(fid)
+                                }
                                 navController.navigate(Screen.Home.route) {
                                     popUpTo(0) { inclusive = true }
                                 }
@@ -938,7 +966,7 @@ fun AuraNavGraph(
                                         email = email,
                                         method = method,
                                         edit = false,
-                                        name = displayName
+                                        name = resolvedName
                                     )
                                 )
                             }
@@ -989,7 +1017,12 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onSaveProfile = { name, bio, interests, avatarIndex, avatarUrl ->
                         coroutineScope.launch {
-                            val resolvedUid = if (isEdit) currentProfile.uid else "1001"
+                            val remoteUser = if (isEdit) null else FirebaseRoomRepository.fetchUserProfile(context)
+                            val resolvedUid = if (isEdit) {
+                                currentProfile.uid.ifBlank { "1001" }
+                            } else {
+                                remoteUser?.ownerUid?.ifBlank { null } ?: "1001"
+                            }
                             userPreferences.saveProfile(
                                 email = if (isEdit) currentProfile.email else email,
                                 loginMethod = if (isEdit) currentProfile.loginMethod else method,
@@ -1000,17 +1033,31 @@ fun AuraNavGraph(
                                 avatarUrl = avatarUrl,
                                 existingUid = resolvedUid
                             )
+                            remoteUser?.myRoomId?.takeIf { it.isNotBlank() }?.let { rid ->
+                                userPreferences.setMyRoomId(rid)
+                            }
                             FirebaseRoomRepository.saveUserProfile(
                                 context = context,
                                 ownerUid = resolvedUid,
                                 name = name,
-                                avatarUrl = avatarUrl
+                                avatarUrl = avatarUrl,
+                                equippedFrameId = currentProfile.equippedFrameId
+                            )
+                            roomController.updateLocalUserProfile(
+                                currentProfile.copy(
+                                    name = name,
+                                    bio = bio,
+                                    uid = resolvedUid,
+                                    avatarIndex = avatarIndex,
+                                    avatarUrl = avatarUrl
+                                )
                             )
                             findMyRoom()?.let { ownedRoom ->
                                 val updatedOwned = ownedRoom.copy(
                                     hostName = name,
                                     hostAvatarIndex = avatarIndex,
-                                    hostAvatarUrl = avatarUrl
+                                    hostAvatarUrl = avatarUrl,
+                                    hostFrameId = currentProfile.equippedFrameId
                                 )
                                 persistRoomChanges(updatedOwned)
                             }
@@ -1035,7 +1082,17 @@ fun AuraNavGraph(
                     gridState = homeGridState,
                     unreadMessagesCount = unreadChatsCount,
                     onRefreshRooms = {
-                        rooms = rooms.shuffled()
+                        coroutineScope.launch {
+                            val snap = FirebaseRoomRepository.fetchSnapshot(context, currentProfile.uid)
+                            if (snap != null && snap.rooms.isNotEmpty()) {
+                                val merged = (snap.rooms + rooms.filter { local -> snap.rooms.none { it.id == local.id } })
+                                    .distinctBy { it.id }
+                                rooms = merged
+                                userPreferences.replaceSavedRooms(merged)
+                            } else {
+                                rooms = rooms.shuffled()
+                            }
+                        }
                     },
                     onRoomClick = { room -> joinRoomWithChecks(room) },
                     onOpenSearch = {
@@ -1350,13 +1407,18 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onBuyVip = { tier ->
                         coroutineScope.launch {
-                            userPreferences.purchaseVip(tier)
+                            val bought = userPreferences.purchaseVip(tier)
+                            if (bought) {
+                                syncEquippedFrameEverywhere(tier.frameItemId)
+                            }
                         }
                     },
                     onEquipFrame = { frameId ->
+                        val nextFrameId = if (currentProfile.equippedFrameId == frameId) null else frameId
                         coroutineScope.launch {
                             userPreferences.equipFrameById(frameId)
                         }
+                        syncEquippedFrameEverywhere(nextFrameId)
                     },
                     onOpenWallet = {
                         navController.navigate(Screen.Wallet.route)
@@ -1397,11 +1459,17 @@ fun AuraNavGraph(
                         coroutineScope.launch {
                             userPreferences.equipBackpackItem(item)
                         }
+                        if (item.category == com.auralive.app.data.ShopCategory.FRAME) {
+                            val nextFrameId = if (currentProfile.equippedFrameId == item.id) null else item.id
+                            syncEquippedFrameEverywhere(nextFrameId)
+                        }
                     },
                     onEquipFrame = { frameId ->
+                        val nextFrameId = if (currentProfile.equippedFrameId == frameId) null else frameId
                         coroutineScope.launch {
                             userPreferences.equipFrameById(frameId)
                         }
+                        syncEquippedFrameEverywhere(nextFrameId)
                     },
                     onOpenShop = {
                         navController.navigate(Screen.Shop.route) {
@@ -1820,7 +1888,11 @@ fun AuraNavGraph(
                             persistRoomChanges(updated)
                             Toast.makeText(
                                 context,
-                                if (isPrivate) "Room Private kar diya gaya" else "Room Public kar diya gaya",
+                                if (isPrivate) {
+                                    runtimeStr("Room set to Private", "रूम प्राइवेट कर दिया गया")
+                                } else {
+                                    runtimeStr("Room set to Public", "रूम पब्लिक कर दिया गया")
+                                },
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -2609,6 +2681,7 @@ fun AuraNavGraph(
                     uid = myUid,
                     avatarIndex = currentProfile.avatarIndex,
                     avatarUrl = currentProfile.avatarUrl,
+                    frameId = currentProfile.equippedFrameId,
                     role = RoomRole.OWNER,
                     isMicOn = false
                 )

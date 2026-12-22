@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.view.ViewGroup
 import android.widget.ImageView
 import androidx.compose.foundation.Image
 import androidx.compose.material3.Text
@@ -12,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,7 +42,6 @@ import java.util.zip.ZipInputStream
 object AuraSvgaParser {
     @Volatile
     private var initialized = false
-    val entityCache = ConcurrentHashMap<String, SVGAVideoEntity>()
     val iconCache = ConcurrentHashMap<String, ImageBitmap>()
 
     fun get(context: Context): SVGAParser {
@@ -208,19 +209,12 @@ fun SvgaFrameView(
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var videoEntity by remember(cleanSource) {
-        mutableStateOf<SVGAVideoEntity?>(AuraSvgaParser.entityCache[cleanSource])
+        mutableStateOf<SVGAVideoEntity?>(null)
     }
 
     DisposableEffect(cleanSource) {
         var isCancelled = false
         var cancelNetwork: (() -> Unit)? = null
-        val cached = AuraSvgaParser.entityCache[cleanSource]
-        if (cached != null) {
-            videoEntity = cached
-            return@DisposableEffect onDispose {
-                isCancelled = true
-            }
-        }
         videoEntity = null
 
         fun dispatchError() {
@@ -234,7 +228,6 @@ fun SvgaFrameView(
 
         val callback = object : SVGAParser.ParseCompletion {
             override fun onComplete(videoItem: SVGAVideoEntity) {
-                AuraSvgaParser.entityCache[cleanSource] = videoItem
                 mainHandler.post {
                     if (!isCancelled) {
                         videoEntity = videoItem
@@ -325,61 +318,67 @@ fun SvgaFrameView(
     }
 
     val entity = videoEntity ?: return
-    var svgaViewRef by remember { mutableStateOf<SVGAImageView?>(null) }
+    key(cleanSource, entity) {
+        var svgaViewRef by remember { mutableStateOf<SVGAImageView?>(null) }
 
-    DisposableEffect(entity) {
-        onDispose {
-            svgaViewRef?.let { view ->
-                try {
-                    view.stopAnimation(true)
-                    view.clear()
-                } catch (_: Throwable) {
-                }
-            }
-        }
-    }
-
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            SVGAImageView(ctx).apply {
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                this.loops = loops
-                clearsAfterStop = false
-                clearsAfterDetached = false
-                isClickable = false
-                isFocusable = false
-                alpha = 1f
-                elevation = 0f
-                clearColorFilter()
-                setBackgroundColor(android.graphics.Color.TRANSPARENT)
-                callback = object : SVGACallback {
-                    override fun onPause() = Unit
-                    override fun onFinished() {
-                        mainHandler.post {
-                            latestOnFinished?.invoke()
-                        }
+        DisposableEffect(cleanSource, entity) {
+            onDispose {
+                svgaViewRef?.let { view ->
+                    try {
+                        view.stopAnimation(true)
+                        view.clear()
+                    } catch (_: Throwable) {
                     }
-                    override fun onRepeat() = Unit
-                    override fun onStep(frame: Int, percentage: Double) = Unit
                 }
-                svgaViewRef = this
-            }
-        },
-        update = { view ->
-            svgaViewRef = view
-            try {
-                if (view.tag !== entity) {
-                    view.tag = entity
-                    view.loops = loops
-                    view.setVideoItem(entity)
-                    view.startAnimation()
-                } else if (loops == 0 && !view.isAnimating) {
-                    view.startAnimation()
-                }
-            } catch (_: Throwable) {
-                latestOnError?.invoke(cleanSource)
             }
         }
-    )
+
+        AndroidView(
+            modifier = modifier,
+            factory = { ctx ->
+                SVGAImageView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    this.loops = loops
+                    clearsAfterStop = false
+                    clearsAfterDetached = false
+                    isClickable = false
+                    isFocusable = false
+                    alpha = 1f
+                    elevation = 0f
+                    clearColorFilter()
+                    setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                    callback = object : SVGACallback {
+                        override fun onPause() = Unit
+                        override fun onFinished() {
+                            mainHandler.post {
+                                latestOnFinished?.invoke()
+                            }
+                        }
+                        override fun onRepeat() = Unit
+                        override fun onStep(frame: Int, percentage: Double) = Unit
+                    }
+                    svgaViewRef = this
+                }
+            },
+            update = { view ->
+                svgaViewRef = view
+                try {
+                    if (view.tag !== entity) {
+                        view.tag = entity
+                        view.loops = loops
+                        view.setVideoItem(entity)
+                        view.startAnimation()
+                    } else if (loops == 0 && !view.isAnimating) {
+                        view.startAnimation()
+                    }
+                } catch (_: Throwable) {
+                    latestOnError?.invoke(cleanSource)
+                }
+            }
+        )
+    }
 }

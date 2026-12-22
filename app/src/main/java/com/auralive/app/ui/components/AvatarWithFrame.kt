@@ -70,9 +70,9 @@ fun AvatarWithFrame(
         .joinToString("") { it.first().uppercaseChar().toString() }
         .ifBlank { "AL" }
 
-    // Circular photo is smaller (66%) than the outer frame container (100%) so SVGA wings/rings
+    // Circular photo is 62% of the outer frame container (100%) so animated WebP/SVGA wings/rings
     // sit cleanly around and outside the photo without cutting off.
-    val photoSize = if (hasFrame) size * 0.66f else size * 0.88f
+    val photoSize = if (hasFrame) size * 0.62f else size * 0.88f
 
     Box(
         modifier = modifier
@@ -138,13 +138,23 @@ fun AvatarWithFrame(
                 }
             }
 
-            // Layer 2 (Top): Larger transparent-center SVGA frame overlay
-            SvgaFrameView(
-                svgaSource = svgaSource,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(2f)
-            )
+            // Layer 2 (Top): Larger transparent-center frame overlay (Animated WebP or SVGA)
+            val cleanFrameSource = svgaSource.trim()
+            if (cleanFrameSource.endsWith(".svga", ignoreCase = true)) {
+                SvgaFrameView(
+                    svgaSource = cleanFrameSource,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2f)
+                )
+            } else {
+                AnimatedWebpFrameOverlay(
+                    assetFileName = cleanFrameSource,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(2f)
+                )
+            }
         } else {
             val ringBorderWidth = if (photoBorderWidth > 0.dp) {
                 photoBorderWidth

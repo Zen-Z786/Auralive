@@ -238,7 +238,8 @@ class UserPreferences(private val context: Context) {
         val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet())
             .mapNotNull { it.toIntOrNull() }
             .toSet()
-        val resolvedEquippedFrame = prefs[Keys.EQUIPPED_FRAME_ID]
+        val rawFrameId = prefs[Keys.EQUIPPED_FRAME_ID]
+        val resolvedEquippedFrame = rawFrameId?.let { ProfileStoreData.svgaFrameById(it)?.id ?: it }
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
@@ -313,7 +314,7 @@ class UserPreferences(private val context: Context) {
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
                 appendWalletTransaction(
                     prefs = prefs,
-                    title = "VIP ${vipTier.level} Kharidari",
+                    title = runtimeStr("VIP ${vipTier.level} Purchase", "VIP ${vipTier.level} खरीदारी"),
                     amountDelta = -vipTier.priceDiamonds
                 )
                 success = true

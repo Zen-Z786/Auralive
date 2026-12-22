@@ -19,6 +19,14 @@ data class FirebaseRoomsSnapshot(
     val moderationMap: Map<String, RoomModerationState> = emptyMap()
 )
 
+data class FirebaseUserProfile(
+    val ownerUid: String = "",
+    val name: String = "",
+    val avatarUrl: String = "",
+    val myRoomId: String = "",
+    val equippedFrameId: String? = null
+)
+
 object FirebaseRoomRepository {
 
     private const val NODE_ROOMS = "rooms"
@@ -60,21 +68,50 @@ object FirebaseRoomRepository {
         context: Context,
         ownerUid: String,
         name: String,
-        avatarUrl: String
+        avatarUrl: String,
+        equippedFrameId: String? = null
     ) {
         val db = getDatabase(context) ?: return
         val cleanUid = ownerUid.ifBlank { "1001" }
         val userKey = resolveUserKey(cleanUid)
         try {
-            val updates = mapOf<String, Any?>(
+            val updates = mutableMapOf<String, Any?>(
                 "$NODE_USERS/$userKey/ownerUid" to cleanUid,
                 "$NODE_USERS/$userKey/name" to name.trim(),
                 "$NODE_USERS/$userKey/avatarUrl" to avatarUrl.trim(),
                 "$NODE_USERS_BY_UID/$cleanUid/name" to name.trim(),
                 "$NODE_USERS_BY_UID/$cleanUid/avatarUrl" to avatarUrl.trim()
             )
+            if (equippedFrameId != null) {
+                updates["$NODE_USERS/$userKey/equippedFrameId"] = equippedFrameId
+                updates["$NODE_USERS_BY_UID/$cleanUid/equippedFrameId"] = equippedFrameId
+            }
             db.reference.updateChildren(updates).await()
         } catch (_: Exception) {
+        }
+    }
+
+    suspend fun fetchUserProfile(context: Context): FirebaseUserProfile? {
+        val db = getDatabase(context) ?: return null
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
+        return try {
+            val snap = db.reference.child(NODE_USERS).child(authUid).get().await()
+            if (!snap.exists()) return null
+            val ownerUid = snap.child("ownerUid").getValue(String::class.java).orEmpty()
+            val name = snap.child("name").getValue(String::class.java).orEmpty()
+            val avatarUrl = snap.child("avatarUrl").getValue(String::class.java).orEmpty()
+            val myRoomId = snap.child("myRoomId").getValue(String::class.java).orEmpty()
+            val frameId = snap.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null }
+            FirebaseUserProfile(
+                ownerUid = ownerUid,
+                name = name,
+                avatarUrl = avatarUrl,
+                myRoomId = myRoomId,
+                equippedFrameId = frameId
+            )
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -346,6 +383,7 @@ object FirebaseRoomRepository {
                 "uid" to member.uid,
                 "avatarIndex" to member.avatarIndex,
                 "avatarUrl" to member.avatarUrl,
+                "frameId" to member.frameId.orEmpty(),
                 "role" to roleName
             )
         }
@@ -434,6 +472,7 @@ object FirebaseRoomRepository {
                 val mUid = mSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
                 val mAvatar = mSnap.child("avatarIndex").getValue(Int::class.java) ?: 0
                 val mAvatarUrl = mSnap.child("avatarUrl").getValue(String::class.java).orEmpty()
+                val mFrameId = mSnap.child("frameId").getValue(String::class.java).orEmpty().ifBlank { null }
                 val mRoleStr = mSnap.child("role").getValue(String::class.java).orEmpty()
                 val mRole = RoomRole.entries.firstOrNull { it.name == mRoleStr } ?: RoomRole.MEMBER
                 RoomParticipant(
@@ -442,6 +481,7 @@ object FirebaseRoomRepository {
                     uid = mUid,
                     avatarIndex = mAvatar,
                     avatarUrl = mAvatarUrl,
+                    frameId = mFrameId,
                     role = mRole,
                     isMicOn = false
                 )

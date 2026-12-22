@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.firebase.FirebaseApp

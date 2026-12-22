@@ -709,11 +709,12 @@ fun RoomScreen(
                                     0f
                                 }
                                 val isSpeaking = voiceLevel > 0f
-                                val frameItem = if (occupant?.userId == RoomController.LOCAL_USER_ID && myEquippedFrameId != null) {
-                                    ProfileStoreData.frameItemById(myEquippedFrameId)
+                                val resolvedFrameId = if (occupant?.userId == RoomController.LOCAL_USER_ID) {
+                                    myEquippedFrameId
                                 } else {
-                                    null
+                                    occupant?.frameId
                                 }
+                                val frameItem = ProfileStoreData.frameItemById(resolvedFrameId)
                                 val frameColors = frameItem?.colorHexList?.map { Color(it) }
                                 val burstEntry = seatBurstTriggers[seat.seatNumber]
                                 RoomMicSeatItem(
@@ -2132,7 +2133,7 @@ private fun RoomMicSeatItem(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .offset(y = (-2).dp)
-                            .zIndex(2f)
+                            .zIndex(3f)
                             .background(
                                 brush = if (occupant.role == RoomRole.OWNER) {
                                     Brush.horizontalGradient(listOf(SeatGoldSofa, Color(0xFFF59E0B)))

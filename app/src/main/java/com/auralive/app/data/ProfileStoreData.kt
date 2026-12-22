@@ -162,9 +162,9 @@ object ProfileStoreData {
     val frames: List<FrameItem> = listOf(
         FrameItem(
             id = "frame_sample_aura",
-            name = "Aura Glow Ring",
-            svgaUrl = "sample_aura_frame.svga",
-            previewImageUrl = "sample_aura_frame.svga",
+            name = "Gift Star Halo",
+            svgaUrl = "giftstar_frame.svga",
+            previewImageUrl = "giftstar_frame.svga",
             vipLevel = 0,
             priceDiamonds = 50,
             isHidden = false,
