@@ -90,7 +90,8 @@ data class MomentGiftItem(
     val id: String,
     val name: String,
     val emoji: String,
-    val diamondsCost: Int
+    val diamondsCost: Int,
+    val svgaAssetPath: String? = null
 )
 
 private data class RankingEventRecord(
@@ -173,12 +174,12 @@ object DiscoverCatalog {
     }
 
     val momentGifts: List<MomentGiftItem> = listOf(
-        MomentGiftItem("mg_rose", "Gulab", "🌹", 10),
-        MomentGiftItem("mg_heart", "Dil", "💖", 25),
-        MomentGiftItem("mg_mic", "Golden Mic", "🎤", 50),
-        MomentGiftItem("mg_crown", "Shahi Taaj", "👑", 100),
-        MomentGiftItem("mg_ring", "Diamond Ring", "💍", 250),
-        MomentGiftItem("mg_rocket", "Aura Rocket", "🚀", 500)
+        MomentGiftItem("mg_rose", "Red Rose", "🌹", 10, "gifts/red_rose.svga"),
+        MomentGiftItem("mg_heart", "Dil Se", "💖", 25, "gifts/dil_se.svga"),
+        MomentGiftItem("mg_mic", "Golden Mic", "🎤", 60, "gifts/golden_mic.svga"),
+        MomentGiftItem("mg_crown", "King Crown", "👑", 100, "gifts/king_crown.svga"),
+        MomentGiftItem("mg_rocket", "Rocket", "🚀", 200, "gifts/rocket.svga"),
+        MomentGiftItem("mg_castle", "Castle", "🏰", 350, "gifts/castle.svga")
     )
 
     val extraRankingUsers: List<DiscoverUser> = listOf(

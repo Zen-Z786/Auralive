@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -39,6 +42,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -72,8 +76,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -100,20 +106,27 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
+import com.auralive.app.data.FamilyState
+import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.MomentGiftItem
 import com.auralive.app.data.MomentPost
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RankedEntry
 import com.auralive.app.data.RankingOption
+import com.auralive.app.data.RankingPeriod
 import com.auralive.app.data.UserProfile
 import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
+import com.auralive.app.ui.components.AuraSvgaParser
+import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.FollowToggleButton
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.components.GradientRingAvatar
+import com.auralive.app.ui.components.SvgaStaticIcon
+import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
@@ -121,6 +134,7 @@ import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 import com.auralive.app.utils.MomentImageHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -129,6 +143,10 @@ import kotlinx.coroutines.withContext
 fun DiscoverScreen(
     currentProfile: UserProfile,
     moments: List<MomentPost>,
+    activeRooms: List<LiveRoom> = emptyList(),
+    familyState: FamilyState? = null,
+    giftScoreBoosts: Map<String, Long> = emptyMap(),
+    myGiftActivityScore: Long = 0L,
     followedUserIds: Set<String>,
     listState: LazyListState,
     unreadMessagesCount: Int,
@@ -157,6 +175,38 @@ fun DiscoverScreen(
     var activeGiftMomentId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDeleteMoment by remember { mutableStateOf<MomentPost?>(null) }
     var reportTargetMoment by remember { mutableStateOf<MomentPost?>(null) }
+    var isRefreshing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            DiscoverCatalog.momentGifts.forEach { gift ->
+                if (!gift.svgaAssetPath.isNullOrBlank()) {
+                    AuraSvgaParser.getOrLoadIconBitmap(context, gift.svgaAssetPath)
+                }
+            }
+        }
+    }
+
+    val topEntriesByOption = remember(
+        activeRooms,
+        currentProfile,
+        familyState,
+        giftScoreBoosts,
+        myGiftActivityScore
+    ) {
+        DiscoverCatalog.options.associate { option ->
+            val board = DiscoverCatalog.computeLeaderboard(
+                option = option,
+                period = RankingPeriod.TODAY,
+                activeRooms = activeRooms,
+                currentProfile = currentProfile,
+                familyState = familyState,
+                giftScoreBoosts = giftScoreBoosts,
+                myGiftActivityScore = myGiftActivityScore
+            )
+            option.id to board.entries.take(3)
+        }
+    }
 
     val commentMoment = remember(moments, activeCommentMomentId) {
         moments.firstOrNull { it.id == activeCommentMomentId }
@@ -208,116 +258,234 @@ fun DiscoverScreen(
                     .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    // Heading: Only "Discover"
-                    Text(
-                        text = "Discover",
-                        style = MaterialTheme.typography.headlineMedium.merge(
-                            TextStyle(brush = Brush.horizontalGradient(AuraGradientColors))
-                        ),
-                        fontWeight = FontWeight.ExtraBold,
+                    // Clean Header Row: Discover Title + Diamond Balance Pill
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
-                    )
-
-                    // Horizontal Ranking Cards Row
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(DiscoverCatalog.options, key = { it.id }) { option ->
-                            RankingChipCard(
-                                option = option,
-                                onClick = { onOpenRanking(option) }
+                        Column {
+                            Text(
+                                text = "Discover",
+                                style = MaterialTheme.typography.headlineMedium.merge(
+                                    TextStyle(brush = Brush.horizontalGradient(AuraGradientColors))
+                                ),
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "Top Rankings & Moments",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
                             )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Moments Feed
-                    if (moments.isEmpty()) {
-                        Box(
+                        Surface(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 28.dp),
-                            contentAlignment = Alignment.Center
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onOpenWallet),
+                            shape = RoundedCornerShape(50),
+                            color = colors.cardBackground,
+                            border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.45f))
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(72.dp)
-                                        .background(AuraPrimaryBrush, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PhotoLibrary,
-                                        contentDescription = null,
-                                        tint = colors.onGradient,
-                                        modifier = Modifier.size(34.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = "Abhi koi moment nahi hai, pehla moment tum daalo",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    textAlign = TextAlign.Center
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = "Diamonds",
+                                    tint = AuraCyan,
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(modifier = Modifier.height(16.dp))
-                                AuraGradientButton(
-                                    text = "Moment Daalo",
-                                    onClick = { showCreateSheet = true },
-                                    modifier = Modifier.width(210.dp)
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = currentProfile.diamonds.toString(),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold
                                 )
                             }
                         }
-                    } else {
+                    }
+
+                    PullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = {
+                            coroutineScope.launch {
+                                isRefreshing = true
+                                delay(420L)
+                                isRefreshing = false
+                                Toast.makeText(context, "Moments updated ✓", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         LazyColumn(
                             state = listState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                bottom = 92.dp
+                                top = 2.dp,
+                                bottom = 94.dp
                             ),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            items(moments, key = { it.id }) { post ->
-                                val isMine = post.authorId == RoomController.LOCAL_USER_ID
-                                MomentCard(
-                                    post = post,
-                                    isMine = isMine,
-                                    isFollowing = followedUserIds.contains(post.authorId),
-                                    onAuthorClick = {
-                                        openAuthorProfile(
-                                            authorId = post.authorId,
-                                            authorName = post.authorName,
-                                            authorUid = post.authorUid,
-                                            avatarIndex = post.authorAvatarIndex
+                            // Top Rankings Showcase Row (Charm / Room / Wealth / Host / Family style cards with Top-3 Avatars)
+                            item(key = "ranking_showcase_section") {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(bottom = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = colors.accentGold,
+                                            modifier = Modifier.size(17.dp)
                                         )
-                                    },
-                                    onFollowClick = { onToggleFollow(post.authorId) },
-                                    onLikeClick = { onToggleLike(post.id) },
-                                    onCommentClick = { activeCommentMomentId = post.id },
-                                    onGiftClick = { activeGiftMomentId = post.id },
-                                    onShareClick = {
-                                        onShareMoment(post.id)
-                                        val shareBody = buildString {
-                                            append("${post.authorName} (UID: ${post.authorUid}) ka Moment Aura Live par:\n")
-                                            if (post.caption.isNotBlank()) append("\"${post.caption}\"")
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Top Rankings",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.textPrimary,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        items(DiscoverCatalog.options, key = { it.id }) { option ->
+                                            RankingShowcaseCard(
+                                                option = option,
+                                                topThree = topEntriesByOption[option.id].orEmpty(),
+                                                onClick = { onOpenRanking(option) }
+                                            )
                                         }
-                                        val intent = Intent(Intent.ACTION_SEND).apply {
-                                            type = "text/plain"
-                                            putExtra(Intent.EXTRA_TEXT, shareBody)
+                                    }
+                                }
+                            }
+
+                            item(key = "moments_section_header") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PhotoLibrary,
+                                            contentDescription = null,
+                                            tint = colors.accentPink,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Moments Feed",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = colors.textPrimary,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    Text(
+                                        text = "${moments.size} posts",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textSecondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+
+                            if (moments.isEmpty()) {
+                                item(key = "moments_empty") {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 24.dp, vertical = 42.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(72.dp)
+                                                    .background(AuraPrimaryBrush, CircleShape),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.PhotoLibrary,
+                                                    contentDescription = null,
+                                                    tint = colors.onGradient,
+                                                    modifier = Modifier.size(34.dp)
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            Text(
+                                                text = "Abhi koi moment nahi hai, pehla moment tum daalo",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                color = colors.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            Spacer(modifier = Modifier.height(16.dp))
+                                            AuraGradientButton(
+                                                text = "Moment Daalo",
+                                                onClick = { showCreateSheet = true },
+                                                modifier = Modifier.width(210.dp)
+                                            )
                                         }
-                                        context.startActivity(Intent.createChooser(intent, "Moment Share Karo"))
-                                    },
-                                    onDeleteClick = { confirmDeleteMoment = post },
-                                    onReportClick = { reportTargetMoment = post }
-                                )
+                                    }
+                                }
+                            } else {
+                                items(moments, key = { it.id }) { post ->
+                                    val isMine = post.authorId == RoomController.LOCAL_USER_ID
+                                    val livePost = if (isMine) {
+                                        post.copy(
+                                            authorName = currentProfile.name.ifBlank { post.authorName },
+                                            authorAvatarIndex = currentProfile.avatarIndex,
+                                            authorLevel = currentProfile.level,
+                                            authorFrameId = currentProfile.equippedFrameId
+                                        )
+                                    } else {
+                                        post
+                                    }
+                                    MomentCard(
+                                        post = livePost,
+                                        isMine = isMine,
+                                        isFollowing = followedUserIds.contains(post.authorId),
+                                        onAuthorClick = {
+                                            openAuthorProfile(
+                                                authorId = livePost.authorId,
+                                                authorName = livePost.authorName,
+                                                authorUid = livePost.authorUid,
+                                                avatarIndex = livePost.authorAvatarIndex
+                                            )
+                                        },
+                                        onFollowClick = { onToggleFollow(post.authorId) },
+                                        onLikeClick = { onToggleLike(post.id) },
+                                        onCommentClick = { activeCommentMomentId = post.id },
+                                        onGiftClick = { activeGiftMomentId = post.id },
+                                        onShareClick = {
+                                            onShareMoment(post.id)
+                                            val shareBody = buildString {
+                                                append("${livePost.authorName} (UID: ${livePost.authorUid}) ka Moment Aura Live par:\n")
+                                                if (livePost.caption.isNotBlank()) append("\"${livePost.caption}\"")
+                                            }
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, shareBody)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Moment Share Karo"))
+                                        },
+                                        onDeleteClick = { confirmDeleteMoment = post },
+                                        onReportClick = { reportTargetMoment = post }
+                                    )
+                                }
                             }
                         }
                     }
@@ -499,48 +667,156 @@ fun DiscoverScreen(
 }
 
 @Composable
-private fun RankingChipCard(
+private fun RankingShowcaseCard(
     option: RankingOption,
+    topThree: List<RankedEntry>,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     val icon = rankingIconForKey(option.iconKey)
+    val rankOne = topThree.getOrNull(0)
+    val rankTwo = topThree.getOrNull(1)
+    val rankThree = topThree.getOrNull(2)
 
     Surface(
         modifier = Modifier
+            .width(142.dp)
+            .height(104.dp)
             .clip(shape)
             .clickable(onClick = onClick),
         shape = shape,
-        color = colors.cardBackground,
-        shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-        border = BorderStroke(1.dp, colors.cardBorder)
+        color = Color.Transparent,
+        shadowElevation = if (colors.isDark) 4.dp else 6.dp,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f))
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.linearGradient(option.gradientColors))
         ) {
+            // Subtle top highlight glow
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .background(Brush.linearGradient(option.gradientColors), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = option.title,
-                    tint = colors.onGradient,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = option.title,
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.textPrimary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color.White.copy(alpha = 0.22f), Color.Transparent)
+                        )
+                    )
             )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = option.title,
+                            tint = Color.White,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = option.title,
+                            color = Color.White,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+
+                // Top-3 Mini Podium Avatars (2nd left, 1st center elevated with crown, 3rd right)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    // Subtle podium floor pill
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.28f))
+                                ),
+                                RoundedCornerShape(10.dp)
+                            )
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        // Rank #2
+                        AvatarWithFrame(
+                            name = rankTwo?.title ?: "2",
+                            avatarIndex = rankTwo?.avatarIndex ?: 1,
+                            size = 30.dp,
+                            photoBorderWidth = 1.5.dp,
+                            photoBorderColor = Color(0xFFE2E8F0)
+                        )
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        // Rank #1 (larger + crown)
+                        Box(
+                            modifier = Modifier.offset(y = (-4).dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            AvatarWithFrame(
+                                name = rankOne?.title ?: "1",
+                                avatarIndex = rankOne?.avatarIndex ?: 0,
+                                size = 38.dp,
+                                photoBorderWidth = 2.dp,
+                                photoBorderColor = Color(0xFFFACC15)
+                            )
+                            Text(
+                                text = "👑",
+                                fontSize = 10.sp,
+                                modifier = Modifier.offset(y = (-7).dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        // Rank #3
+                        AvatarWithFrame(
+                            name = rankThree?.title ?: "3",
+                            avatarIndex = rankThree?.avatarIndex ?: 2,
+                            size = 30.dp,
+                            photoBorderWidth = 1.5.dp,
+                            photoBorderColor = Color(0xFFFB923C)
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -586,12 +862,12 @@ private fun MomentCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GradientRingAvatar(
+                AvatarWithFrame(
                     name = post.authorName,
                     avatarIndex = post.authorAvatarIndex,
-                    size = 46.dp,
+                    svgaSource = frameAssetName,
+                    size = 48.dp,
                     frameColors = frameColors,
-                    frameAssetName = frameAssetName,
                     onClick = onAuthorClick
                 )
 
@@ -612,7 +888,8 @@ private fun MomentCard(
                             color = colors.textPrimary,
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
                         Row(
                             modifier = Modifier
@@ -631,7 +908,8 @@ private fun MomentCard(
                                 text = "Lv.${post.authorLevel}",
                                 color = colors.onGradient,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
                             )
                         }
                     }
@@ -966,6 +1244,7 @@ private fun CreateMomentSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Text(
@@ -1142,6 +1421,7 @@ private fun MomentCommentsSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
             Text(
@@ -1178,7 +1458,7 @@ private fun MomentCommentsSheet(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.Top
                         ) {
-                            GradientRingAvatar(
+                            AvatarWithFrame(
                                 name = comment.authorName,
                                 avatarIndex = comment.authorAvatarIndex,
                                 size = 36.dp
@@ -1193,14 +1473,19 @@ private fun MomentCommentsSheet(
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = "${comment.authorName} • UID ${comment.authorUid}",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = colors.accentPink,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = comment.timeLabel,
                                             style = MaterialTheme.typography.labelSmall,
@@ -1284,6 +1569,7 @@ private fun MomentGiftSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Row(
@@ -1358,26 +1644,46 @@ private fun MomentGiftSheet(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(text = gift.emoji, fontSize = 28.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
+                            if (!gift.svgaAssetPath.isNullOrBlank()) {
+                                SvgaStaticIcon(
+                                    svgaSource = gift.svgaAssetPath,
+                                    fallbackEmoji = gift.emoji,
+                                    fallbackFontSize = 26.sp,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                            } else {
+                                Text(text = gift.emoji, fontSize = 28.sp)
+                            }
+                            Spacer(modifier = Modifier.height(5.dp))
                             Text(
                                 text = gift.name,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textPrimary,
+                                fontSize = if (gift.name.length > 10) 10.sp else 11.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Clip,
+                                textAlign = TextAlign.Center
                             )
                             Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${gift.diamondsCost} 💎",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (canAfford) colors.accentCyan else colors.error,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = null,
+                                    tint = if (canAfford) AuraCyan else colors.error,
+                                    modifier = Modifier.size(11.dp)
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Text(
+                                    text = gift.diamondsCost.toString(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (canAfford) colors.accentCyan else colors.error,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                     }
                 }

@@ -827,6 +827,10 @@ fun AuraNavGraph(
                 DiscoverScreen(
                     currentProfile = currentProfile,
                     moments = moments,
+                    activeRooms = rooms,
+                    familyState = familyState,
+                    giftScoreBoosts = giftScoreBoosts,
+                    myGiftActivityScore = myGiftActivityScore,
                     followedUserIds = followedUserIds,
                     listState = discoverListState,
                     unreadMessagesCount = unreadChatsCount,
@@ -866,7 +870,7 @@ fun AuraNavGraph(
                                 senderProfile = currentProfile,
                                 giftName = gift.name,
                                 giftEmoji = gift.emoji,
-                                giftIconUrl = null,
+                                giftIconUrl = gift.svgaAssetPath,
                                 count = 1,
                                 recipientName = authorName
                             )
