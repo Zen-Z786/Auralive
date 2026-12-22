@@ -87,9 +87,9 @@ fun SettingsScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     val loginLabel = when (profile.loginMethod) {
-        "google" -> "Google Login"
-        "guest" -> "Guest Login"
-        else -> if (profile.phone.isNotBlank()) "+91 ${profile.phone}" else "Mobile OTP"
+        "google" -> if (profile.email.isNotBlank()) "Google • ${profile.email}" else "Google Login"
+        "email" -> if (profile.email.isNotBlank()) profile.email else "Email Login"
+        else -> profile.email.ifBlank { "Email Login" }
     }
 
     AuraBackground {

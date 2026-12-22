@@ -72,6 +72,7 @@ import androidx.navigation.navArgument
 import com.auralive.app.audio.AgoraVoiceEngine
 import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
+import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ChatMessage
@@ -120,7 +121,6 @@ import com.auralive.app.ui.screens.HomeScreen
 import com.auralive.app.ui.screens.LoginScreen
 import com.auralive.app.ui.screens.MessagesScreen
 import com.auralive.app.ui.screens.NotificationsSettingsScreen
-import com.auralive.app.ui.screens.OtpScreen
 import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
 import com.auralive.app.ui.screens.ProfileSetupScreen
@@ -159,13 +159,14 @@ private data class PendingFlyWave(
 sealed class Screen(val route: String) {
     data object Login : Screen("login")
 
-    data object Otp : Screen("otp/{phone}") {
-        fun createRoute(phone: String): String = "otp/$phone"
-    }
-
-    data object ProfileSetup : Screen("profile_setup?phone={phone}&method={method}&edit={edit}") {
-        fun createRoute(phone: String, method: String, edit: Boolean): String =
-            "profile_setup?phone=$phone&method=$method&edit=$edit"
+    data object ProfileSetup : Screen("profile_setup?email={email}&method={method}&edit={edit}&name={name}") {
+        fun createRoute(
+            email: String,
+            method: String,
+            edit: Boolean,
+            name: String = ""
+        ): String =
+            "profile_setup?email=${Uri.encode(email)}&method=${Uri.encode(method)}&edit=$edit&name=${Uri.encode(name)}"
     }
 
     data object Home : Screen("home")
@@ -674,48 +675,32 @@ fun AuraNavGraph(
         ) {
             composable(Screen.Login.route) {
                 LoginScreen(
-                    onSendOtp = { phone ->
-                        navController.navigate(Screen.Otp.createRoute(phone))
-                    },
-                    onGoogleLogin = {
-                        navController.navigate(
-                            Screen.ProfileSetup.createRoute(
-                                phone = "",
-                                method = "google",
-                                edit = false
-                            )
-                        )
-                    },
-                    onGuestLogin = {
-                        navController.navigate(
-                            Screen.ProfileSetup.createRoute(
-                                phone = "",
-                                method = "guest",
-                                edit = false
-                            )
-                        )
-                    }
-                )
-            }
-
-            composable(
-                route = Screen.Otp.route,
-                arguments = listOf(
-                    navArgument("phone") { type = NavType.StringType }
-                )
-            ) { backStackEntry ->
-                val phone = backStackEntry.arguments?.getString("phone").orEmpty()
-                OtpScreen(
-                    phone = phone,
-                    onBack = { navController.popBackStack() },
-                    onOtpVerified = {
-                        navController.navigate(
-                            Screen.ProfileSetup.createRoute(
-                                phone = phone,
-                                method = "phone",
-                                edit = false
-                            )
-                        )
+                    onAuthSuccess = { email, displayName, method, isNewUser ->
+                        coroutineScope.launch {
+                            if (!isNewUser && displayName.isNotBlank()) {
+                                userPreferences.saveProfile(
+                                    email = email,
+                                    loginMethod = method,
+                                    name = displayName,
+                                    bio = "",
+                                    interests = emptySet(),
+                                    avatarIndex = 0,
+                                    existingUid = "1001"
+                                )
+                                navController.navigate(Screen.Home.route) {
+                                    popUpTo(0) { inclusive = true }
+                                }
+                            } else {
+                                navController.navigate(
+                                    Screen.ProfileSetup.createRoute(
+                                        email = email,
+                                        method = method,
+                                        edit = false,
+                                        name = displayName
+                                    )
+                                )
+                            }
+                        }
                     }
                 )
             }
@@ -723,31 +708,36 @@ fun AuraNavGraph(
             composable(
                 route = Screen.ProfileSetup.route,
                 arguments = listOf(
-                    navArgument("phone") {
+                    navArgument("email") {
                         type = NavType.StringType
                         defaultValue = ""
                     },
                     navArgument("method") {
                         type = NavType.StringType
-                        defaultValue = "phone"
+                        defaultValue = "email"
                     },
                     navArgument("edit") {
                         type = NavType.BoolType
                         defaultValue = false
+                    },
+                    navArgument("name") {
+                        type = NavType.StringType
+                        defaultValue = ""
                     }
                 )
             ) { backStackEntry ->
-                val phone = backStackEntry.arguments?.getString("phone").orEmpty()
-                val method = backStackEntry.arguments?.getString("method") ?: "phone"
+                val email = Uri.decode(backStackEntry.arguments?.getString("email").orEmpty())
+                val method = Uri.decode(backStackEntry.arguments?.getString("method") ?: "email")
+                val prefilledName = Uri.decode(backStackEntry.arguments?.getString("name").orEmpty())
                 val isEdit = backStackEntry.arguments?.getBoolean("edit") ?: false
 
                 val initialSetupProfile = if (isEdit) {
                     currentProfile
                 } else {
                     UserProfile(
-                        phone = phone,
+                        email = email,
                         loginMethod = method,
-                        name = if (method == "guest") "Guest Star" else ""
+                        name = prefilledName
                     )
                 }
 
@@ -758,7 +748,7 @@ fun AuraNavGraph(
                     onSaveProfile = { name, bio, interests, avatarIndex ->
                         coroutineScope.launch {
                             userPreferences.saveProfile(
-                                phone = if (isEdit) currentProfile.phone else phone,
+                                email = if (isEdit) currentProfile.email else email,
                                 loginMethod = if (isEdit) currentProfile.loginMethod else method,
                                 name = name,
                                 bio = bio,
@@ -766,6 +756,7 @@ fun AuraNavGraph(
                                 avatarIndex = avatarIndex,
                                 existingUid = if (isEdit) currentProfile.uid else "1001"
                             )
+                            AuthManager.updateFirebaseDisplayName(context, name)
                             if (isEdit) {
                                 navController.popBackStack()
                             } else {
@@ -1006,7 +997,7 @@ fun AuraNavGraph(
                     onEditProfile = {
                         navController.navigate(
                             Screen.ProfileSetup.createRoute(
-                                phone = currentProfile.phone,
+                                email = currentProfile.email,
                                 method = currentProfile.loginMethod,
                                 edit = true
                             )
@@ -1139,7 +1130,7 @@ fun AuraNavGraph(
                     onEditProfile = {
                         navController.navigate(
                             Screen.ProfileSetup.createRoute(
-                                phone = currentProfile.phone,
+                                email = currentProfile.email,
                                 method = currentProfile.loginMethod,
                                 edit = true
                             )
@@ -1166,6 +1157,7 @@ fun AuraNavGraph(
                     onLogout = {
                         closeActiveRoomCompletely()
                         coroutineScope.launch {
+                            AuthManager.signOut(context)
                             userPreferences.clearSession()
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0) { inclusive = true }
@@ -1220,6 +1212,7 @@ fun AuraNavGraph(
                     onLogout = {
                         closeActiveRoomCompletely()
                         coroutineScope.launch {
+                            AuthManager.signOut(context)
                             userPreferences.clearSession()
                             navController.navigate(Screen.Login.route) {
                                 popUpTo(0) { inclusive = true }

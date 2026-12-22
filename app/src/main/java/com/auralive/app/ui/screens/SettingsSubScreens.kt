@@ -172,8 +172,7 @@ fun AccountSecurityScreen(
 
     val loginLabel = when (profile.loginMethod) {
         "google" -> "Google Account"
-        "guest" -> "Guest Login"
-        else -> "Mobile OTP"
+        else -> "Email & Password"
     }
 
     SettingsSubScaffold(title = "Account & Security", onBack = onBack) {
@@ -183,8 +182,8 @@ fun AccountSecurityScreen(
             AccountDetailLine(label = "UID", value = profile.uid)
             HorizontalDivider(color = colors.divider)
             AccountDetailLine(
-                label = "Mobile Number",
-                value = if (profile.phone.isNotBlank()) "+91 ${profile.phone}" else "Link nahi hai"
+                label = "Email",
+                value = profile.email.ifBlank { "Link nahi hai" }
             )
             HorizontalDivider(color = colors.divider)
             AccountDetailLine(label = "Login Tarika", value = loginLabel)

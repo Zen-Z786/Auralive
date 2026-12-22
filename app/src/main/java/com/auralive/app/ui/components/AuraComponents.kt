@@ -295,6 +295,8 @@ fun AuraInputField(
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else 4,
     leadingContent: (@Composable () -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
+    visualTransformation: androidx.compose.ui.text.input.VisualTransformation = androidx.compose.ui.text.input.VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default
 ) {
@@ -308,6 +310,8 @@ fun AuraInputField(
             label = { Text(label) },
             placeholder = { Text(placeholder, color = colors.textMuted) },
             leadingIcon = leadingContent,
+            trailingIcon = trailingContent,
+            visualTransformation = visualTransformation,
             isError = isError,
             singleLine = singleLine,
             minLines = minLines,

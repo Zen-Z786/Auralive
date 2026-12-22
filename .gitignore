@@ -11,3 +11,6 @@
 local.properties
 *.apk
 *.aab
+*.jks
+*.keystore
+app/auralive-signing.jks

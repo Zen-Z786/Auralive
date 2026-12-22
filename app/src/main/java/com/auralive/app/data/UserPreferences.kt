@@ -34,7 +34,8 @@ enum class AppThemeMode(val storageValue: String, val label: String) {
 data class UserProfile(
     val isLoggedIn: Boolean = false,
     val phone: String = "",
-    val loginMethod: String = "phone",
+    val email: String = "",
+    val loginMethod: String = "email",
     val name: String = "",
     val bio: String = "",
     val uid: String = "1001",
@@ -102,6 +103,7 @@ class UserPreferences(private val context: Context) {
     private object Keys {
         val IS_LOGGED_IN = booleanPreferencesKey("is_logged_in")
         val PHONE = stringPreferencesKey("phone")
+        val EMAIL = stringPreferencesKey("email")
         val LOGIN_METHOD = stringPreferencesKey("login_method")
         val NAME = stringPreferencesKey("name")
         val BIO = stringPreferencesKey("bio")
@@ -219,7 +221,8 @@ class UserPreferences(private val context: Context) {
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
-            loginMethod = prefs[Keys.LOGIN_METHOD] ?: "phone",
+            email = prefs[Keys.EMAIL] ?: "",
+            loginMethod = prefs[Keys.LOGIN_METHOD] ?: "email",
             name = prefs[Keys.NAME] ?: "",
             bio = prefs[Keys.BIO] ?: "",
             uid = rawUid,
@@ -499,7 +502,8 @@ class UserPreferences(private val context: Context) {
     }
 
     suspend fun saveProfile(
-        phone: String,
+        phone: String = "",
+        email: String = "",
         loginMethod: String,
         name: String,
         bio: String,
@@ -511,6 +515,7 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.PHONE] = phone
+            prefs[Keys.EMAIL] = email.trim()
             prefs[Keys.LOGIN_METHOD] = loginMethod
             prefs[Keys.NAME] = name.trim()
             prefs[Keys.BIO] = bio.trim()
@@ -705,6 +710,7 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             prefs.remove(Keys.IS_LOGGED_IN)
             prefs.remove(Keys.PHONE)
+            prefs.remove(Keys.EMAIL)
             prefs.remove(Keys.LOGIN_METHOD)
             prefs.remove(Keys.NAME)
             prefs.remove(Keys.BIO)
