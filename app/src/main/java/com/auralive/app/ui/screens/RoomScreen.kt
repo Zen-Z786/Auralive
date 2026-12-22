@@ -111,7 +111,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
@@ -146,7 +145,6 @@ import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
-import com.auralive.app.ui.components.SvgaStaticIcon
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -214,7 +212,6 @@ fun RoomScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp.dp
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
@@ -223,7 +220,6 @@ fun RoomScreen(
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var rootSizePx by remember { mutableStateOf(Size.Zero) }
-    var seatsCardBottomInRoot by remember { mutableStateOf<Float?>(null) }
     var giftButtonCenterInRoot by remember { mutableStateOf<Offset?>(null) }
     val seatCentersInRoot = remember { mutableStateMapOf<Int, Offset>() }
 
@@ -534,9 +530,6 @@ fun RoomScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .onGloballyPositioned { coords ->
-                            seatsCardBottomInRoot = coords.positionInRoot().y + coords.size.height
-                        }
                         .padding(horizontal = 4.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(if (compactSeats) 10.dp else 14.dp)
                 ) {
@@ -825,24 +818,13 @@ fun RoomScreen(
             }
         }
 
-        // Compute dynamic gift trajectory coordinates (sender origin, SVGA stage spot below seats, targets)
-        val stageGiftRef = activeStageGift?.gift ?: activeLaunchGift?.gift ?: activeFlyGift?.gift
-        val svgaStageSizeDp = if (stageGiftRef != null && stageGiftRef.priceDiamonds > 500) {
-            screenWidthDp * 0.70f
-        } else {
-            screenWidthDp * 0.58f
-        }
+        // Compute dynamic gift trajectory coordinates (sender origin, exact 220.dp center screen SVGA stage, targets)
+        val svgaStageSizeDp = 220.dp
         val svgaStageSizePx = with(density) { svgaStageSizeDp.toPx() }
-        val minTopPx = with(density) { 100.dp.toPx() }
-        val bottomReservePx = with(density) { 124.dp.toPx() }
-        val seatsBottomLocal = ((seatsCardBottomInRoot ?: (rootOriginInRoot.y + rootSizePx.height * 0.40f)) - rootOriginInRoot.y)
-        val svgaTopY = seatsBottomLocal.coerceIn(
-            minimumValue = minTopPx,
-            maximumValue = (rootSizePx.height - bottomReservePx - svgaStageSizePx).coerceAtLeast(minTopPx)
-        )
         val svgaLeftX = ((rootSizePx.width - svgaStageSizePx) / 2f).coerceAtLeast(0f)
+        val svgaTopY = ((rootSizePx.height - svgaStageSizePx) / 2f).coerceAtLeast(0f)
         val svgaTopLeftOffset = Offset(svgaLeftX, svgaTopY)
-        val svgaStageCenterOffset = Offset(svgaLeftX + svgaStageSizePx / 2f, svgaTopY + svgaStageSizePx / 2f)
+        val svgaStageCenterOffset = Offset(rootSizePx.width / 2f, rootSizePx.height / 2f)
         val mp4StageCenterOffset = Offset(rootSizePx.width * 0.5f, rootSizePx.height * 0.48f)
 
         val mySeatNum = session.seatNumberOf(RoomController.LOCAL_USER_ID)
@@ -876,7 +858,7 @@ fun RoomScreen(
             }
         }
 
-        // Phase 1B: Gift Stage Playback (SVGA = 58% / 70% width below seats; MP4 = full screen)
+        // Phase 1B: Gift Stage Playback (SVGA = exact 220.dp dead-center on screen; MP4 = full screen)
         if (activeStageGift != null) {
             GiftStageCenterPlayer(
                 stageGift = activeStageGift,
@@ -2009,40 +1991,7 @@ private fun RoomGridMenuButton(
 @Composable
 private fun RoomChatRow(message: RoomChatMessage) {
     val colors = AuraTheme.colors
-    if (message.giftPrefixText != null && message.giftSuffixText != null) {
-        Row(
-            modifier = Modifier
-                .background(colors.statContainerBackground, RoundedCornerShape(10.dp))
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = message.giftPrefixText,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.accentCyan,
-                fontWeight = FontWeight.Bold
-            )
-            if (!message.giftIconUrl.isNullOrBlank()) {
-                SvgaStaticIcon(
-                    svgaSource = message.giftIconUrl,
-                    fallbackEmoji = message.giftFallbackEmoji.orEmpty(),
-                    fallbackFontSize = 14.sp,
-                    modifier = Modifier.size(20.dp)
-                )
-            } else if (!message.giftFallbackEmoji.isNullOrBlank()) {
-                Text(
-                    text = message.giftFallbackEmoji,
-                    fontSize = 14.sp
-                )
-            }
-            Text(
-                text = message.giftSuffixText,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.accentCyan,
-                fontWeight = FontWeight.Bold
-            )
-        }
-    } else if (message.isSystem) {
+    if (message.isSystem) {
         Text(
             text = message.text,
             style = MaterialTheme.typography.labelMedium,

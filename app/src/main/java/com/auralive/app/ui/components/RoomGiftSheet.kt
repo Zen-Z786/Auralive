@@ -50,11 +50,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
@@ -80,8 +83,19 @@ fun RoomGiftSheet(
     onSendGift: (gift: RoomGift, recipients: List<RoomParticipant>, isAll: Boolean, isSelf: Boolean) -> Unit
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val maxSheetHeight = (screenHeight * 0.68f).coerceIn(480.dp, 580.dp)
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) {
+            RoomGiftCatalog.gifts
+                .filter { it.mediaType == GiftMediaType.SVGA }
+                .forEach { gift ->
+                    AuraSvgaParser.getOrLoadIconBitmap(context, gift.mediaUrl)
+                }
+        }
+    }
 
     val mySeatNumber = session.seatNumberOf(RoomController.LOCAL_USER_ID)
     val occupiedSeats = remember(session) {
@@ -429,24 +443,25 @@ fun RoomGiftSheet(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
                                 Box(
-                                    modifier = Modifier.size(48.dp),
+                                    modifier = Modifier.size(50.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    SvgaFrameView(
+                                    SvgaStaticIcon(
                                         svgaSource = gift.mediaUrl,
-                                        loops = 0,
-                                        modifier = Modifier.size(46.dp)
+                                        fallbackEmoji = gift.emoji,
+                                        fallbackFontSize = 26.sp,
+                                        modifier = Modifier.size(48.dp)
                                     )
                                 }
                             } else {
                                 Box(
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(50.dp)
                                         .background(
                                             Brush.radialGradient(
                                                 listOf(
@@ -475,15 +490,17 @@ fun RoomGiftSheet(
                                 }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = gift.name,
-                                color = colors.textPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AutoSizeGiftNameText(
+                                    text = gift.name,
+                                    color = colors.textPrimary
+                                )
+                            }
                             Spacer(modifier = Modifier.height(2.dp))
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -607,4 +624,41 @@ fun RoomGiftSheet(
             }
         }
     }
+}
+
+@Composable
+private fun AutoSizeGiftNameText(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val initialSize = when {
+        text.length > 16 -> 8.5f
+        text.length > 11 -> 9.5f
+        else -> 11f
+    }
+    var fontSizeSp by remember(text) { mutableStateOf(initialSize) }
+    var allowTwoLines by remember(text) { mutableStateOf(false) }
+
+    Text(
+        text = text,
+        color = color,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp + 2f).sp,
+        fontWeight = FontWeight.Bold,
+        maxLines = if (allowTwoLines) 2 else 1,
+        softWrap = allowTwoLines,
+        overflow = TextOverflow.Clip,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth(),
+        onTextLayout = { result ->
+            if (result.didOverflowWidth || result.hasVisualOverflow) {
+                if (fontSizeSp > 7.5f) {
+                    fontSizeSp = (fontSizeSp - 0.5f).coerceAtLeast(7.5f)
+                } else if (!allowTwoLines) {
+                    allowTwoLines = true
+                }
+            }
+        }
+    )
 }

@@ -698,17 +698,11 @@ class RoomController(
         recipientName: String
     ) {
         val current = _session.value ?: return
-        val prefix = "$senderName sent "
-        val suffix = " ${gift.name} x$count to $recipientName"
         val giftMsg = RoomChatMessage(
             id = "gift_${System.nanoTime()}",
             senderName = senderName,
             text = "$senderName sent ${gift.name} x$count to $recipientName",
-            isSystem = true,
-            giftIconUrl = if (gift.mediaType == GiftMediaType.SVGA) gift.mediaUrl else null,
-            giftFallbackEmoji = gift.emoji,
-            giftPrefixText = prefix,
-            giftSuffixText = suffix
+            isSystem = true
         )
         _session.value = current.copy(messages = current.messages + giftMsg)
     }

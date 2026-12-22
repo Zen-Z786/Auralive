@@ -145,8 +145,7 @@ fun GiftLaunchToStageOverlay(
 
 /**
  * Phase 1B: Gift animation stage.
- * - Normal SVGA gifts: square box = 58% of screen width, positioned below seats & above lower Room Chat.
- * - Expensive SVGA gifts (> 500 diamonds): capped at 70% of screen width.
+ * - SVGA gifts: square box = exact 220.dp dead-center on screen.
  * - MP4 gifts: full screen.
  * No glow, gradient circle, tint, or shadow is added.
  */
@@ -231,15 +230,10 @@ fun GiftStageCenterPlayer(
 
         when (gift.mediaType) {
             GiftMediaType.SVGA -> {
-                // Square SVGA stage at 58% (or 70% if >500 diamonds) screen width, below seats
+                // Square SVGA stage at exact 220.dp in the center of the screen
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = svgaTopLeftOffset.x.roundToInt(),
-                                y = svgaTopLeftOffset.y.roundToInt()
-                            )
-                        }
+                        .align(Alignment.Center)
                         .size(svgaBoxSize),
                     contentAlignment = Alignment.Center
                 ) {

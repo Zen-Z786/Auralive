@@ -148,6 +148,8 @@ fun SvgaStaticIcon(
     }
 
     val readyBmp = bitmap
+    val isRemoteUrl = cleanSource.startsWith("http://", ignoreCase = true) ||
+        cleanSource.startsWith("https://", ignoreCase = true)
     if (readyBmp != null) {
         Image(
             bitmap = readyBmp,
@@ -155,17 +157,22 @@ fun SvgaStaticIcon(
             contentScale = ContentScale.Fit,
             modifier = modifier
         )
-    } else if (cleanSource.isNotEmpty()) {
+    } else if (isRemoteUrl) {
         SvgaFrameView(
             svgaSource = cleanSource,
             loops = 0,
             modifier = modifier
         )
     } else {
-        Text(
-            text = fallbackEmoji,
-            fontSize = fallbackFontSize
-        )
+        androidx.compose.foundation.layout.Box(
+            modifier = modifier,
+            contentAlignment = androidx.compose.ui.Alignment.Center
+        ) {
+            Text(
+                text = fallbackEmoji,
+                fontSize = fallbackFontSize
+            )
+        }
     }
 }
 
