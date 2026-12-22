@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralive.app.audio.LocalSong
-import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraTheme
