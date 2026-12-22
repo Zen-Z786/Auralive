@@ -44,6 +44,7 @@ data class RoomSessionState(
     val adminIds: Set<String> = emptySet(),
     val blockedUsers: List<RoomParticipant> = emptyList(),
     val joinedMemberIds: Set<String> = emptySet(),
+    val savedMembers: List<RoomParticipant> = emptyList(),
     val isMinimized: Boolean = false
 ) {
     val totalPeopleCount: Int
@@ -64,10 +65,11 @@ data class RoomSessionState(
     fun findParticipant(userId: String): RoomParticipant? {
         return seats.firstNotNullOfOrNull { it.occupant?.takeIf { p -> p.userId == userId } }
             ?: audience.firstOrNull { it.userId == userId }
+            ?: savedMembers.firstOrNull { it.userId == userId }
     }
 
     fun allMembers(): List<RoomParticipant> {
-        val allKnown = (seats.mapNotNull { it.occupant } + audience).distinctBy { it.userId }
+        val allKnown = (seats.mapNotNull { it.occupant } + audience + savedMembers).distinctBy { it.userId }
         return allKnown
             .filter { p ->
                 p.userId == room.ownerId ||

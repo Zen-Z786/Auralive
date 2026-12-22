@@ -1,0 +1,391 @@
+package com.auralive.app.data
+
+import android.content.Context
+import com.auralive.app.auth.AuthManager
+import com.auralive.app.room.RoomController
+import com.auralive.app.room.RoomParticipant
+import com.auralive.app.room.RoomRole
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
+import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.tasks.await
+
+data class FirebaseRoomsSnapshot(
+    val myRoomId: String = "",
+    val rooms: List<LiveRoom> = emptyList(),
+    val moderationMap: Map<String, RoomModerationState> = emptyMap()
+)
+
+object FirebaseRoomRepository {
+
+    private const val NODE_ROOMS = "rooms"
+    private const val NODE_USERS = "users"
+    private const val NODE_USERS_BY_UID = "usersByUid"
+
+    private fun getDatabase(context: Context): FirebaseDatabase? {
+        if (!AuthManager.isFirebaseConfigured(context)) return null
+        return try {
+            FirebaseDatabase.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveUserKey(ownerUid: String): String {
+        val authUid = try {
+            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        val cleanUid = ownerUid.ifBlank { "1001" }
+        return if (authUid.isNotBlank()) authUid else "uid_$cleanUid"
+    }
+
+    private fun currentAuthUid(): String {
+        return try {
+            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun sanitizeKey(raw: String): String {
+        return raw.replace(Regex("[.#$\\[\\]/]"), "_")
+    }
+
+    suspend fun saveRoom(
+        context: Context,
+        room: LiveRoom,
+        ownerUid: String,
+        members: List<RoomParticipant>,
+        moderation: RoomModerationState
+    ) {
+        val db = getDatabase(context) ?: return
+        val cleanOwnerUid = ownerUid.ifBlank { room.ownerUid.ifBlank { "1001" } }
+        val userKey = resolveUserKey(cleanOwnerUid)
+        val authUid = currentAuthUid()
+
+        val membersPayload = buildMembersPayload(members, room.ownerId, moderation.adminIds)
+        val blockedPayload = moderation.blockedUsers.map { p ->
+            mapOf(
+                "userId" to p.userId,
+                "name" to p.name,
+                "uid" to p.uid,
+                "avatarIndex" to p.avatarIndex
+            )
+        }
+
+        val roomMap = mutableMapOf<String, Any?>(
+            "id" to room.id,
+            "uid" to room.uid,
+            "name" to room.name,
+            "photoPath" to room.photoPath.orEmpty(),
+            "ownerUid" to cleanOwnerUid,
+            "ownerId" to room.ownerId,
+            "ownerAuthUid" to authUid,
+            "country" to room.country.ifBlank { "India" },
+            "hostName" to room.hostName,
+            "hostAvatarIndex" to room.hostAvatarIndex,
+            "hostFrameId" to room.hostFrameId.orEmpty(),
+            "category" to room.category,
+            "language" to room.language,
+            "emoji" to room.emoji,
+            "gradientIndex" to room.gradientIndex,
+            "badge" to room.badge.orEmpty(),
+            "seatCount" to room.seatCount,
+            "hasPassword" to room.hasPassword,
+            "password" to room.password,
+            "announcement" to room.announcement,
+            "seatPermission" to room.seatPermission,
+            "micPermission" to room.micPermission,
+            "isPrivateRoom" to room.isPrivateRoom,
+            "isLive" to room.isLive,
+            "listenerCount" to if (room.isLive) room.listenerCount else "0",
+            "adminIds" to moderation.adminIds.toList(),
+            "joinedMemberIds" to moderation.joinedMemberIds.toList(),
+            "members" to membersPayload,
+            "blockedUsers" to blockedPayload,
+            "updatedAt" to ServerValue.TIMESTAMP
+        )
+
+        try {
+            val updates = mutableMapOf<String, Any?>(
+                "$NODE_ROOMS/${room.id}" to roomMap,
+                "$NODE_USERS/$userKey/myRoomId" to room.id,
+                "$NODE_USERS/$userKey/myRoomUid" to room.uid,
+                "$NODE_USERS/$userKey/ownerUid" to cleanOwnerUid,
+                "$NODE_USERS_BY_UID/$cleanOwnerUid/myRoomId" to room.id
+            )
+            db.reference.updateChildren(updates).await()
+            val roomRef = db.reference.child(NODE_ROOMS).child(room.id)
+            if (room.isLive) {
+                roomRef.child("isLive").onDisconnect().setValue(false)
+                roomRef.child("listenerCount").onDisconnect().setValue("0")
+            } else {
+                roomRef.child("isLive").onDisconnect().cancel()
+                roomRef.child("listenerCount").onDisconnect().cancel()
+            }
+        } catch (_: Exception) {
+            // Local DataStore cache remains updated if Firebase network/rules fail
+        }
+    }
+
+    suspend fun setRoomLiveState(
+        context: Context,
+        roomId: String,
+        isLive: Boolean,
+        listenerCount: String
+    ) {
+        val db = getDatabase(context) ?: return
+        try {
+            val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
+            val updates = mapOf<String, Any?>(
+                "isLive" to isLive,
+                "listenerCount" to if (isLive) listenerCount else "0",
+                "updatedAt" to ServerValue.TIMESTAMP
+            )
+            roomRef.updateChildren(updates).await()
+            if (isLive) {
+                roomRef.child("isLive").onDisconnect().setValue(false)
+                roomRef.child("listenerCount").onDisconnect().setValue("0")
+            } else {
+                roomRef.child("isLive").onDisconnect().cancel()
+                roomRef.child("listenerCount").onDisconnect().cancel()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun saveRoomMembersAndModeration(
+        context: Context,
+        roomId: String,
+        ownerId: String,
+        members: List<RoomParticipant>,
+        moderation: RoomModerationState
+    ) {
+        val db = getDatabase(context) ?: return
+        try {
+            val membersPayload = buildMembersPayload(members, ownerId, moderation.adminIds)
+            val blockedPayload = moderation.blockedUsers.map { p ->
+                mapOf(
+                    "userId" to p.userId,
+                    "name" to p.name,
+                    "uid" to p.uid,
+                    "avatarIndex" to p.avatarIndex
+                )
+            }
+            val updates = mapOf<String, Any?>(
+                "members" to membersPayload,
+                "adminIds" to moderation.adminIds.toList(),
+                "joinedMemberIds" to moderation.joinedMemberIds.toList(),
+                "blockedUsers" to blockedPayload,
+                "updatedAt" to ServerValue.TIMESTAMP
+            )
+            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun fetchSnapshot(
+        context: Context,
+        ownerUid: String
+    ): FirebaseRoomsSnapshot? {
+        val db = getDatabase(context) ?: return null
+        val cleanOwnerUid = ownerUid.ifBlank { "1001" }
+        val userKey = resolveUserKey(cleanOwnerUid)
+        val authUid = currentAuthUid()
+
+        return try {
+            var myRoomId = db.reference.child(NODE_USERS).child(userKey).child("myRoomId")
+                .get().await().getValue(String::class.java).orEmpty()
+
+            if (myRoomId.isBlank()) {
+                myRoomId = db.reference.child(NODE_USERS_BY_UID).child(cleanOwnerUid).child("myRoomId")
+                    .get().await().getValue(String::class.java).orEmpty()
+            }
+
+            val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
+            val (rooms, modMap) = parseRoomsSnapshot(roomsSnap, cleanOwnerUid, authUid)
+
+            if (myRoomId.isBlank()) {
+                myRoomId = rooms.firstOrNull {
+                    it.ownerId == RoomController.LOCAL_USER_ID || it.ownerUid == cleanOwnerUid
+                }?.id.orEmpty()
+            }
+
+            FirebaseRoomsSnapshot(
+                myRoomId = myRoomId,
+                rooms = rooms,
+                moderationMap = modMap
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun observeRooms(
+        context: Context,
+        ownerUid: String,
+        onChanged: (List<LiveRoom>, Map<String, RoomModerationState>) -> Unit
+    ): ValueEventListener? {
+        val db = getDatabase(context) ?: return null
+        val cleanOwnerUid = ownerUid.ifBlank { "1001" }
+        val authUid = currentAuthUid()
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val (rooms, modMap) = parseRoomsSnapshot(snapshot, cleanOwnerUid, authUid)
+                onChanged(rooms, modMap)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        return try {
+            db.reference.child(NODE_ROOMS).addValueEventListener(listener)
+            listener
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun removeRoomsObserver(context: Context, listener: ValueEventListener?) {
+        if (listener == null) return
+        val db = getDatabase(context) ?: return
+        try {
+            db.reference.child(NODE_ROOMS).removeEventListener(listener)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun buildMembersPayload(
+        members: List<RoomParticipant>,
+        ownerId: String,
+        adminIds: Set<String>
+    ): Map<String, Map<String, Any?>> {
+        val result = linkedMapOf<String, Map<String, Any?>>()
+        members.forEach { member ->
+            val key = sanitizeKey(member.userId)
+            val roleName = when {
+                member.userId == ownerId || member.role == RoomRole.OWNER -> RoomRole.OWNER.name
+                adminIds.contains(member.userId) || member.role == RoomRole.ADMIN -> RoomRole.ADMIN.name
+                else -> RoomRole.MEMBER.name
+            }
+            result[key] = mapOf(
+                "userId" to member.userId,
+                "name" to member.name,
+                "uid" to member.uid,
+                "avatarIndex" to member.avatarIndex,
+                "role" to roleName
+            )
+        }
+        return result
+    }
+
+    private fun parseRoomsSnapshot(
+        snapshot: DataSnapshot,
+        currentOwnerUid: String,
+        currentAuthUid: String
+    ): Pair<List<LiveRoom>, Map<String, RoomModerationState>> {
+        val rooms = mutableListOf<LiveRoom>()
+        val modMap = mutableMapOf<String, RoomModerationState>()
+
+        for (child in snapshot.children) {
+            val id = child.child("id").getValue(String::class.java) ?: child.key ?: continue
+            val name = child.child("name").getValue(String::class.java).orEmpty()
+            if (name.isBlank()) continue
+
+            val roomUid = child.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
+            val ownerUid = child.child("ownerUid").getValue(String::class.java).orEmpty().ifBlank { roomUid }
+            val ownerAuthUid = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
+            val storedOwnerId = child.child("ownerId").getValue(String::class.java).orEmpty()
+
+            val isMine = (currentAuthUid.isNotBlank() && ownerAuthUid == currentAuthUid) ||
+                (currentOwnerUid.isNotBlank() && ownerUid == currentOwnerUid)
+            val resolvedOwnerId = if (isMine) {
+                RoomController.LOCAL_USER_ID
+            } else {
+                storedOwnerId.takeIf { it.isNotBlank() && it != RoomController.LOCAL_USER_ID }
+                    ?: "owner_$ownerUid"
+            }
+
+            val photoRaw = child.child("photoPath").getValue(String::class.java).orEmpty()
+            val badgeRaw = child.child("badge").getValue(String::class.java).orEmpty()
+            val frameRaw = child.child("hostFrameId").getValue(String::class.java).orEmpty()
+            val category = child.child("category").getValue(String::class.java).orEmpty().ifBlank { "Music" }
+
+            val room = LiveRoom(
+                id = id,
+                name = name,
+                hostName = child.child("hostName").getValue(String::class.java).orEmpty().ifBlank { "Aura Host" },
+                category = category,
+                listenerCount = child.child("listenerCount").getValue(String::class.java).orEmpty().ifBlank { "0" },
+                emoji = child.child("emoji").getValue(String::class.java).orEmpty().ifBlank {
+                    RoomCatalog.emojiForCategory(category)
+                },
+                gradientIndex = child.child("gradientIndex").getValue(Int::class.java) ?: 0,
+                badge = badgeRaw.ifBlank { null },
+                hostAvatarIndex = child.child("hostAvatarIndex").getValue(Int::class.java) ?: 0,
+                isUserCreated = isMine,
+                seatCount = (child.child("seatCount").getValue(Int::class.java) ?: 8).coerceIn(8, 20),
+                hasPassword = child.child("hasPassword").getValue(Boolean::class.java) ?: false,
+                password = child.child("password").getValue(String::class.java).orEmpty(),
+                isFull = false,
+                uid = roomUid,
+                ownerId = resolvedOwnerId,
+                ownerUid = ownerUid,
+                country = child.child("country").getValue(String::class.java).orEmpty().ifBlank { "India" },
+                isLive = child.child("isLive").getValue(Boolean::class.java) ?: true,
+                photoPath = photoRaw.ifBlank { null },
+                announcement = child.child("announcement").getValue(String::class.java).orEmpty(),
+                language = child.child("language").getValue(String::class.java).orEmpty().ifBlank { "Hindi" },
+                seatPermission = child.child("seatPermission").getValue(String::class.java).orEmpty().ifBlank { "Sab" },
+                micPermission = child.child("micPermission").getValue(String::class.java).orEmpty().ifBlank { "Sab" },
+                isPrivateRoom = child.child("isPrivateRoom").getValue(Boolean::class.java) ?: false,
+                hostFrameId = frameRaw.ifBlank { null }
+            )
+            rooms.add(room)
+
+            val adminIds = child.child("adminIds").children.mapNotNull {
+                it.getValue(String::class.java)
+            }.toSet()
+            val joinedIds = child.child("joinedMemberIds").children.mapNotNull {
+                it.getValue(String::class.java)
+            }.toSet()
+            val members = child.child("members").children.mapNotNull { mSnap ->
+                val mUserId = mSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
+                val mName = mSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "Member" }
+                val mUid = mSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
+                val mAvatar = mSnap.child("avatarIndex").getValue(Int::class.java) ?: 0
+                val mRoleStr = mSnap.child("role").getValue(String::class.java).orEmpty()
+                val mRole = RoomRole.entries.firstOrNull { it.name == mRoleStr } ?: RoomRole.MEMBER
+                RoomParticipant(
+                    userId = mUserId,
+                    name = mName,
+                    uid = mUid,
+                    avatarIndex = mAvatar,
+                    role = mRole,
+                    isMicOn = false
+                )
+            }
+            val blocked = child.child("blockedUsers").children.mapNotNull { bSnap ->
+                val bUserId = bSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
+                RoomParticipant(
+                    userId = bUserId,
+                    name = bSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
+                    uid = bSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1002" },
+                    avatarIndex = bSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
+                    role = RoomRole.MEMBER
+                )
+            }
+            modMap[id] = RoomModerationState(
+                adminIds = adminIds,
+                blockedUsers = blocked,
+                joinedMemberIds = joinedIds,
+                savedMembers = members
+            )
+        }
+        return rooms to modMap
+    }
+}

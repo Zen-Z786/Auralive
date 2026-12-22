@@ -80,6 +80,7 @@ import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FeedbackEntry
+import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
@@ -95,6 +96,7 @@ import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSeat
+import com.auralive.app.room.RoomSessionState
 import com.auralive.app.room.SeatTapResult
 import com.auralive.app.service.RoomFloatingService
 import com.auralive.app.ui.components.ActiveLaunchGift
@@ -221,7 +223,8 @@ fun AuraNavGraph(
     backpackItemIds: Set<String>,
     agencyState: AgencyState,
     appSettings: AppSettingsState,
-    feedbackList: List<FeedbackEntry>
+    feedbackList: List<FeedbackEntry>,
+    savedRooms: List<LiveRoom> = emptyList()
 ) {
     val context = LocalContext.current
     val navController = rememberNavController()
@@ -244,6 +247,13 @@ fun AuraNavGraph(
             onPersistModeration = { roomId, state ->
                 coroutineScope.launch {
                     userPreferences.saveRoomModeration(roomId, state)
+                    FirebaseRoomRepository.saveRoomMembersAndModeration(
+                        context = context,
+                        roomId = roomId,
+                        ownerId = RoomController.LOCAL_USER_ID,
+                        members = state.savedMembers,
+                        moderation = state
+                    )
                 }
             }
         )
@@ -271,7 +281,7 @@ fun AuraNavGraph(
     val homeGridState = rememberLazyGridState()
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
-    var rooms by remember { mutableStateOf<List<LiveRoom>>(emptyList()) }
+    var rooms by remember { mutableStateOf(savedRooms) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
@@ -456,10 +466,125 @@ fun AuraNavGraph(
         chatThreads.count { it.unreadCount > 0 }
     }
 
+    LaunchedEffect(savedRooms) {
+        if (savedRooms.isNotEmpty()) {
+            val missing = savedRooms.filter { sr -> rooms.none { it.id == sr.id } }
+            if (missing.isNotEmpty()) {
+                rooms = (rooms + missing).distinctBy { it.id }
+            }
+        }
+    }
+
+    LaunchedEffect(currentProfile.isLoggedIn, currentProfile.uid) {
+        if (!currentProfile.isLoggedIn) return@LaunchedEffect
+        val snap = FirebaseRoomRepository.fetchSnapshot(context, currentProfile.uid)
+        if (snap != null) {
+            if (snap.myRoomId.isNotBlank() && currentProfile.myRoomId != snap.myRoomId) {
+                userPreferences.setMyRoomId(snap.myRoomId)
+            }
+            if (snap.rooms.isNotEmpty()) {
+                val merged = (snap.rooms + rooms.filter { local -> snap.rooms.none { it.id == local.id } })
+                    .distinctBy { it.id }
+                rooms = merged
+                userPreferences.replaceSavedRooms(merged)
+            }
+            snap.moderationMap.forEach { (rid, mod) ->
+                userPreferences.saveRoomModeration(rid, mod)
+            }
+        }
+    }
+
+    DisposableEffect(currentProfile.isLoggedIn, currentProfile.uid) {
+        if (!currentProfile.isLoggedIn) {
+            return@DisposableEffect onDispose {}
+        }
+        val listener = FirebaseRoomRepository.observeRooms(context, currentProfile.uid) { remoteRooms, modMap ->
+            if (remoteRooms.isNotEmpty()) {
+                val merged = (remoteRooms + rooms.filter { local -> remoteRooms.none { it.id == local.id } })
+                    .distinctBy { it.id }
+                rooms = merged
+                coroutineScope.launch {
+                    userPreferences.replaceSavedRooms(merged)
+                    modMap.forEach { (rid, mod) ->
+                        userPreferences.saveRoomModeration(rid, mod)
+                    }
+                }
+            }
+        }
+        onDispose {
+            FirebaseRoomRepository.removeRoomsObserver(context, listener)
+        }
+    }
+
+    fun findMyRoom(): LiveRoom? {
+        val byProfileId = currentProfile.myRoomId.takeIf { it.isNotBlank() }
+            ?.let { rid -> rooms.firstOrNull { it.id == rid } }
+        if (byProfileId != null) return byProfileId
+        val myUid = currentProfile.uid.ifBlank { "1001" }
+        return rooms.firstOrNull {
+            it.ownerId == RoomController.LOCAL_USER_ID || it.ownerUid == myUid || it.isUserCreated
+        }
+    }
+
+    fun deactivateOwnedRoomIfNeeded(session: RoomSessionState?) {
+        val closingRoom = session?.room ?: return
+        val myUid = currentProfile.uid.ifBlank { "1001" }
+        val isOwnedByMe = closingRoom.ownerId == RoomController.LOCAL_USER_ID ||
+            closingRoom.ownerUid == myUid ||
+            closingRoom.id == currentProfile.myRoomId
+        if (!isOwnedByMe) return
+
+        val updatedMod = RoomModerationState(
+            adminIds = session.adminIds,
+            blockedUsers = session.blockedUsers,
+            joinedMemberIds = session.joinedMemberIds,
+            savedMembers = session.allMembers()
+        )
+        val offlineRoom = closingRoom.copy(
+            isLive = false,
+            listenerCount = "0"
+        )
+        rooms = rooms.map { if (it.id == offlineRoom.id) offlineRoom else it }
+        coroutineScope.launch {
+            userPreferences.saveRoomModeration(offlineRoom.id, updatedMod)
+            userPreferences.upsertSavedRoom(offlineRoom)
+            FirebaseRoomRepository.setRoomLiveState(
+                context = context,
+                roomId = offlineRoom.id,
+                isLive = false,
+                listenerCount = "0"
+            )
+            FirebaseRoomRepository.saveRoomMembersAndModeration(
+                context = context,
+                roomId = offlineRoom.id,
+                ownerId = offlineRoom.ownerId,
+                members = updatedMod.savedMembers,
+                moderation = updatedMod
+            )
+        }
+    }
+
+    fun persistRoomChanges(updated: LiveRoom) {
+        rooms = rooms.map { if (it.id == updated.id) updated else it }
+        coroutineScope.launch {
+            userPreferences.upsertSavedRoom(updated)
+            val mod = latestModerationMap[updated.id] ?: RoomModerationState()
+            val members = activeRoomSession?.takeIf { it.room.id == updated.id }?.allMembers() ?: mod.savedMembers
+            FirebaseRoomRepository.saveRoom(
+                context = context,
+                room = updated,
+                ownerUid = currentProfile.uid.ifBlank { updated.ownerUid },
+                members = members,
+                moderation = mod
+            )
+        }
+    }
+
     fun closeActiveRoomCompletely() {
         val wasInRoom = latestRoute == Screen.Room.route ||
             latestRoute == Screen.RoomSettings.route ||
             latestRoute == Screen.RoomEdit.route
+        deactivateOwnedRoomIfNeeded(roomController.session.value)
         roomController.leaveRoom()
         musicPlayer.stopAndClear()
         selectedParticipant = null
@@ -562,7 +687,8 @@ fun AuraNavGraph(
             currentUser = currentProfile,
             savedAdmins = mod.adminIds,
             savedBlocked = mod.blockedUsers,
-            savedJoinedMembers = mod.joinedMemberIds
+            savedJoinedMembers = mod.joinedMemberIds,
+            savedMembers = mod.savedMembers
         )
         FloatingRoomBridge.updateSnapshot(
             FloatingRoomSnapshot(
@@ -589,6 +715,41 @@ fun AuraNavGraph(
             passwordPromptRoom = room
         } else {
             enterRoomInternal(room)
+        }
+    }
+
+    fun openOrCreateMyRoom() {
+        val existing = findMyRoom()
+        if (existing != null) {
+            val myUid = currentProfile.uid.ifBlank { existing.ownerUid.ifBlank { "1001" } }
+            val reopened = existing.copy(
+                isLive = true,
+                listenerCount = "1",
+                hostName = currentProfile.name.ifBlank { existing.hostName },
+                hostAvatarIndex = currentProfile.avatarIndex,
+                hostFrameId = currentProfile.equippedFrameId,
+                ownerId = RoomController.LOCAL_USER_ID,
+                ownerUid = myUid,
+                isUserCreated = true
+            )
+            rooms = listOf(reopened) + rooms.filterNot { it.id == reopened.id }
+            coroutineScope.launch {
+                if (currentProfile.myRoomId != reopened.id) {
+                    userPreferences.setMyRoomId(reopened.id)
+                }
+                userPreferences.upsertSavedRoom(reopened)
+                val mod = latestModerationMap[reopened.id] ?: RoomModerationState()
+                FirebaseRoomRepository.saveRoom(
+                    context = context,
+                    room = reopened,
+                    ownerUid = myUid,
+                    members = mod.savedMembers,
+                    moderation = mod
+                )
+            }
+            enterRoomInternal(reopened)
+        } else {
+            showCreateRoomSheet = true
         }
     }
 
@@ -783,7 +944,7 @@ fun AuraNavGraph(
                         navController.navigate(Screen.Search.route)
                     },
                     onOpenCreateRoom = {
-                        showCreateRoomSheet = true
+                        openOrCreateMyRoom()
                     },
                     onOpenDiscover = {
                         navigateTopTab(Screen.Discover.route)
@@ -978,6 +1139,7 @@ fun AuraNavGraph(
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     profile = currentProfile,
+                    myRoom = findMyRoom(),
                     themeMode = currentThemeMode,
                     unreadMessagesCount = unreadChatsCount,
                     onThemeModeChange = { newMode ->
@@ -1002,6 +1164,9 @@ fun AuraNavGraph(
                                 edit = true
                             )
                         )
+                    },
+                    onOpenMyRoom = {
+                        openOrCreateMyRoom()
                     },
                     onOpenWealthLevel = {
                         navController.navigate(Screen.WealthLevel.route)
@@ -1135,6 +1300,9 @@ fun AuraNavGraph(
                                 edit = true
                             )
                         )
+                    },
+                    onOpenMyRoom = {
+                        openOrCreateMyRoom()
                     },
                     onOpenAccountSecurity = {
                         navController.navigate(Screen.AccountSecurity.route)
@@ -1315,7 +1483,8 @@ fun AuraNavGraph(
                             currentUser = currentProfile,
                             savedAdmins = mod.adminIds,
                             savedBlocked = mod.blockedUsers,
-                            savedJoinedMembers = mod.joinedMemberIds
+                            savedJoinedMembers = mod.joinedMemberIds,
+                            savedMembers = mod.savedMembers
                         )
                         return@composable
                     } else {
@@ -1447,7 +1616,7 @@ fun AuraNavGraph(
                             isPrivateRoom = isPrivate
                         )
                         if (updated != null) {
-                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            persistRoomChanges(updated)
                             Toast.makeText(
                                 context,
                                 if (isPrivate) "Room Private kar diya gaya" else "Room Public kar diya gaya",
@@ -1580,7 +1749,7 @@ fun AuraNavGraph(
                             isPrivateRoom = isPrivateRoom
                         )
                         if (updated != null) {
-                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            persistRoomChanges(updated)
                             Toast.makeText(context, "Room save ho gaya ✓", Toast.LENGTH_SHORT).show()
                             navController.popBackStack()
                         }
@@ -1598,7 +1767,7 @@ fun AuraNavGraph(
                     onSaveInfo = { name, category, hasPassword, password ->
                         val updated = roomController.updateRoomSettings(name, category, hasPassword, password)
                         if (updated != null) {
-                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                            persistRoomChanges(updated)
                             Toast.makeText(context, "Room settings save ho gayi", Toast.LENGTH_SHORT).show()
                             navController.popBackStack()
                         }
@@ -1634,12 +1803,7 @@ fun AuraNavGraph(
                         }
                     },
                     onCloseRoomForever = {
-                        val closedId = session.room.id
-                        val wasUserCreated = session.room.isUserCreated
                         closeActiveRoomCompletely()
-                        if (wasUserCreated) {
-                            rooms = rooms.filterNot { it.id == closedId }
-                        }
                         Toast.makeText(context, "Room band kar diya gaya", Toast.LENGTH_SHORT).show()
                     }
                 )
@@ -2128,7 +2292,26 @@ fun AuraNavGraph(
         CreateRoomSheet(
             onDismiss = { showCreateRoomSheet = false },
             onStartRoom = { roomName, category, gradientIndex, hasPassword, password, seatCount ->
-                val newRoomId = "user_room_${System.currentTimeMillis()}"
+                val existing = findMyRoom()
+                if (existing != null) {
+                    showCreateRoomSheet = false
+                    openOrCreateMyRoom()
+                    return@CreateRoomSheet
+                }
+                val myUid = currentProfile.uid.ifBlank { "1001" }
+                val newRoomId = "room_$myUid"
+                val ownerMember = RoomParticipant(
+                    userId = RoomController.LOCAL_USER_ID,
+                    name = currentProfile.name.ifBlank { "Aura Host" },
+                    uid = myUid,
+                    avatarIndex = currentProfile.avatarIndex,
+                    role = RoomRole.OWNER,
+                    isMicOn = false
+                )
+                val initialMod = RoomModerationState(
+                    joinedMemberIds = setOf(RoomController.LOCAL_USER_ID),
+                    savedMembers = listOf(ownerMember)
+                )
                 val createdRoom = LiveRoom(
                     id = newRoomId,
                     name = roomName,
@@ -2143,11 +2326,27 @@ fun AuraNavGraph(
                     seatCount = seatCount,
                     hasPassword = hasPassword,
                     password = password,
-                    uid = currentProfile.uid.ifBlank { "1001" },
-                    ownerId = RoomController.LOCAL_USER_ID
+                    uid = myUid,
+                    ownerId = RoomController.LOCAL_USER_ID,
+                    ownerUid = myUid,
+                    country = "India",
+                    isLive = true,
+                    hostFrameId = currentProfile.equippedFrameId
                 )
-                rooms = listOf(createdRoom) + rooms
+                rooms = listOf(createdRoom) + rooms.filterNot { it.id == createdRoom.id }
                 showCreateRoomSheet = false
+                coroutineScope.launch {
+                    userPreferences.setMyRoomId(newRoomId)
+                    userPreferences.upsertSavedRoom(createdRoom)
+                    userPreferences.saveRoomModeration(newRoomId, initialMod)
+                    FirebaseRoomRepository.saveRoom(
+                        context = context,
+                        room = createdRoom,
+                        ownerUid = myUid,
+                        members = listOf(ownerMember),
+                        moderation = initialMod
+                    )
+                }
                 enterRoomInternal(createdRoom)
             }
         )

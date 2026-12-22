@@ -123,9 +123,11 @@ fun SearchScreen(
         }
         onAddRecentSearch(true, cleanId)
         val matchedRoom = rooms.firstOrNull { room ->
-            room.uid.trim() == cleanId ||
-                room.id == cleanId ||
-                room.id == "room_$cleanId"
+            room.isLive && (
+                room.uid.trim() == cleanId ||
+                    room.id == cleanId ||
+                    room.id == "room_$cleanId"
+                )
         }
         when {
             matchedRoom == null -> {

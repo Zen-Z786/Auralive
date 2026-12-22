@@ -34,7 +34,8 @@ class RoomController(
         currentUser: UserProfile,
         savedAdmins: Set<String> = emptySet(),
         savedBlocked: List<RoomParticipant> = emptyList(),
-        savedJoinedMembers: Set<String> = emptySet()
+        savedJoinedMembers: Set<String> = emptySet(),
+        savedMembers: List<RoomParticipant> = emptyList()
     ) {
         val current = _session.value
         if (current != null && current.room.id == room.id) {
@@ -98,6 +99,9 @@ class RoomController(
             addAll(savedAdmins)
             addAll(savedJoinedMembers)
         }
+        val mergedSavedMembers = (savedMembers + listOfNotNull(
+            if (isLocalOwner || initialJoinedMembers.contains(LOCAL_USER_ID)) meParticipant else null
+        )).distinctBy { it.userId }
 
         val newState = RoomSessionState(
             room = room,
@@ -107,10 +111,12 @@ class RoomController(
             adminIds = savedAdmins,
             blockedUsers = savedBlocked,
             joinedMemberIds = initialJoinedMembers,
+            savedMembers = mergedSavedMembers,
             isMinimized = false
         )
 
         _session.value = newState
+        persistModeration(newState)
         val channelUid = myUid.toIntOrNull() ?: 0
         val roomChannelName = room.uid.trim().ifBlank { room.id }
         voiceEngine.joinChannel(
@@ -550,9 +556,16 @@ class RoomController(
     fun joinRoomAsMember(): Boolean {
         val current = _session.value ?: return false
         if (current.joinedMemberIds.contains(LOCAL_USER_ID)) return false
-        val meName = current.findParticipant(LOCAL_USER_ID)?.name ?: "Aap"
+        val me = current.findParticipant(LOCAL_USER_ID)
+        val meName = me?.name ?: "Aap"
+        val updatedMembers = if (me != null) {
+            (current.savedMembers.filterNot { it.userId == LOCAL_USER_ID } + me.copy(isMicOn = false))
+        } else {
+            current.savedMembers
+        }
         val next = current.copy(
             joinedMemberIds = current.joinedMemberIds + LOCAL_USER_ID,
+            savedMembers = updatedMembers,
             messages = current.messages + systemMessage("$meName ab room ke member ban gaye hain")
         )
         _session.value = next
@@ -701,7 +714,8 @@ class RoomController(
             RoomModerationState(
                 adminIds = state.adminIds,
                 blockedUsers = state.blockedUsers,
-                joinedMemberIds = state.joinedMemberIds
+                joinedMemberIds = state.joinedMemberIds,
+                savedMembers = state.allMembers()
             )
         )
     }

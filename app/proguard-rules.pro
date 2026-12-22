@@ -16,3 +16,7 @@
     @androidx.annotation.Keep <methods>;
     @androidx.annotation.Keep <fields>;
 }
+
+# Firebase Realtime Database
+-dontwarn com.google.firebase.database.**
+-keepclassmembers class com.auralive.app.data.** { *; }

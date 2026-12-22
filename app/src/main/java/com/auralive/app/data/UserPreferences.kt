@@ -51,13 +51,15 @@ data class UserProfile(
     val equippedBubbleId: String? = null,
     val followers: Int = 0,
     val following: Int = 0,
-    val friends: Int = 0
+    val friends: Int = 0,
+    val myRoomId: String = ""
 )
 
 data class RoomModerationState(
     val adminIds: Set<String> = emptySet(),
     val blockedUsers: List<RoomParticipant> = emptyList(),
-    val joinedMemberIds: Set<String> = emptySet()
+    val joinedMemberIds: Set<String> = emptySet(),
+    val savedMembers: List<RoomParticipant> = emptyList()
 )
 
 data class FamilyMember(
@@ -137,6 +139,8 @@ class UserPreferences(private val context: Context) {
         val MOMENTS_JSON = stringPreferencesKey("moments_json")
         val GIFT_RANK_BOOST_JSON = stringPreferencesKey("gift_rank_boost_json")
         val MY_GIFT_ACTIVITY_SCORE = stringPreferencesKey("my_gift_activity_score")
+        val MY_ROOM_ID = stringPreferencesKey("my_room_id")
+        val SAVED_ROOMS_JSON = stringPreferencesKey("saved_rooms_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -155,6 +159,11 @@ class UserPreferences(private val context: Context) {
     val roomModerationFlow: Flow<Map<String, RoomModerationState>> = context.auraDataStore.data.map { prefs ->
         val rawJson = prefs[Keys.ROOM_MODERATION_JSON] ?: return@map emptyMap()
         decodeRoomModeration(rawJson)
+    }
+
+    val savedRoomsFlow: Flow<List<LiveRoom>> = context.auraDataStore.data.map { prefs ->
+        val rawJson = prefs[Keys.SAVED_ROOMS_JSON] ?: return@map emptyList()
+        decodeSavedRooms(rawJson)
     }
 
     val walletHistoryFlow: Flow<List<WalletTransaction>> = context.auraDataStore.data.map { prefs ->
@@ -238,7 +247,8 @@ class UserPreferences(private val context: Context) {
             equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
             following = prefs[Keys.FOLLOWING] ?: 0,
-            friends = prefs[Keys.FRIENDS] ?: 0
+            friends = prefs[Keys.FRIENDS] ?: 0,
+            myRoomId = prefs[Keys.MY_ROOM_ID] ?: ""
         )
     }
 
@@ -501,6 +511,26 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setMyRoomId(roomId: String) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.MY_ROOM_ID] = roomId
+        }
+    }
+
+    suspend fun upsertSavedRoom(room: LiveRoom) {
+        context.auraDataStore.edit { prefs ->
+            val existing = decodeSavedRooms(prefs[Keys.SAVED_ROOMS_JSON] ?: "[]")
+            val updated = listOf(room) + existing.filterNot { it.id == room.id }
+            prefs[Keys.SAVED_ROOMS_JSON] = encodeSavedRooms(updated)
+        }
+    }
+
+    suspend fun replaceSavedRooms(rooms: List<LiveRoom>) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.SAVED_ROOMS_JSON] = encodeSavedRooms(rooms)
+        }
+    }
+
     suspend fun saveProfile(
         phone: String = "",
         email: String = "",
@@ -743,6 +773,8 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.MOMENTS_JSON)
             prefs.remove(Keys.GIFT_RANK_BOOST_JSON)
             prefs.remove(Keys.MY_GIFT_ACTIVITY_SCORE)
+            prefs.remove(Keys.MY_ROOM_ID)
+            prefs.remove(Keys.SAVED_ROOMS_JSON)
         }
     }
 
@@ -965,9 +997,102 @@ class UserPreferences(private val context: Context) {
             val joined = JSONArray()
             state.joinedMemberIds.forEach { joined.put(it) }
             obj.put("joinedMemberIds", joined)
+            val savedMembersArr = JSONArray()
+            state.savedMembers.forEach { m ->
+                savedMembersArr.put(
+                    JSONObject().apply {
+                        put("userId", m.userId)
+                        put("name", m.name)
+                        put("uid", m.uid)
+                        put("avatarIndex", m.avatarIndex)
+                        put("role", m.role.name)
+                    }
+                )
+            }
+            obj.put("savedMembers", savedMembersArr)
             root.put(roomId, obj)
         }
         return root.toString()
+    }
+
+    private fun encodeSavedRooms(rooms: List<LiveRoom>): String {
+        val arr = JSONArray()
+        rooms.forEach { r ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", r.id)
+                    put("name", r.name)
+                    put("hostName", r.hostName)
+                    put("category", r.category)
+                    put("listenerCount", r.listenerCount)
+                    put("emoji", r.emoji)
+                    put("gradientIndex", r.gradientIndex)
+                    put("badge", r.badge ?: "")
+                    put("hostAvatarIndex", r.hostAvatarIndex)
+                    put("isUserCreated", r.isUserCreated)
+                    put("seatCount", r.seatCount)
+                    put("hasPassword", r.hasPassword)
+                    put("password", r.password)
+                    put("uid", r.uid)
+                    put("ownerId", r.ownerId)
+                    put("ownerUid", r.ownerUid)
+                    put("country", r.country)
+                    put("isLive", r.isLive)
+                    put("photoPath", r.photoPath ?: "")
+                    put("announcement", r.announcement)
+                    put("language", r.language)
+                    put("seatPermission", r.seatPermission)
+                    put("micPermission", r.micPermission)
+                    put("isPrivateRoom", r.isPrivateRoom)
+                    put("hostFrameId", r.hostFrameId ?: "")
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeSavedRooms(json: String): List<LiveRoom> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val category = o.optString("category", "Music")
+                    val uid = o.optString("uid", "1001")
+                    add(
+                        LiveRoom(
+                            id = o.getString("id"),
+                            name = o.optString("name", "Aura Room"),
+                            hostName = o.optString("hostName", "Aura Host"),
+                            category = category,
+                            listenerCount = o.optString("listenerCount", "0"),
+                            emoji = o.optString("emoji", RoomCatalog.emojiForCategory(category)),
+                            gradientIndex = o.optInt("gradientIndex", 0),
+                            badge = o.optString("badge", "").ifBlank { null },
+                            hostAvatarIndex = o.optInt("hostAvatarIndex", 0),
+                            isUserCreated = o.optBoolean("isUserCreated", true),
+                            seatCount = o.optInt("seatCount", 8).coerceIn(8, 20),
+                            hasPassword = o.optBoolean("hasPassword", false),
+                            password = o.optString("password", ""),
+                            uid = uid,
+                            ownerId = o.optString("ownerId", RoomController.LOCAL_USER_ID),
+                            ownerUid = o.optString("ownerUid", uid),
+                            country = o.optString("country", "India"),
+                            isLive = o.optBoolean("isLive", false),
+                            photoPath = o.optString("photoPath", "").ifBlank { null },
+                            announcement = o.optString("announcement", ""),
+                            language = o.optString("language", "Hindi"),
+                            seatPermission = o.optString("seatPermission", "Sab"),
+                            micPermission = o.optString("micPermission", "Sab"),
+                            isPrivateRoom = o.optBoolean("isPrivateRoom", false),
+                            hostFrameId = o.optString("hostFrameId", "").ifBlank { null }
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun decodeRoomModeration(json: String): Map<String, RoomModerationState> {
@@ -1005,10 +1130,27 @@ class UserPreferences(private val context: Context) {
                         add(joinedArr.getString(i))
                     }
                 }
+                val savedMembersArr = obj.optJSONArray("savedMembers") ?: JSONArray()
+                val savedMembers = buildList {
+                    for (i in 0 until savedMembersArr.length()) {
+                        val mObj = savedMembersArr.getJSONObject(i)
+                        val roleStr = mObj.optString("role", RoomRole.MEMBER.name)
+                        add(
+                            RoomParticipant(
+                                userId = mObj.getString("userId"),
+                                name = mObj.optString("name", "Member"),
+                                uid = mObj.optString("uid", "1001"),
+                                avatarIndex = mObj.optInt("avatarIndex", 0),
+                                role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                            )
+                        )
+                    }
+                }
                 result[roomId] = RoomModerationState(
                     adminIds = adminIds,
                     blockedUsers = blocked,
-                    joinedMemberIds = joinedIds
+                    joinedMemberIds = joinedIds,
+                    savedMembers = savedMembers
                 )
             }
             result

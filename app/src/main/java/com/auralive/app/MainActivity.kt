@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
             val agencyStateLoaded by userPreferences.agencyStateFlow.collectAsState(initial = null)
             val appSettingsLoaded by userPreferences.appSettingsFlow.collectAsState(initial = null)
             val feedbackListLoaded by userPreferences.feedbackListFlow.collectAsState(initial = null)
+            val savedRoomsLoaded by userPreferences.savedRoomsFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
             val isDark = isThemeDark(activeThemeMode)
@@ -86,7 +87,8 @@ class MainActivity : ComponentActivity() {
                 val agencyState = agencyStateLoaded
                 val appSettings = appSettingsLoaded
                 val feedbackList = feedbackListLoaded
-                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null || agencyState == null || appSettings == null || feedbackList == null) {
+                val savedRooms = savedRoomsLoaded
+                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null || agencyState == null || appSettings == null || feedbackList == null || savedRooms == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -107,7 +109,8 @@ class MainActivity : ComponentActivity() {
                         backpackItemIds = backpackIds,
                         agencyState = agencyState,
                         appSettings = appSettings,
-                        feedbackList = feedbackList
+                        feedbackList = feedbackList,
+                        savedRooms = savedRooms
                     )
                 }
             }

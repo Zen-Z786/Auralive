@@ -117,8 +117,10 @@ fun HomeScreen(
 
     val filteredRooms = remember(rooms, selectedCategory) {
         rooms.filter { room ->
-            selectedCategory == "All" ||
-                room.category.equals(selectedCategory, ignoreCase = true)
+            room.isLive && (
+                selectedCategory == "All" ||
+                    room.category.equals(selectedCategory, ignoreCase = true)
+                )
         }
     }
 
