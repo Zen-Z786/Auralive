@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
@@ -95,7 +97,7 @@ fun SearchScreen(
         val cleanId = rawId.trim()
         keyboardController?.hide()
         if (cleanId.isEmpty()) {
-            userErrorText = "Is UID ka koi user nahi hai"
+            userErrorText = runtimeStr("No user found with this UID", "इस UID का कोई यूज़र नहीं मिला")
             return
         }
         onAddRecentSearch(false, cleanId)
@@ -110,7 +112,7 @@ fun SearchScreen(
             userErrorText = null
             onOpenUserProfile(matchedUser)
         } else {
-            userErrorText = "Is UID ka koi user nahi hai"
+            userErrorText = runtimeStr("No user found with this UID", "इस UID का कोई यूज़र नहीं मिला")
         }
     }
 
@@ -118,7 +120,10 @@ fun SearchScreen(
         val cleanId = rawId.trim()
         keyboardController?.hide()
         if (cleanId.isEmpty()) {
-            roomErrorText = "Ye room ab nahi hai ya ID galat hai"
+            roomErrorText = runtimeStr(
+                "Room not found or ID is invalid",
+                "यह रूम अभी नहीं है या ID गलत है"
+            )
             return
         }
         onAddRecentSearch(true, cleanId)
@@ -131,10 +136,13 @@ fun SearchScreen(
         }
         when {
             matchedRoom == null -> {
-                roomErrorText = "Ye room ab nahi hai ya ID galat hai"
+                roomErrorText = runtimeStr(
+                    "Room not found or ID is invalid",
+                    "यह रूम अभी नहीं है या ID गलत है"
+                )
             }
             matchedRoom.isFull -> {
-                roomErrorText = "Room bhara hai"
+                roomErrorText = runtimeStr("Room is full", "रूम भरा हुआ है")
             }
             else -> {
                 roomErrorText = null
@@ -171,7 +179,7 @@ fun SearchScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Search",
+                    text = appStr("Search", "खोजें"),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
@@ -187,7 +195,7 @@ fun SearchScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     SearchTabPill(
-                        label = "User ID",
+                        label = appStr("User ID", "यूज़र ID"),
                         selected = selectedTabIndex == 0,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -196,7 +204,7 @@ fun SearchScreen(
                         }
                     )
                     SearchTabPill(
-                        label = "Room ID",
+                        label = appStr("Room ID", "रूम ID"),
                         selected = selectedTabIndex == 1,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -213,7 +221,11 @@ fun SearchScreen(
             GlassCard(cornerRadius = 24.dp, contentPadding = PaddingValues(18.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (isRoomTab) "Room ki ID daalo" else "User ki UID daalo",
+                        text = if (isRoomTab) {
+                            appStr("Enter Room ID", "रूम की ID डालें")
+                        } else {
+                            appStr("Enter User UID", "यूज़र की UID डालें")
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -233,8 +245,16 @@ fun SearchScreen(
                                 userErrorText = null
                             }
                         },
-                        label = if (isRoomTab) "Room ki ID daalo" else "User ki UID daalo",
-                        placeholder = if (isRoomTab) "Jaise 1002 ya 2001" else "Jaise 1001 ya 1002",
+                        label = if (isRoomTab) {
+                            appStr("Enter Room ID", "रूम की ID डालें")
+                        } else {
+                            appStr("Enter User UID", "यूज़र की UID डालें")
+                        },
+                        placeholder = if (isRoomTab) {
+                            appStr("e.g. 1002 or 2001", "जैसे 1002 या 2001")
+                        } else {
+                            appStr("e.g. 1001 or 1002", "जैसे 1001 या 1002")
+                        },
                         isError = activeError != null,
                         errorText = activeError,
                         singleLine = true,
@@ -267,7 +287,7 @@ fun SearchScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     AuraGradientButton(
-                        text = "Search",
+                        text = appStr("Search", "खोजें"),
                         onClick = {
                             if (isRoomTab) {
                                 performRoomSearch(roomIdQuery)
@@ -306,7 +326,7 @@ fun SearchScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Pehle dhundhi hui ID",
+                                text = appStr("Recent Searches", "हाल की खोजें"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold
@@ -328,13 +348,13 @@ fun SearchScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Saaf karo",
+                                        contentDescription = appStr("Clear", "साफ करें"),
                                         tint = colors.error,
                                         modifier = Modifier.size(14.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = "Saaf karo",
+                                        text = appStr("Clear", "साफ करें"),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.error,
                                         fontWeight = FontWeight.Bold
@@ -349,9 +369,9 @@ fun SearchScreen(
                     if (activeHistory.isEmpty()) {
                         Text(
                             text = if (isRoomTab) {
-                                "Abhi koi Room ID search nahi ki gayi hai"
+                                appStr("No recent Room ID searches yet", "अभी कोई रूम ID सर्च नहीं हुई है")
                             } else {
-                                "Abhi koi User UID search nahi ki gayi hai"
+                                appStr("No recent User UID searches yet", "अभी कोई यूज़र UID सर्च नहीं हुई है")
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary

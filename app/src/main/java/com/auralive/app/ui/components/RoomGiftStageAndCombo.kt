@@ -57,6 +57,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.RoomGift
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
@@ -182,7 +184,10 @@ fun GiftStageCenterPlayer(
             if (failedFile != null) {
                 Toast.makeText(
                     context,
-                    "SVGA file nahi chali: $failedFile",
+                    runtimeStr(
+                        "Failed to play SVGA file: $failedFile",
+                        "SVGA फ़ाइल नहीं चली: $failedFile"
+                    ),
                     Toast.LENGTH_LONG
                 ).show()
                 delay(2800L)
@@ -218,7 +223,10 @@ fun GiftStageCenterPlayer(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Ye file nahi chali: $svgaErrorSource",
+                        text = appStr(
+                            "Could not play file: $svgaErrorSource",
+                            "यह फ़ाइल नहीं चली: $svgaErrorSource"
+                        ),
                         color = colors.textPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold

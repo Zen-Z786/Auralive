@@ -59,6 +59,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
@@ -125,14 +127,21 @@ fun ProfileSetupScreen(
                     Toast.makeText(
                         context,
                         if (res.uploadedToR2) {
-                            "DP upload ho gayi (${res.byteSize / 1024} KB WebP)"
+                            runtimeStr(
+                                "Avatar uploaded (${res.byteSize / 1024} KB WebP)",
+                                "डीपी अपलोड हो गई (${res.byteSize / 1024} KB WebP)"
+                            )
                         } else {
-                            res.message ?: "Photo WebP me ready hai"
+                            res.message ?: runtimeStr("Photo ready in WebP", "फोटो WebP में तैयार है")
                         },
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Could not load photo", "फोटो लोड नहीं हो सकी"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -140,7 +149,7 @@ fun ProfileSetupScreen(
 
     fun submitProfile() {
         val cleanName = name.trim()
-        nameError = if (cleanName.isBlank()) "Apna naam daalo" else null
+        nameError = if (cleanName.isBlank()) runtimeStr("Enter your name", "अपना नाम डालें") else null
         if (nameError == null) {
             onSaveProfile(
                 cleanName,
@@ -188,12 +197,19 @@ fun ProfileSetupScreen(
                         .padding(start = if (onBack != null) 12.dp else 0.dp)
                 ) {
                     Text(
-                        text = if (isEditMode) "Profile Edit Karo" else "Apna Profile Banao",
+                        text = if (isEditMode) {
+                            appStr("Edit Profile", "प्रोफ़ाइल एडिट करें")
+                        } else {
+                            appStr("Create Your Profile", "अपना प्रोफ़ाइल बनाएं")
+                        },
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Voice rooms me apni pehchan set karo",
+                        text = appStr(
+                            "Set up your identity in voice rooms",
+                            "वॉइस रूम्स में अपनी पहचान सेट करें"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -276,7 +292,11 @@ fun ProfileSetupScreen(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isUploadingPhoto) "Upload ho raha hai..." else "Gallery se Photo Chuno",
+                        text = if (isUploadingPhoto) {
+                            appStr("Uploading...", "अपलोड हो रहा है...")
+                        } else {
+                            appStr("Choose Photo from Gallery", "गैलरी से फोटो चुनें")
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -287,7 +307,14 @@ fun ProfileSetupScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = if (avatarUrl.isBlank()) "Avatar par tap karke style badlo" else "Sparkle tap karke initials par wapas ja sakte ho",
+                text = if (avatarUrl.isBlank()) {
+                    appStr("Tap avatar to switch color style", "अवतार पर टैप करके रंग बदलें")
+                } else {
+                    appStr(
+                        "Tap sparkle icon to switch back to initials",
+                        "इनिशियल पर वापस जाने के लिए स्पार्कल टैप करें"
+                    )
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )
@@ -301,8 +328,8 @@ fun ProfileSetupScreen(
                         name = it
                         if (nameError != null) nameError = null
                     },
-                    label = "Naam",
-                    placeholder = "Jaise: Aarav Sharma",
+                    label = appStr("Name", "नाम"),
+                    placeholder = appStr("e.g. Aarav Sharma", "जैसे: आरव शर्मा"),
                     isError = nameError != null,
                     errorText = nameError,
                     leadingContent = {
@@ -320,8 +347,11 @@ fun ProfileSetupScreen(
                 AuraInputField(
                     value = bio,
                     onValueChange = { if (it.length <= 140) bio = it },
-                    label = "Bio",
-                    placeholder = "Music lover, late night shayari & voice rooms",
+                    label = appStr("Bio", "बायो"),
+                    placeholder = appStr(
+                        "Music lover, late night poetry & voice rooms",
+                        "संगीत प्रेमी, शायरी और वॉइस रूम्स"
+                    ),
                     singleLine = false,
                     minLines = 2,
                     maxLines = 4,
@@ -338,13 +368,13 @@ fun ProfileSetupScreen(
                 Spacer(modifier = Modifier.height(20.dp))
 
                 Text(
-                    text = "Apne Interests Chuno",
+                    text = appStr("Choose Your Interests", "अपनी रुचियां चुनें"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Pasandida topics select karo",
+                    text = appStr("Select your favorite topics", "पसंदीदा विषय चुनें"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
@@ -414,7 +444,7 @@ fun ProfileSetupScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 AuraGradientButton(
-                    text = "Profile Save Karo",
+                    text = appStr("Save Profile", "प्रोफ़ाइल सेव करें"),
                     onClick = { submitProfile() }
                 )
             }

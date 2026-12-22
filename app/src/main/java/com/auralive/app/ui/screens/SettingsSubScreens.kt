@@ -60,6 +60,8 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
@@ -171,26 +173,32 @@ fun AccountSecurityScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     val loginLabel = when (profile.loginMethod) {
-        "google" -> "Google Account"
-        else -> "Email & Password"
+        "google" -> appStr("Google Account", "गूगल अकाउंट")
+        else -> appStr("Email & Password", "ईमेल और पासवर्ड")
     }
 
-    SettingsSubScaffold(title = "Account & Security", onBack = onBack) {
+    SettingsSubScaffold(
+        title = appStr("Account & Security", "अकाउंट और सुरक्षा"),
+        onBack = onBack
+    ) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
-            AccountDetailLine(label = "Naam", value = profile.name.ifBlank { "Aura User" })
+            AccountDetailLine(
+                label = appStr("Name", "नाम"),
+                value = profile.name.ifBlank { appStr("Aura User", "ऑरा यूज़र") }
+            )
             HorizontalDivider(color = colors.divider)
             AccountDetailLine(label = "UID", value = profile.uid)
             HorizontalDivider(color = colors.divider)
             AccountDetailLine(
-                label = "Email",
-                value = profile.email.ifBlank { "Link nahi hai" }
+                label = appStr("Email", "ईमेल"),
+                value = profile.email.ifBlank { appStr("Not linked", "लिंक नहीं है") }
             )
             HorizontalDivider(color = colors.divider)
-            AccountDetailLine(label = "Login Tarika", value = loginLabel)
+            AccountDetailLine(label = appStr("Sign-In Method", "लॉगिन तरीका"), value = loginLabel)
         }
 
         AuraGlassButton(
-            text = "Logout",
+            text = appStr("Logout", "लॉगआउट"),
             onClick = { showLogoutConfirm = true },
             borderColor = colors.error.copy(alpha = 0.65f),
             contentColor = colors.error,
@@ -211,8 +219,15 @@ fun AccountSecurityScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Logout Karein?", fontWeight = FontWeight.Bold) },
-            text = { Text("Pakka logout karna hai?") },
+            title = { Text(appStr("Log Out?", "लॉगआउट करें?"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    appStr(
+                        "Are you sure you want to log out?",
+                        "क्या आप पक्का लॉगआउट करना चाहते हैं?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -220,12 +235,16 @@ fun AccountSecurityScreen(
                         onLogout()
                     }
                 ) {
-                    Text("Haan, Logout", color = colors.error, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Log Out", "हां, लॉगआउट"),
+                        color = colors.error,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -264,13 +283,23 @@ fun PrivacySettingsScreen(
     onUpdateSettings: ((AppSettingsState) -> AppSettingsState) -> Unit
 ) {
     val colors = AuraTheme.colors
-    val messageOptions = listOf("Sabhi", "Sirf Following", "Koi Nahi")
+    val messageOptions = listOf(
+        "Everyone" to appStr("Everyone", "सभी"),
+        "Following Only" to appStr("Following Only", "केवल फॉलोइंग"),
+        "No One" to appStr("No One", "कोई नहीं")
+    )
 
-    SettingsSubScaffold(title = "Privacy Settings", onBack = onBack) {
+    SettingsSubScaffold(
+        title = appStr("Privacy Settings", "प्राइवेसी सेटिंग्स"),
+        onBack = onBack
+    ) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
             SettingsToggleRow(
-                title = "Profile sabko dikhe",
-                subtitle = "Discover aur search me aapki profile dikhe",
+                title = appStr("Show profile to everyone", "प्रोफ़ाइल सभी को दिखे"),
+                subtitle = appStr(
+                    "Allow your profile to appear in Discover and search",
+                    "डिस्कवर और सर्च में आपकी प्रोफ़ाइल दिखे"
+                ),
                 checked = settings.profileVisibleToAll,
                 onCheckedChange = { checked ->
                     onUpdateSettings { it.copy(profileVisibleToAll = checked) }
@@ -278,8 +307,11 @@ fun PrivacySettingsScreen(
             )
             HorizontalDivider(color = colors.divider)
             SettingsToggleRow(
-                title = "Room me aane ki khabar",
-                subtitle = "Room join karne par entry message dikhe",
+                title = appStr("Room entry notice", "रूम में आने की सूचना"),
+                subtitle = appStr(
+                    "Show an entry message when you join a room",
+                    "रूम जॉइन करने पर एंट्री मैसेज दिखे"
+                ),
                 checked = settings.showRoomJoinNotice,
                 onCheckedChange = { checked ->
                     onUpdateSettings { it.copy(showRoomJoinNotice = checked) }
@@ -289,7 +321,7 @@ fun PrivacySettingsScreen(
 
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
             Text(
-                text = "Message kaun bhej sakta hai",
+                text = appStr("Who can send messages", "मैसेज कौन भेज सकता है"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
@@ -298,13 +330,16 @@ fun PrivacySettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                messageOptions.forEach { option ->
-                    val isSelected = settings.whoCanMessage == option
+                messageOptions.forEach { (key, label) ->
+                    val isSelected = settings.whoCanMessage == key ||
+                        (key == "Everyone" && settings.whoCanMessage == "Sabhi") ||
+                        (key == "Following Only" && settings.whoCanMessage == "Sirf Following") ||
+                        (key == "No One" && settings.whoCanMessage == "Koi Nahi")
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                onUpdateSettings { it.copy(whoCanMessage = option) }
+                                onUpdateSettings { it.copy(whoCanMessage = key) }
                             },
                         shape = RoundedCornerShape(50),
                         color = if (isSelected) Color.Transparent else colors.statContainerBackground,
@@ -318,7 +353,7 @@ fun PrivacySettingsScreen(
                             }
                         ) {
                             Text(
-                                text = option,
+                                text = label,
                                 color = if (isSelected) colors.onGradient else colors.textPrimary,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
@@ -341,7 +376,7 @@ fun BlacklistScreen(
     val colors = AuraTheme.colors
     val context = LocalContext.current
 
-    SettingsSubScaffold(title = "Blacklist", onBack = onBack) {
+    SettingsSubScaffold(title = appStr("Blacklist", "ब्लॉक लिस्ट"), onBack = onBack) {
         if (blockedEntries.isEmpty()) {
             GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(28.dp)) {
                 Column(
@@ -356,7 +391,7 @@ fun BlacklistScreen(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "Koi block nahi hai",
+                        text = appStr("No blocked users", "कोई यूज़र ब्लॉक नहीं है"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center
@@ -395,13 +430,16 @@ fun BlacklistScreen(
                                     onUnblock(roomId, person.userId)
                                     Toast.makeText(
                                         context,
-                                        "${person.name} unblock ho gaya",
+                                        runtimeStr(
+                                            "${person.name} has been unblocked",
+                                            "${person.name} अनब्लॉक हो गया"
+                                        ),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
                             ) {
                                 Text(
-                                    text = "Unblock",
+                                    text = appStr("Unblock", "अनब्लॉक"),
                                     color = colors.accentPink,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -421,25 +459,37 @@ fun NotificationsSettingsScreen(
     onUpdateSettings: ((AppSettingsState) -> AppSettingsState) -> Unit
 ) {
     val colors = AuraTheme.colors
-    SettingsSubScaffold(title = "Notifications", onBack = onBack) {
+    SettingsSubScaffold(
+        title = appStr("Notifications", "नोटिफिकेशन"),
+        onBack = onBack
+    ) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
             SettingsToggleRow(
-                title = "Message Alerts",
-                subtitle = "Naya chat message aane par notification",
+                title = appStr("Message Alerts", "मैसेज अलर्ट"),
+                subtitle = appStr(
+                    "Get notified when a new chat message arrives",
+                    "नया चैट मैसेज आने पर नोटिफिकेशन"
+                ),
                 checked = settings.notifyMessages,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(notifyMessages = v) } }
             )
             HorizontalDivider(color = colors.divider)
             SettingsToggleRow(
-                title = "Live Alerts",
-                subtitle = "Following hosts ke live aane par alert",
+                title = appStr("Live Alerts", "लाइव अलर्ट"),
+                subtitle = appStr(
+                    "Alert when hosts you follow go live",
+                    "फॉलो किए हुए होस्ट के लाइव आने पर अलर्ट"
+                ),
                 checked = settings.notifyLiveAlerts,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(notifyLiveAlerts = v) } }
             )
             HorizontalDivider(color = colors.divider)
             SettingsToggleRow(
-                title = "Family Task Alerts",
-                subtitle = "Daily family task aur points updates",
+                title = appStr("Family Task Alerts", "फैमिली टास्क अलर्ट"),
+                subtitle = appStr(
+                    "Daily family tasks and points updates",
+                    "दैनिक फैमिली टास्क और पॉइंट्स अपडेट"
+                ),
                 checked = settings.notifyFamilyTasks,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(notifyFamilyTasks = v) } }
             )
@@ -460,10 +510,13 @@ fun SoundQualityScreen(
         "Ultra Studio (128 kbps)"
     )
 
-    SettingsSubScaffold(title = "Voice & Sound Quality", onBack = onBack) {
+    SettingsSubScaffold(
+        title = appStr("Voice & Sound Quality", "आवाज़ और साउंड क्वालिटी"),
+        onBack = onBack
+    ) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
             Text(
-                text = "Awaaz ki Quality Chuno",
+                text = appStr("Choose Audio Quality", "आवाज़ की क्वालिटी चुनें"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
@@ -536,8 +589,8 @@ fun SoundQualityScreen(
             )
             HorizontalDivider(color = colors.divider)
             SettingsToggleRow(
-                title = "Noise Cancellation",
-                subtitle = "Background shor kam rakhe",
+                title = appStr("Noise Cancellation", "नॉइज़ कैंसलेशन"),
+                subtitle = appStr("Reduce background noise", "बैकग्राउंड शोर कम रखें"),
                 checked = settings.noiseCancellation,
                 onCheckedChange = { v -> onUpdateSettings { it.copy(noiseCancellation = v) } }
             )
@@ -559,10 +612,13 @@ fun HelpFeedbackScreen(
     var messageText by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    SettingsSubScaffold(title = "Help & Feedback", onBack = onBack) {
+    SettingsSubScaffold(
+        title = appStr("Help & Feedback", "सहायता और फ़ीडबैक"),
+        onBack = onBack
+    ) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
             Text(
-                text = "Topic Chuno",
+                text = appStr("Choose Topic", "विषय चुनें"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
@@ -607,8 +663,11 @@ fun HelpFeedbackScreen(
                     messageText = it
                     errorText = null
                 },
-                label = "Apna Sawal / Feedback",
-                placeholder = "Yahan apni samasya ya sujhav likhein...",
+                label = appStr("Your Question / Feedback", "आपका सवाल / फ़ीडबैक"),
+                placeholder = appStr(
+                    "Describe your issue or suggestion here...",
+                    "यहां अपनी समस्या या सुझाव लिखें..."
+                ),
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5,
@@ -619,16 +678,22 @@ fun HelpFeedbackScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             AuraGradientButton(
-                text = "Feedback Bhejo",
+                text = appStr("Submit Feedback", "फ़ीडबैक भेजें"),
                 onClick = {
                     if (messageText.trim().length < 5) {
-                        errorText = "Kam se kam 5 letters likho"
+                        errorText = runtimeStr(
+                            "Enter at least 5 characters",
+                            "कम से कम 5 अक्षर लिखें"
+                        )
                     } else {
                         onSubmitFeedback(selectedCategory, messageText.trim())
                         messageText = ""
                         Toast.makeText(
                             context,
-                            "Aapka feedback mil gaya, dhanyavaad!",
+                            runtimeStr(
+                                "Thank you! Your feedback has been received.",
+                                "आपका फ़ीडबैक मिल गया, धन्यवाद!"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -639,7 +704,7 @@ fun HelpFeedbackScreen(
         if (feedbackList.isNotEmpty()) {
             GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                 Text(
-                    text = "Bheje Gaye Feedback",
+                    text = appStr("Submitted Feedback", "भेजे गए फ़ीडबैक"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary
                 )

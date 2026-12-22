@@ -80,6 +80,8 @@ import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.UserProfile
 import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.BottomNavTab
@@ -150,14 +152,17 @@ fun HomeScreen(
                     onNotificationClick = {
                         Toast.makeText(
                             context,
-                            "Abhi koi notification nahi hai",
+                            runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है"),
                             Toast.LENGTH_SHORT
                         ).show()
                     },
                     onDiamondsClick = {
                         Toast.makeText(
                             context,
-                            "Aapke paas ${profile.diamonds} Diamonds hain",
+                            runtimeStr(
+                                "You have ${profile.diamonds} Diamonds",
+                                "आपके पास ${profile.diamonds} डायमंड हैं"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -443,7 +448,7 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = banner.title,
+                            text = appStr(banner.title, banner.hiTitle),
                             color = colors.onGradient,
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.ExtraBold,
@@ -452,7 +457,7 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = banner.subtitle,
+                            text = appStr(banner.subtitle, banner.hiSubtitle),
                             color = colors.onGradient.copy(alpha = 0.88f),
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 2,
@@ -599,7 +604,7 @@ private fun LiveRoomsHeading(roomCount: Int) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Abhi Live Hai",
+                text = appStr("Live Now", "अभी लाइव है"),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )

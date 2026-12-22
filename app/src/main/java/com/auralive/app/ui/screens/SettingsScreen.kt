@@ -34,10 +34,12 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -59,8 +61,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.auralive.app.data.AppLanguage
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.GlassCard
@@ -71,8 +75,10 @@ import com.auralive.app.ui.theme.AuraTheme
 fun SettingsScreen(
     profile: UserProfile,
     themeMode: AppThemeMode,
+    appLanguage: AppLanguage,
     onBack: () -> Unit,
     onThemeModeChange: (AppThemeMode) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
     onEditProfile: () -> Unit,
     onOpenAccountSecurity: () -> Unit,
     onOpenPrivacy: () -> Unit,
@@ -87,9 +93,9 @@ fun SettingsScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     val loginLabel = when (profile.loginMethod) {
-        "google" -> if (profile.email.isNotBlank()) "Google • ${profile.email}" else "Google Login"
-        "email" -> if (profile.email.isNotBlank()) profile.email else "Email Login"
-        else -> profile.email.ifBlank { "Email Login" }
+        "google" -> if (profile.email.isNotBlank()) "Google • ${profile.email}" else appStr("Google Sign-In", "गूगल लॉगिन")
+        "email" -> if (profile.email.isNotBlank()) profile.email else appStr("Email Sign-In", "ईमेल लॉगिन")
+        else -> profile.email.ifBlank { appStr("Email Sign-In", "ईमेल लॉगिन") }
     }
 
     AuraBackground {
@@ -119,7 +125,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Settings",
+                    text = appStr("Settings", "सेटिंग्स"),
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.textPrimary
                 )
@@ -136,22 +142,22 @@ fun SettingsScreen(
                 // Account Section
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Account",
+                        text = appStr("Account", "अकाउंट"),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.accentPink
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     SettingsRowItem(
                         icon = Icons.Rounded.Edit,
-                        title = "Edit Profile",
-                        subtitle = "${profile.name.ifBlank { "Aura User" }} • UID: ${profile.uid}",
+                        title = appStr("Edit Profile", "प्रोफ़ाइल एडिट करें"),
+                        subtitle = "${profile.name.ifBlank { appStr("Aura User", "ऑरा यूज़र") }} • UID: ${profile.uid}",
                         iconTint = colors.accentPurple,
                         onClick = onEditProfile
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Security,
-                        title = "Account & Security",
+                        title = appStr("Account & Security", "अकाउंट और सुरक्षा"),
                         subtitle = loginLabel,
                         iconTint = colors.accentCyan,
                         onClick = onOpenAccountSecurity
@@ -159,16 +165,22 @@ fun SettingsScreen(
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Lock,
-                        title = "Privacy Settings",
-                        subtitle = "Profile, room entry aur message controls",
+                        title = appStr("Privacy Settings", "प्राइवेसी सेटिंग्स"),
+                        subtitle = appStr(
+                            "Profile visibility, room entry & message controls",
+                            "प्रोफ़ाइल, रूम एंट्री और मैसेज कंट्रोल"
+                        ),
                         iconTint = colors.accentOrange,
                         onClick = onOpenPrivacy
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Block,
-                        title = "Blacklist",
-                        subtitle = "Blocked users dekhein aur unblock karein",
+                        title = appStr("Blacklist", "ब्लॉक लिस्ट"),
+                        subtitle = appStr(
+                            "View and unblock blocked users",
+                            "ब्लॉक किए गए यूज़र देखें और अनब्लॉक करें"
+                        ),
                         iconTint = colors.error,
                         onClick = onOpenBlacklist
                     )
@@ -177,13 +189,13 @@ fun SettingsScreen(
                 // App Preferences
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Preferences",
+                        text = appStr("Preferences", "प्राथमिकताएं"),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.accentPink
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(
-                        text = "App Theme",
+                        text = appStr("App Theme", "ऐप थीम"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
@@ -198,6 +210,11 @@ fun SettingsScreen(
                                 AppThemeMode.SYSTEM -> Icons.Rounded.BrightnessAuto
                                 AppThemeMode.DARK -> Icons.Rounded.DarkMode
                                 AppThemeMode.LIGHT -> Icons.Rounded.LightMode
+                            }
+                            val modeLabel = when (mode) {
+                                AppThemeMode.SYSTEM -> appStr("System", "सिस्टम")
+                                AppThemeMode.DARK -> appStr("Dark", "डार्क")
+                                AppThemeMode.LIGHT -> appStr("Light", "लाइट")
                             }
                             Surface(
                                 modifier = Modifier
@@ -219,13 +236,68 @@ fun SettingsScreen(
                                 ) {
                                     Icon(
                                         imageVector = icon,
-                                        contentDescription = mode.label,
+                                        contentDescription = modeLabel,
                                         tint = if (isSelected) colors.onGradient else colors.textSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = mode.label,
+                                        text = modeLabel,
+                                        color = if (isSelected) colors.onGradient else colors.textPrimary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = appStr("App Language", "ऐप की भाषा"),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AppLanguage.entries.forEach { lang ->
+                            val isSelected = lang == appLanguage
+                            val langIcon = if (lang == AppLanguage.ENGLISH) {
+                                Icons.Rounded.Language
+                            } else {
+                                Icons.Rounded.Translate
+                            }
+                            val langTitle = if (lang == AppLanguage.ENGLISH) "English" else "हिन्दी (Hindi)"
+                            Surface(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { onLanguageChange(lang) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) Color.Transparent else colors.statContainerBackground,
+                                border = if (isSelected) null else BorderStroke(1.dp, colors.cardBorder)
+                            ) {
+                                Row(
+                                    modifier = if (isSelected) {
+                                        Modifier.background(AuraHorizontalBrush, RoundedCornerShape(14.dp))
+                                    } else {
+                                        Modifier
+                                    }.padding(vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = langIcon,
+                                        contentDescription = langTitle,
+                                        tint = if (isSelected) colors.onGradient else colors.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = langTitle,
                                         color = if (isSelected) colors.onGradient else colors.textPrimary,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
@@ -239,16 +311,22 @@ fun SettingsScreen(
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.NotificationsNone,
-                        title = "Notifications",
-                        subtitle = "Message, live aur family task switches",
+                        title = appStr("Notifications", "नोटिफिकेशन"),
+                        subtitle = appStr(
+                            "Message, live alert & family task toggles",
+                            "मैसेज, लाइव अलर्ट और फैमिली टास्क कंट्रोल"
+                        ),
                         iconTint = colors.accentPink,
                         onClick = onOpenNotifications
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.GraphicEq,
-                        title = "Voice & Sound Quality",
-                        subtitle = "Awaaz ki quality aur volume slider",
+                        title = appStr("Voice & Sound Quality", "आवाज़ और साउंड क्वालिटी"),
+                        subtitle = appStr(
+                            "Audio quality presets & volume slider",
+                            "आवाज़ की क्वालिटी और वॉल्यूम स्लाइडर"
+                        ),
                         iconTint = colors.accentPurple,
                         onClick = onOpenSoundQuality
                     )
@@ -257,23 +335,26 @@ fun SettingsScreen(
                 // Support & Info
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Support & Info",
+                        text = appStr("Support & Info", "सहायता और जानकारी"),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.accentPink
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     SettingsRowItem(
                         icon = Icons.AutoMirrored.Rounded.HelpOutline,
-                        title = "Help & Feedback",
-                        subtitle = "Apna sawal ya sujhav bhejein",
+                        title = appStr("Help & Feedback", "सहायता और फ़ीडबैक"),
+                        subtitle = appStr(
+                            "Send your question or suggestion",
+                            "अपना सवाल या सुझाव भेजें"
+                        ),
                         iconTint = colors.accentCyan,
                         onClick = onOpenHelpFeedback
                     )
                     HorizontalDivider(color = colors.divider)
                     SettingsRowItem(
                         icon = Icons.Rounded.Info,
-                        title = "About Aura Live",
-                        subtitle = "Version 1.0.0",
+                        title = appStr("About Aura Live", "ऑरा लाइव के बारे में"),
+                        subtitle = appStr("Version 1.0.0", "वर्ज़न 1.0.0"),
                         iconTint = colors.accentOrange,
                         onClick = {
                             Toast
@@ -284,7 +365,7 @@ fun SettingsScreen(
                 }
 
                 AuraGlassButton(
-                    text = "Logout",
+                    text = appStr("Logout", "लॉगआउट"),
                     onClick = { showLogoutConfirm = true },
                     borderColor = colors.error.copy(alpha = 0.65f),
                     contentColor = colors.error,
@@ -309,8 +390,15 @@ fun SettingsScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Logout Karein?", fontWeight = FontWeight.Bold) },
-            text = { Text("Pakka logout karna hai? Dobara login karna padega.") },
+            title = { Text(appStr("Log Out?", "लॉगआउट करें?"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    appStr(
+                        "Are you sure you want to log out? You will need to sign in again.",
+                        "क्या आप लॉगआउट करना चाहते हैं? आपको दोबारा लॉगिन करना होगा।"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -318,12 +406,16 @@ fun SettingsScreen(
                         onLogout()
                     }
                 ) {
-                    Text("Haan, Logout", color = colors.error, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Log Out", "हां, लॉगआउट"),
+                        color = colors.error,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLogoutConfirm = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

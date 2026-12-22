@@ -68,6 +68,8 @@ import com.auralive.app.data.RankingKind
 import com.auralive.app.data.RankingPeriod
 import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
@@ -141,7 +143,7 @@ fun RankingScreen(
                 } else {
                     Toast.makeText(
                         context,
-                        "Pehle apna room start karo",
+                        runtimeStr("Please start your room first", "पहले अपना रूम शुरू करें"),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
@@ -257,7 +259,7 @@ fun RankingScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = period.label,
+                                        text = appStr(period.enLabel, period.hiLabel),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (selected) colors.onGradient else colors.textSecondary,
                                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
@@ -716,7 +718,11 @@ private fun StickyMyRankBar(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = if (myEntry.rank > 0) "Meri Rank: ${myEntry.rank}" else "Meri Rank: -",
+                    text = if (myEntry.rank > 0) {
+                        appStr("My Rank: ${myEntry.rank}", "मेरी रैंक: ${myEntry.rank}")
+                    } else {
+                        appStr("My Rank: -", "मेरी रैंक: -")
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onGradient,
                     fontWeight = FontWeight.ExtraBold

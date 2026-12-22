@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.auralive.app.data.AppLanguage
+import com.auralive.app.data.AppLanguageHolder
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.navigation.AuraNavGraph
@@ -43,6 +45,7 @@ class MainActivity : ComponentActivity() {
             val userPreferences = remember { UserPreferences(applicationContext) }
             val profileState by userPreferences.userProfileFlow.collectAsState(initial = null)
             val themeModeState by userPreferences.themeModeFlow.collectAsState(initial = null)
+            val appLanguageState by userPreferences.appLanguageFlow.collectAsState(initial = null)
             val followedIdsState by userPreferences.followedUserIdsFlow.collectAsState(initial = null)
             val chatThreadsState by userPreferences.chatThreadsFlow.collectAsState(initial = null)
             val roomModerationState by userPreferences.roomModerationFlow.collectAsState(initial = null)
@@ -54,6 +57,8 @@ class MainActivity : ComponentActivity() {
             val savedRoomsLoaded by userPreferences.savedRoomsFlow.collectAsState(initial = null)
 
             val activeThemeMode = themeModeState ?: AppThemeMode.SYSTEM
+            val activeLanguage = appLanguageState ?: AppLanguage.ENGLISH
+            AppLanguageHolder.current = activeLanguage
             val isDark = isThemeDark(activeThemeMode)
 
             LaunchedEffect(isDark) {
@@ -77,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            AuraLiveTheme(themeMode = activeThemeMode) {
+            AuraLiveTheme(themeMode = activeThemeMode, language = activeLanguage) {
                 val profile = profileState
                 val followedIds = followedIdsState
                 val chatThreads = chatThreadsState
@@ -88,7 +93,7 @@ class MainActivity : ComponentActivity() {
                 val appSettings = appSettingsLoaded
                 val feedbackList = feedbackListLoaded
                 val savedRooms = savedRoomsLoaded
-                if (profile == null || themeModeState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null || agencyState == null || appSettings == null || feedbackList == null || savedRooms == null) {
+                if (profile == null || themeModeState == null || appLanguageState == null || followedIds == null || chatThreads == null || roomModerationMap == null || walletHistory == null || backpackIds == null || agencyState == null || appSettings == null || feedbackList == null || savedRooms == null) {
                     AuraBackground {
                         Box(
                             modifier = Modifier.fillMaxSize(),
@@ -102,6 +107,7 @@ class MainActivity : ComponentActivity() {
                         userPreferences = userPreferences,
                         currentProfile = profile,
                         currentThemeMode = activeThemeMode,
+                        currentLanguage = activeLanguage,
                         followedUserIds = followedIds,
                         chatThreads = chatThreads,
                         roomModerationMap = roomModerationMap,

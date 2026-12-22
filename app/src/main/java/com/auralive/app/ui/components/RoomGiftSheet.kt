@@ -63,6 +63,7 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomSessionState
@@ -383,7 +384,10 @@ fun RoomGiftSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Diamond kam hai! Wallet se recharge karo.",
+                            text = appStr(
+                                "Not enough Diamonds! Recharge from Wallet.",
+                                "डायमंड कम हैं! वॉलेट से रिचार्ज करें।"
+                            ),
                             color = colors.error,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,

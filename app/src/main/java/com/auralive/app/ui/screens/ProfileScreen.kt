@@ -73,6 +73,7 @@ import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
@@ -394,25 +395,25 @@ fun ProfileScreen(
                     ) {
                         ProfileShortcutItem(
                             icon = Icons.Rounded.ShoppingBag,
-                            label = "Shop",
+                            label = appStr("Shop", "शॉप"),
                             accentColor = Color(0xFF22C55E),
                             onClick = onOpenShop
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Backpack,
-                            label = "Backpack",
+                            label = appStr("Backpack", "बैकपैक"),
                             accentColor = AuraPurple,
                             onClick = onOpenBackpack
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Insights,
-                            label = "Data Center",
+                            label = appStr("Data Center", "डेटा सेंटर"),
                             accentColor = AuraCyan,
                             onClick = onOpenDataCenter
                         )
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Groups,
-                            label = "Family",
+                            label = appStr("Family", "फैमिली"),
                             accentColor = AuraOrange,
                             onClick = onOpenFamily
                         )
@@ -426,7 +427,7 @@ fun ProfileScreen(
                     ) {
                         ProfileShortcutItem(
                             icon = Icons.Rounded.Settings,
-                            label = "Settings",
+                            label = appStr("Settings", "सेटिंग्स"),
                             accentColor = AuraPink,
                             onClick = onOpenSettings
                         )
@@ -475,7 +476,7 @@ private fun CompactWalletCard(
                 .padding(horizontal = 14.dp, vertical = 14.dp)
         ) {
             Text(
-                text = "Wallet",
+                text = appStr("Wallet", "वॉलेट"),
                 color = colors.onGradient.copy(alpha = 0.90f),
                 style = MaterialTheme.typography.labelLarge
             )
@@ -541,7 +542,7 @@ private fun CompactVipCard(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (vipLevel > 0) "VIP $vipLevel" else "Not obtained",
+                    text = if (vipLevel > 0) "VIP $vipLevel" else appStr("Not obtained", "प्राप्त नहीं"),
                     color = colors.onGradient,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -608,7 +609,7 @@ private fun MyRoomCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "My Room",
+                            text = appStr("My Room", "मेरा रूम"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -627,7 +628,10 @@ private fun MyRoomCard(
                         text = if (myRoom != null) {
                             "${myRoom.name} • UID: ${myRoom.uid}"
                         } else {
-                            "Apna permanent voice room banao"
+                            appStr(
+                                "Create your permanent voice room",
+                                "अपना स्थायी वॉइस रूम बनाएं"
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
@@ -648,7 +652,11 @@ private fun MyRoomCard(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (myRoom != null) "Apne Room Me Jao" else "Room Banao",
+                    text = if (myRoom != null) {
+                        appStr("Enter My Room", "मेरे रूम में जाएं")
+                    } else {
+                        appStr("Create Room", "रूम बनाएं")
+                    },
                     color = colors.onGradient,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,

@@ -67,6 +67,8 @@ import coil.compose.AsyncImage
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import java.io.File
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
@@ -120,20 +122,17 @@ fun RoomEditScreen(
     var passwordError by remember { mutableStateOf<String?>(null) }
 
     val categories = listOf(
-        "Gaana",
-        "Baatcheet",
-        "Khel",
-        "Padhaai",
         "Music",
         "Comedy",
-        "Shayari",
+        "Poetry",
         "Gaming",
         "Friendship",
-        "Singing"
+        "Singing",
+        "Chatting"
     )
-    val languages = listOf("Hindi", "Hinglish", "English", "Punjabi", "Urdu", "Bhojpuri")
-    val seatOptions = listOf("Sab", "Sirf Bulaye Hue")
-    val micOptions = listOf("Sab", "Sirf Owner/Admin ki Ijazat se")
+    val languages = listOf("English", "Hindi", "Hinglish", "Punjabi", "Urdu", "Bhojpuri")
+    val seatOptions = listOf("Everyone" to appStr("Everyone", "सभी"), "Invited Only" to appStr("Invited Only", "केवल आमंत्रित"))
+    val micOptions = listOf("Everyone" to appStr("Everyone", "सभी"), "Host Approved" to appStr("Owner/Admin Approval", "ओनर/एडमिन की अनुमति से"))
 
     val galleryLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -152,14 +151,21 @@ fun RoomEditScreen(
                     Toast.makeText(
                         context,
                         if (res.uploadedToR2) {
-                            "Room cover upload ho gaya (${res.byteSize / 1024} KB WebP)"
+                            runtimeStr(
+                                "Room cover uploaded (${res.byteSize / 1024} KB WebP)",
+                                "रूम कवर अपलोड हो गया (${res.byteSize / 1024} KB WebP)"
+                            )
                         } else {
-                            res.message ?: "Room photo ready hai"
+                            res.message ?: runtimeStr("Room photo is ready", "रूम फोटो तैयार है")
                         },
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Could not load photo", "फोटो लोड नहीं हो सकी"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -168,9 +174,12 @@ fun RoomEditScreen(
     fun submitSave() {
         val cleanName = roomName.trim()
         val cleanPass = password.trim()
-        nameError = if (cleanName.isBlank()) "Room ka naam daalo" else null
+        nameError = if (cleanName.isBlank()) runtimeStr("Enter room name", "रूम का नाम डालें") else null
         passwordError = if (hasPassword && cleanPass.length < 4) {
-            "Kam se kam 4 digits/letters ka password daalo"
+            runtimeStr(
+                "Enter at least a 4-character password",
+                "कम से कम 4 अक्षरों/अंकों का पासवर्ड डालें"
+            )
         } else {
             null
         }
@@ -220,7 +229,7 @@ fun RoomEditScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Room Edit",
+                    text = appStr("Edit Room", "रूम एडिट करें"),
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
@@ -238,7 +247,7 @@ fun RoomEditScreen(
                 // 1. Room Photo
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Room Photo Badalna",
+                        text = appStr("Change Room Photo", "रूम फोटो बदलें"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -282,7 +291,7 @@ fun RoomEditScreen(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = "Gallery se Photo Chuno",
+                                        text = appStr("Choose Photo from Gallery", "गैलरी से फोटो चुनें"),
                                         style = MaterialTheme.typography.labelLarge,
                                         color = colors.textPrimary,
                                         fontWeight = FontWeight.Bold
@@ -317,7 +326,7 @@ fun RoomEditScreen(
                 // 2. Room Name & Welcome Announcement
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Room ki Jaankari",
+                        text = appStr("Room Information", "रूम की जानकारी"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -329,8 +338,8 @@ fun RoomEditScreen(
                             roomName = it
                             nameError = null
                         },
-                        label = "Room ka Naam",
-                        placeholder = "Room ka naam likho",
+                        label = appStr("Room Name", "रूम का नाम"),
+                        placeholder = appStr("Enter room name", "रूम का नाम लिखें"),
                         isError = nameError != null,
                         errorText = nameError
                     )
@@ -338,8 +347,11 @@ fun RoomEditScreen(
                     AuraInputField(
                         value = announcement,
                         onValueChange = { announcement = it },
-                        label = "Room ki Ghoshna / Welcome Message",
-                        placeholder = "Room chat me sabse upar dikhne wala message likho...",
+                        label = appStr("Room Announcement / Welcome Message", "रूम की घोषणा / स्वागत संदेश"),
+                        placeholder = appStr(
+                            "Write a welcome message shown at the top of room chat...",
+                            "रूम चैट में सबसे ऊपर दिखने वाला संदेश लिखें..."
+                        ),
                         singleLine = false,
                         minLines = 2,
                         maxLines = 4
@@ -349,7 +361,7 @@ fun RoomEditScreen(
                 // 3. Category & Language
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Category Chuno",
+                        text = appStr("Select Category", "श्रेणी चुनें"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -370,7 +382,7 @@ fun RoomEditScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Room ki Bhasha",
+                        text = appStr("Room Language", "रूम की भाषा"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -391,7 +403,7 @@ fun RoomEditScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Room Seats (8 / 12 / 16 / 20)",
+                        text = appStr("Room Seats (8 / 12 / 16 / 20)", "रूम सीटें (8 / 12 / 16 / 20)"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -403,7 +415,7 @@ fun RoomEditScreen(
                     ) {
                         listOf(8, 12, 16, 20).forEach { count ->
                             RoomEditOptionPill(
-                                label = "$count Seats",
+                                label = appStr("$count Seats", "$count सीट"),
                                 selected = seatCount == count,
                                 onClick = { seatCount = count }
                             )
@@ -420,13 +432,16 @@ fun RoomEditScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Private Room",
+                                text = appStr("Private Room", "प्राइवेट रूम"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "System recommendation me nahi dikhega",
+                                text = appStr(
+                                    "Hidden from public system recommendations",
+                                    "पब्लिक सुझावों में नहीं दिखेगा"
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
@@ -456,7 +471,7 @@ fun RoomEditScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Room Lock (Password)",
+                                text = appStr("Room Lock (Password)", "रूम लॉक (पासवर्ड)"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.SemiBold
@@ -484,8 +499,8 @@ fun RoomEditScreen(
                                     password = it.take(12)
                                     passwordError = null
                                 },
-                                label = "Room Password",
-                                placeholder = "Password likho",
+                                label = appStr("Room Password", "रूम पासवर्ड"),
+                                placeholder = appStr("Enter password", "पासवर्ड लिखें"),
                                 isError = passwordError != null,
                                 errorText = passwordError
                             )
@@ -494,7 +509,7 @@ fun RoomEditScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Seat par kaun baith sakta hai",
+                        text = appStr("Who can sit on mic seats", "सीट पर कौन बैठ सकता है"),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textSecondary
                     )
@@ -503,18 +518,21 @@ fun RoomEditScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        seatOptions.forEach { opt ->
+                        seatOptions.forEach { (key, label) ->
+                            val isSelected = seatPermission == key ||
+                                (key == "Everyone" && seatPermission == "Sab") ||
+                                (key == "Invited Only" && seatPermission == "Sirf Bulaye Hue")
                             RoomEditOptionPill(
-                                label = opt,
-                                selected = opt == seatPermission,
-                                onClick = { seatPermission = opt }
+                                label = label,
+                                selected = isSelected,
+                                onClick = { seatPermission = key }
                             )
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Mic kaun on kar sakta hai",
+                        text = appStr("Who can turn on mic", "माइक कौन चालू कर सकता है"),
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textSecondary
                     )
@@ -523,11 +541,14 @@ fun RoomEditScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        micOptions.forEach { opt ->
+                        micOptions.forEach { (key, label) ->
+                            val isSelected = micPermission == key ||
+                                (key == "Everyone" && micPermission == "Sab") ||
+                                (key == "Host Approved" && micPermission == "Sirf Owner/Admin ki Ijazat se")
                             RoomEditOptionPill(
-                                label = opt,
-                                selected = opt == micPermission,
-                                onClick = { micPermission = opt }
+                                label = label,
+                                selected = isSelected,
+                                onClick = { micPermission = key }
                             )
                         }
                     }
@@ -537,7 +558,7 @@ fun RoomEditScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             AuraGradientButton(
-                text = "Save",
+                text = appStr("Save", "सेव करें"),
                 onClick = { submitSave() },
                 leadingIcon = {
                     Icon(

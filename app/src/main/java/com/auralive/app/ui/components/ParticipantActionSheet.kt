@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
@@ -161,7 +162,11 @@ fun ParticipantActionSheet(
             if (isSelf) {
                 if (isSeated) {
                     AuraGradientButton(
-                        text = if (participant.isMicOn) "Apna Mic Band Karo" else "Apna Mic Chalu Karo",
+                        text = if (participant.isMicOn) {
+                            appStr("Mute My Mic", "अपना माइक बंद करें")
+                        } else {
+                            appStr("Unmute My Mic", "अपना माइक चालू करें")
+                        },
                         onClick = {
                             onToggleMute()
                             onDismiss()
@@ -177,7 +182,7 @@ fun ParticipantActionSheet(
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     AuraGlassButton(
-                        text = "Seat Chhodo (Audience)",
+                        text = appStr("Leave Seat (Audience)", "सीट छोड़ें (दर्शक)"),
                         onClick = {
                             onRemoveFromSeat()
                             onDismiss()
@@ -196,7 +201,7 @@ fun ParticipantActionSheet(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
                 AuraGlassButton(
-                    text = "Apni Profile Dekho",
+                    text = appStr("View My Profile", "मेरी प्रोफ़ाइल देखें"),
                     onClick = {
                         onDismiss()
                         onViewProfile()
@@ -211,7 +216,7 @@ fun ParticipantActionSheet(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     AuraGlassButton(
-                        text = "Profile Dekho",
+                        text = appStr("View Profile", "प्रोफ़ाइल देखें"),
                         onClick = {
                             onDismiss()
                             onViewProfile()
@@ -229,7 +234,7 @@ fun ParticipantActionSheet(
                         }
                     )
                     AuraGradientButton(
-                        text = "Message",
+                        text = appStr("Message", "मैसेज"),
                         onClick = {
                             onDismiss()
                             onSendMessage()
@@ -255,7 +260,7 @@ fun ParticipantActionSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             AuraGlassButton(
-                                text = "Seat se Uthao",
+                                text = appStr("Remove from Seat", "सीट से हटाएं"),
                                 onClick = {
                                     onRemoveFromSeat()
                                     onDismiss()
@@ -273,7 +278,11 @@ fun ParticipantActionSheet(
                                 }
                             )
                             AuraGlassButton(
-                                text = if (participant.isMicOn && !participant.isMutedByMod) "Mic Band Karo" else "Unmute Karo",
+                                text = if (participant.isMicOn && !participant.isMutedByMod) {
+                                    appStr("Mute Mic", "माइक बंद करें")
+                                } else {
+                                    appStr("Unmute", "अनम्यूट करें")
+                                },
                                 onClick = {
                                     onToggleMute()
                                     onDismiss()
@@ -294,7 +303,10 @@ fun ParticipantActionSheet(
                     } else if (availableEmptySeats.isNotEmpty()) {
                         val nextSeat = availableEmptySeats.first()
                         AuraGlassButton(
-                            text = "Seat ${nextSeat.seatNumber} par Bithao",
+                            text = appStr(
+                                "Assign to Seat ${nextSeat.seatNumber}",
+                                "सीट ${nextSeat.seatNumber} पर बैठाएं"
+                            ),
                             onClick = {
                                 onAssignToSeat(nextSeat.seatNumber)
                                 onDismiss()
@@ -316,7 +328,11 @@ fun ParticipantActionSheet(
                         Spacer(modifier = Modifier.height(10.dp))
                         val isAdmin = participant.role == RoomRole.ADMIN
                         AuraGlassButton(
-                            text = if (isAdmin) "Admin Hatao" else "Admin Banao",
+                            text = if (isAdmin) {
+                                appStr("Remove Admin", "एडमिन हटाएं")
+                            } else {
+                                appStr("Make Admin", "एडमिन बनाएं")
+                            },
                             onClick = {
                                 onToggleAdmin()
                                 onDismiss()
@@ -341,7 +357,7 @@ fun ParticipantActionSheet(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AuraGlassButton(
-                            text = "Kick Out",
+                            text = appStr("Kick Out", "बाहर निकालें"),
                             onClick = { confirmAction = "kick" },
                             modifier = Modifier.weight(1f),
                             borderColor = colors.accentOrange.copy(alpha = 0.6f),
@@ -356,7 +372,7 @@ fun ParticipantActionSheet(
                             }
                         )
                         AuraGlassButton(
-                            text = "Block Karo",
+                            text = appStr("Block", "ब्लॉक करें"),
                             onClick = { confirmAction = "block" },
                             modifier = Modifier.weight(1f),
                             borderColor = colors.error.copy(alpha = 0.65f),
@@ -385,16 +401,26 @@ fun ParticipantActionSheet(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = if (isBlock) "User Block Karein?" else "User Kick Out Karein?",
+                    text = if (isBlock) {
+                        appStr("Block User?", "यूज़र को ब्लॉक करें?")
+                    } else {
+                        appStr("Kick Out User?", "यूज़र को रूम से निकालें?")
+                    },
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
                     text = if (isBlock) {
-                        "Pakka ${participant.name} ko Block karna hai? Ye is room me dobara nahi aa payega."
+                        appStr(
+                            "Are you sure you want to block ${participant.name}? They won't be able to enter this room again.",
+                            "क्या आप पक्का ${participant.name} को ब्लॉक करना चाहते हैं? वह इस रूम में दोबारा नहीं आ पाएगा।"
+                        )
                     } else {
-                        "Pakka ${participant.name} ko room se Kick Out karna hai? Wo baad me dobara aa sakta hai."
+                        appStr(
+                            "Are you sure you want to kick ${participant.name} from the room? They can rejoin later.",
+                            "क्या आप पक्का ${participant.name} को रूम से निकालना चाहते हैं? वह बाद में दोबारा जुड़ सकता है।"
+                        )
                     }
                 )
             },
@@ -407,7 +433,11 @@ fun ParticipantActionSheet(
                     }
                 ) {
                     Text(
-                        text = if (isBlock) "Haan, Block Karo" else "Haan, Kick Karo",
+                        text = if (isBlock) {
+                            appStr("Yes, Block", "हां, ब्लॉक करें")
+                        } else {
+                            appStr("Yes, Kick Out", "हां, निकालें")
+                        },
                         color = if (isBlock) colors.error else colors.accentOrange,
                         fontWeight = FontWeight.Bold
                     )
@@ -415,7 +445,7 @@ fun ParticipantActionSheet(
             },
             dismissButton = {
                 TextButton(onClick = { confirmAction = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

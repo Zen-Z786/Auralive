@@ -12,7 +12,10 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.auralive.app.data.AppLanguage
+import com.auralive.app.data.AppLanguageHolder
 import com.auralive.app.data.AppThemeMode
+import com.auralive.app.data.LocalAppLanguage
 
 @Immutable
 data class AuraColors(
@@ -154,13 +157,18 @@ fun isThemeDark(themeMode: AppThemeMode): Boolean {
 @Composable
 fun AuraLiveTheme(
     themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    language: AppLanguage = AppLanguage.ENGLISH,
     content: @Composable () -> Unit
 ) {
     val useDark = isThemeDark(themeMode)
     val auraColors = if (useDark) DarkColors else LightColors
     val materialScheme = if (useDark) MaterialDarkScheme else MaterialLightScheme
+    AppLanguageHolder.current = language
 
-    CompositionLocalProvider(LocalAuraColors provides auraColors) {
+    CompositionLocalProvider(
+        LocalAuraColors provides auraColors,
+        LocalAppLanguage provides language
+    ) {
         MaterialTheme(
             colorScheme = materialScheme,
             typography = AuraTypography,

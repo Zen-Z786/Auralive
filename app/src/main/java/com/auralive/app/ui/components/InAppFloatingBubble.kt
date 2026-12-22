@@ -42,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.appStr
+import com.auralive.app.ui.screens.RoomCirclePhoto
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraTheme
@@ -58,6 +60,9 @@ fun InAppFloatingBubble(
     hostName: String,
     hostAvatarIndex: Int,
     hostAvatarUrl: String = "",
+    roomPhotoPath: String? = null,
+    roomGradientIndex: Int = 0,
+    roomEmoji: String = "🎵",
     onOpenRoom: () -> Unit,
     onCloseRoom: () -> Unit,
     modifier: Modifier = Modifier
@@ -106,11 +111,11 @@ fun InAppFloatingBubble(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            GradientRingAvatar(
-                name = hostName,
-                avatarIndex = hostAvatarIndex,
-                size = 72.dp,
-                avatarUrl = hostAvatarUrl
+            RoomCirclePhoto(
+                photoPath = roomPhotoPath,
+                gradientIndex = roomGradientIndex,
+                emoji = roomEmoji,
+                size = 72.dp
             )
 
             // Animated mini sound wave overlay at bottom of avatar
@@ -148,7 +153,7 @@ fun InAppFloatingBubble(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Close Floating Room",
+                    contentDescription = appStr("Close Floating Room", "फ्लोटिंग रूम बंद करें"),
                     tint = colors.onGradient,
                     modifier = Modifier.size(14.dp)
                 )

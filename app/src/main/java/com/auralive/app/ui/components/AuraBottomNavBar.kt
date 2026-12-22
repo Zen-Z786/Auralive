@@ -36,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
@@ -109,26 +110,26 @@ fun AuraBottomNavBar(
             ) {
                 BottomNavItem(
                     icon = Icons.Rounded.Home,
-                    label = "Home",
+                    label = appStr("Home", "होम"),
                     selected = selectedTab == BottomNavTab.HOME,
                     onClick = onHomeClick
                 )
                 BottomNavItem(
                     icon = Icons.Rounded.Explore,
-                    label = "Discover",
+                    label = appStr("Discover", "डिस्कवर"),
                     selected = selectedTab == BottomNavTab.DISCOVER,
                     onClick = onDiscoverClick
                 )
                 BottomNavItem(
                     icon = Icons.Rounded.ChatBubbleOutline,
-                    label = "Messages",
+                    label = appStr("Messages", "मैसेज"),
                     selected = selectedTab == BottomNavTab.MESSAGES,
                     badgeCount = unreadMessagesCount,
                     onClick = onMessagesClick
                 )
                 BottomNavItem(
                     icon = Icons.Rounded.Person,
-                    label = "Profile",
+                    label = appStr("Profile", "प्रोफ़ाइल"),
                     selected = selectedTab == BottomNavTab.PROFILE,
                     onClick = onProfileClick
                 )

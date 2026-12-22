@@ -4,7 +4,9 @@ package com.auralive.app.auth
 
 import android.content.Context
 import android.content.Intent
+import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.google.firebase.FirebaseApp
@@ -59,7 +61,10 @@ object AuthManager {
     ): AuthResultState {
         if (!isFirebaseConfigured(context)) {
             return AuthResultState.Error(
-                "Firebase setup baaki hai: SHA-1 Firebase me add karke app/google-services.json lagayein"
+                runtimeStr(
+                    "Firebase setup incomplete: add SHA-1 in Firebase and update app/google-services.json",
+                    "फ़ायरबेस सेटअप अधूरा है: SHA-1 जोड़कर app/google-services.json लगाएं"
+                )
             )
         }
         return try {
@@ -88,7 +93,10 @@ object AuthManager {
     ): AuthResultState {
         if (!isFirebaseConfigured(context)) {
             return AuthResultState.Error(
-                "Firebase setup baaki hai: SHA-1 Firebase me add karke app/google-services.json lagayein"
+                runtimeStr(
+                    "Firebase setup incomplete: add SHA-1 in Firebase and update app/google-services.json",
+                    "फ़ायरबेस सेटअप अधूरा है: SHA-1 जोड़कर app/google-services.json लगाएं"
+                )
             )
         }
         return try {
@@ -115,7 +123,10 @@ object AuthManager {
         if (!isFirebaseConfigured(context)) {
             return Result.failure(
                 IllegalStateException(
-                    "Firebase setup baaki hai: app/google-services.json add karein"
+                    runtimeStr(
+                        "Firebase setup incomplete: add app/google-services.json",
+                        "फ़ायरबेस सेटअप अधूरा है: app/google-services.json जोड़ें"
+                    )
                 )
             )
         }
@@ -123,7 +134,12 @@ object AuthManager {
             FirebaseAuth.getInstance()
                 .sendPasswordResetEmail(email.trim())
                 .await()
-            Result.success("Password reset link ${email.trim()} par bhej diya gaya hai")
+            Result.success(
+                runtimeStr(
+                    "Password reset link sent to ${email.trim()}",
+                    "पासवर्ड रीसेट लिंक ${email.trim()} पर भेज दिया गया है"
+                )
+            )
         } catch (e: Exception) {
             Result.failure(IllegalStateException(mapFirebaseError(e)))
         }
@@ -133,7 +149,10 @@ object AuthManager {
         if (!isFirebaseConfigured(context)) {
             return Result.failure(
                 IllegalStateException(
-                    "Firebase setup baaki hai: pehle SHA-1 Firebase me lagakar app/google-services.json add karein"
+                    runtimeStr(
+                        "Firebase setup incomplete: add SHA-1 and app/google-services.json",
+                        "फ़ायरबेस सेटअप अधूरा है: पहले SHA-1 और google-services.json जोड़ें"
+                    )
                 )
             )
         }
@@ -141,7 +160,10 @@ object AuthManager {
         if (webClientId.isBlank()) {
             return Result.failure(
                 IllegalStateException(
-                    "Google Sign-In ke liye Firebase me Google provider enable karke nayi google-services.json lagayein"
+                    runtimeStr(
+                        "Enable Google Sign-In in Firebase and update google-services.json",
+                        "गूगल साइन-इन के लिए फ़ायरबेस में Google प्रोवाइडर चालू करके नई google-services.json लगाएं"
+                    )
                 )
             )
         }
@@ -158,14 +180,21 @@ object AuthManager {
         data: Intent?
     ): AuthResultState {
         if (!isFirebaseConfigured(context)) {
-            return AuthResultState.Error("Firebase configured nahi hai")
+            return AuthResultState.Error(
+                runtimeStr("Firebase is not configured", "फ़ायरबेस कॉन्फ़िगर नहीं है")
+            )
         }
         return try {
             val task = GoogleSignIn.getSignedInAccountFromIntent(data)
             val account = task.getResult(ApiException::class.java)
             val idToken = account?.idToken
             if (idToken.isNullOrBlank()) {
-                return AuthResultState.Error("Google token nahi mila, SHA-1 aur Web Client ID check karein")
+                return AuthResultState.Error(
+                    runtimeStr(
+                        "Missing Google ID token. Check SHA-1 and Web Client ID.",
+                        "गूगल टोकन नहीं मिला, SHA-1 और वेब क्लाइंट आईडी जांचें"
+                    )
+                )
             }
             val credential = GoogleAuthProvider.getCredential(idToken, null)
             val result = FirebaseAuth.getInstance()
@@ -183,10 +212,15 @@ object AuthManager {
             )
         } catch (e: ApiException) {
             if (e.statusCode == 12501) {
-                AuthResultState.Error("Google login cancel kar diya gaya")
+                AuthResultState.Error(
+                    runtimeStr("Google sign-in cancelled", "गूगल लॉगिन रद्द किया गया")
+                )
             } else {
                 AuthResultState.Error(
-                    "Google login fail (${e.statusCode}): Firebase me SHA-1 aur Google Sign-In check karein"
+                    runtimeStr(
+                        "Google sign-in failed (${e.statusCode}): check SHA-1 & Google Sign-In in Firebase",
+                        "गूगल लॉगिन विफल (${e.statusCode}): फ़ायरबेस में SHA-1 और Google Sign-In जांचें"
+                    )
                 )
             }
         } catch (e: Exception) {
@@ -230,17 +264,29 @@ object AuthManager {
     private fun mapFirebaseError(error: Throwable): String {
         return when (error) {
             is FirebaseAuthWeakPasswordException ->
-                "Password kam se kam 6 akshar ka hona chahiye"
+                runtimeStr(
+                    "Password must be at least 6 characters",
+                    "पासवर्ड कम से कम 6 अक्षरों का होना चाहिए"
+                )
             is FirebaseAuthInvalidCredentialsException ->
-                "Galat email ya password daala hai"
+                runtimeStr("Incorrect email or password", "गलत ईमेल या पासवर्ड डाला है")
             is FirebaseAuthInvalidUserException ->
-                "Is email se koi account nahi mila, Sign Up karein"
+                runtimeStr(
+                    "No account found for this email. Please sign up.",
+                    "इस ईमेल से कोई अकाउंट नहीं मिला, साइन अप करें"
+                )
             is FirebaseAuthUserCollisionException ->
-                "Ye email pehle se registered hai, Login karein"
+                runtimeStr(
+                    "This email is already registered. Please log in.",
+                    "यह ईमेल पहले से रजिस्टर्ड है, लॉगिन करें"
+                )
             is FirebaseNetworkException ->
-                "Internet connection nahi hai, network check karein"
+                runtimeStr(
+                    "No internet connection. Please check your network.",
+                    "इंटरनेट कनेक्शन नहीं है, नेटवर्क जांचें"
+                )
             else -> error.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Login fail ho gaya, dobara try karein"
+                ?: runtimeStr("Sign-in failed. Please try again.", "लॉगिन विफल हो गया, दोबारा प्रयास करें")
         }
     }
 }

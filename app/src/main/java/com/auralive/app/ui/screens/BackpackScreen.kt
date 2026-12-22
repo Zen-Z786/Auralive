@@ -53,6 +53,8 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.ShopCategory
 import com.auralive.app.data.ShopItem
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AvatarWithFrame
@@ -185,14 +187,17 @@ fun BackpackScreen(
                     }
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Backpack khali hai, Shop se kuch lo",
+                        text = appStr(
+                            "Your backpack is empty. Get items from the Shop!",
+                            "बैकपैक खाली है, शॉप से कुछ खरीदें"
+                        ),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(18.dp))
                     AuraGradientButton(
-                        text = "Shop Par Jao",
+                        text = appStr("Go to Shop", "शॉप पर जाएं"),
                         onClick = onOpenShop,
                         modifier = Modifier.width(200.dp)
                     )
@@ -213,7 +218,17 @@ fun BackpackScreen(
                                 onEquipFrame(frame.id)
                                 Toast.makeText(
                                     context,
-                                    if (isEquipped) "${frame.name} hata diya gaya" else "${frame.name} profile par lag gaya!",
+                                    if (isEquipped) {
+                                        runtimeStr(
+                                            "${frame.name} unequipped",
+                                            "${frame.name} हटा दिया गया"
+                                        )
+                                    } else {
+                                        runtimeStr(
+                                            "${frame.name} equipped on your profile!",
+                                            "${frame.name} प्रोफ़ाइल पर लग गया!"
+                                        )
+                                    },
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -264,7 +279,7 @@ fun BackpackScreen(
                                         border = BorderStroke(1.dp, colors.accentPink)
                                     ) {
                                         Text(
-                                            text = "Laga Hua ✓",
+                                            text = appStr("Equipped ✓", "लगा हुआ ✓"),
                                             color = colors.accentPink,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
@@ -283,7 +298,7 @@ fun BackpackScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "Lagao",
+                                            text = appStr("Equip", "लगाएं"),
                                             color = colors.onGradient,
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.ExtraBold
@@ -338,7 +353,10 @@ fun BackpackScreen(
                                         .clickable {
                                             Toast.makeText(
                                                 context,
-                                                "${item.name} room me bhejne ke liye ready hai!",
+                                                runtimeStr(
+                                                    "${item.name} is ready to send in a room!",
+                                                    "${item.name} रूम में भेजने के लिए तैयार है!"
+                                                ),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },
@@ -347,7 +365,7 @@ fun BackpackScreen(
                                     border = BorderStroke(1.dp, colors.cardBorder)
                                 ) {
                                     Text(
-                                        text = "Room me Ready",
+                                        text = appStr("Ready in Room", "रूम में तैयार"),
                                         color = colors.accentPink,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -364,7 +382,10 @@ fun BackpackScreen(
                                             onEquipItem(item)
                                             Toast.makeText(
                                                 context,
-                                                "${item.name} hata diya gaya",
+                                                runtimeStr(
+                                                    "${item.name} unequipped",
+                                                    "${item.name} हटा दिया गया"
+                                                ),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },
@@ -373,7 +394,7 @@ fun BackpackScreen(
                                     border = BorderStroke(1.dp, colors.accentPink)
                                 ) {
                                     Text(
-                                        text = "Laga Hua ✓",
+                                        text = appStr("Equipped ✓", "लगा हुआ ✓"),
                                         color = colors.accentPink,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -391,7 +412,10 @@ fun BackpackScreen(
                                             onEquipItem(item)
                                             Toast.makeText(
                                                 context,
-                                                "${item.name} lag gaya!",
+                                                runtimeStr(
+                                                    "${item.name} equipped!",
+                                                    "${item.name} लग गया!"
+                                                ),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         }
@@ -399,7 +423,7 @@ fun BackpackScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Lagao",
+                                        text = appStr("Equip", "लगाएं"),
                                         color = colors.onGradient,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold

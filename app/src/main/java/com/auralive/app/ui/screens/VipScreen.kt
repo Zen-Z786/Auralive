@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.VipTier
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
@@ -209,7 +211,11 @@ fun VipScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isOwned) "VIP Active Hai" else "Not obtained",
+                                text = if (isOwned) {
+                                    appStr("VIP Active", "VIP सक्रिय है")
+                                } else {
+                                    appStr("Not obtained", "प्राप्त नहीं")
+                                },
                                 color = colors.onGradient.copy(alpha = 0.85f),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
@@ -273,9 +279,15 @@ fun VipScreen(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (isOwned) {
-                                        "Backpack me unlocked hai — Profile & Room seat par dikhega"
+                                        appStr(
+                                            "Unlocked in Backpack — shown on Profile & Room seats",
+                                            "बैकपैक में अनलॉक है — प्रोफ़ाइल और रूम सीट पर दिखेगा"
+                                        )
                                     } else {
-                                        "VIP ${selectedTier.level} lene ya Shop se kharidne par Backpack me milega"
+                                        appStr(
+                                            "Get VIP ${selectedTier.level} or buy in Shop to unlock in Backpack",
+                                            "VIP ${selectedTier.level} लेने या शॉप से खरीदने पर बैकपैक में मिलेगा"
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.textSecondary
@@ -288,7 +300,10 @@ fun VipScreen(
                 // VIP Benefits List
                 GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
                     Text(
-                        text = "VIP ${selectedTier.level} ke Fayde",
+                        text = appStr(
+                            "VIP ${selectedTier.level} Benefits",
+                            "VIP ${selectedTier.level} के फायदे"
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary
                     )
@@ -320,15 +335,28 @@ fun VipScreen(
                 val isFrameEquipped = profile.equippedFrameId == selectedTier.frameItemId
                 AuraGlassButton(
                     text = if (isFrameEquipped) {
-                        "VIP ${selectedTier.level} Frame Laga Hai ✓ (Hatane ke liye dabao)"
+                        appStr(
+                            "VIP ${selectedTier.level} Frame Equipped ✓ (Tap to remove)",
+                            "VIP ${selectedTier.level} फ्रेम लगा है ✓ (हटाने के लिए टैप करें)"
+                        )
                     } else {
-                        "VIP ${selectedTier.level} Frame Lagao"
+                        appStr(
+                            "Equip VIP ${selectedTier.level} Frame",
+                            "VIP ${selectedTier.level} फ्रेम लगाएं"
+                        )
                     },
                     onClick = {
                         onEquipFrame(selectedTier.frameItemId)
                         Toast.makeText(
                             context,
-                            if (isFrameEquipped) "Frame hata diya gaya" else "VIP ${selectedTier.level} frame lag gaya!",
+                            if (isFrameEquipped) {
+                                runtimeStr("Frame removed", "फ्रेम हटा दिया गया")
+                            } else {
+                                runtimeStr(
+                                    "VIP ${selectedTier.level} frame equipped!",
+                                    "VIP ${selectedTier.level} फ्रेम लग गया!"
+                                )
+                            },
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -337,12 +365,18 @@ fun VipScreen(
                 )
             } else {
                 AuraGradientButton(
-                    text = "VIP Lo • ${selectedTier.priceDiamonds} Diamonds",
+                    text = appStr(
+                        "Get VIP • ${selectedTier.priceDiamonds} Diamonds",
+                        "VIP लें • ${selectedTier.priceDiamonds} डायमंड"
+                    ),
                     onClick = {
                         if (profile.diamonds < selectedTier.priceDiamonds) {
                             Toast.makeText(
                                 context,
-                                "Diamond kam hain, Wallet se lo",
+                                runtimeStr(
+                                    "Not enough Diamonds. Recharge from Wallet.",
+                                    "डायमंड कम हैं, वॉलेट से लें"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                             onOpenWallet()
@@ -362,10 +396,18 @@ fun VipScreen(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("VIP ${selectedTier.level} Kharidna Hai?", fontWeight = FontWeight.Bold)
+                Text(
+                    appStr("Unlock VIP ${selectedTier.level}?", "VIP ${selectedTier.level} खरीदें?"),
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
-                Text("${selectedTier.priceDiamonds} Diamonds me ${selectedTier.name} lena pakka hai?")
+                Text(
+                    appStr(
+                        "Confirm getting ${selectedTier.name} for ${selectedTier.priceDiamonds} Diamonds?",
+                        "${selectedTier.priceDiamonds} डायमंड में ${selectedTier.name} लेना कन्फर्म करें?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -374,17 +416,24 @@ fun VipScreen(
                         onBuyVip(selectedTier)
                         Toast.makeText(
                             context,
-                            "${selectedTier.name} mil gaya aur frame lag gaya!",
+                            runtimeStr(
+                                "${selectedTier.name} unlocked and frame equipped!",
+                                "${selectedTier.name} मिल गया और फ्रेम लग गया!"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
                 ) {
-                    Text("Haan, VIP Lo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Get VIP", "हां, VIP लें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showConfirmPurchase = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

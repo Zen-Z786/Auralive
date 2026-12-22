@@ -10,7 +10,9 @@ data class BannerItem(
     val title: String,
     val subtitle: String,
     val badge: String,
-    val gradientColors: List<Color>
+    val gradientColors: List<Color>,
+    val hiTitle: String = title,
+    val hiSubtitle: String = subtitle
 )
 
 data class LiveRoom(
@@ -36,9 +38,9 @@ data class LiveRoom(
     val isLive: Boolean = true,
     val photoPath: String? = null,
     val announcement: String = "",
-    val language: String = "Hindi",
-    val seatPermission: String = "Sab",
-    val micPermission: String = "Sab",
+    val language: String = "English",
+    val seatPermission: String = "Everyone",
+    val micPermission: String = "Everyone",
     val isPrivateRoom: Boolean = false,
     val hostFrameId: String? = null,
     val activeMusicTitle: String = "",
@@ -84,11 +86,11 @@ object RoomCatalog {
         "All",
         "Music",
         "Comedy",
-        "Shayari",
+        "Poetry",
         "Gaming",
         "Friendship",
         "Singing",
-        "Dating Chat"
+        "Chatting"
     )
 
     val createRoomCategories: List<String> = categories.filter { it != "All" }
@@ -96,24 +98,30 @@ object RoomCatalog {
     val homeBanners: List<BannerItem> = listOf(
         BannerItem(
             id = 1,
-            title = "Live Room Join Karo, Naye Dost Banao",
-            subtitle = "Apni pasand ke voice room me aao aur 24/7 baatein karo",
+            title = "Join Live Rooms & Make New Friends",
+            subtitle = "Jump into your favorite voice room and chat 24/7",
             badge = "LIVE NOW",
-            gradientColors = listOf(AuraPurple, AuraPink, AuraOrange)
+            gradientColors = listOf(AuraPurple, AuraPink, AuraOrange),
+            hiTitle = "लाइव रूम जॉइन करें, नए दोस्त बनाएं",
+            hiSubtitle = "अपनी पसंद के वॉइस रूम में आएं और 24/7 बातें करें"
         ),
         BannerItem(
             id = 2,
-            title = "Shayari, Music aur Late Night Vibes",
-            subtitle = "Mic on karo, gaana sunao aur naye fans banao",
+            title = "Poetry, Music & Late Night Vibes",
+            subtitle = "Turn on your mic, sing a song, and grow your fans",
             badge = "VOICE ROOM",
-            gradientColors = listOf(Color(0xFF6D28D9), Color(0xFFDB2777), Color(0xFFF59E0B))
+            gradientColors = listOf(Color(0xFF6D28D9), Color(0xFFDB2777), Color(0xFFF59E0B)),
+            hiTitle = "शायरी, संगीत और लेट नाइट वाइब्स",
+            hiSubtitle = "माइक चालू करें, गाना सुनाएं और नए प्रशंसक बनाएं"
         ),
         BannerItem(
             id = 3,
-            title = "Apna Voice Room Shuru Karo",
-            subtitle = "8 mic seats ke saath apni khud ki mehfil jamao",
+            title = "Start Your Own Voice Room",
+            subtitle = "Host your own hangout with up to 20 mic seats",
             badge = "CREATE",
-            gradientColors = listOf(Color(0xFFEC4899), Color(0xFFF97316), Color(0xFF8B5CF6))
+            gradientColors = listOf(Color(0xFFEC4899), Color(0xFFF97316), Color(0xFF8B5CF6)),
+            hiTitle = "अपना खुद का वॉइस रूम शुरू करें",
+            hiSubtitle = "माइक सीटों के साथ अपनी महफ़िल सजाएं"
         )
     )
 

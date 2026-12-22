@@ -3,6 +3,12 @@ package com.auralive.app.ui.screens
 import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.ui.res.painterResource
+import com.auralive.app.R
+import com.auralive.app.data.AppLanguage
+import com.auralive.app.data.LocalAppLanguage
+import com.auralive.app.data.appStr
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -140,6 +146,8 @@ import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
@@ -184,7 +192,8 @@ private val MicOffRed = Color(0xFFEF4444)
 private data class RoomMenuAction(
     val id: String,
     val label: String,
-    val icon: ImageVector,
+    val icon: ImageVector? = null,
+    @DrawableRes val iconRes: Int? = null,
     val onClick: () -> Unit
 )
 
@@ -217,6 +226,7 @@ fun RoomScreen(
     onOpenSettings: () -> Unit,
     onMinimizeRoom: () -> Unit,
     onLeaveRoom: () -> Unit,
+    onClearRoomChat: () -> Unit = {},
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
@@ -292,21 +302,31 @@ fun RoomScreen(
         }
     }
 
+    val currentLang = LocalAppLanguage.current
     fun shareRoom() {
-        val shareText = "Aura Live par mere saath join karo! Room: ${room.name} (UID: ${room.uid})"
+        val shareText = if (currentLang == AppLanguage.HINDI) {
+            "ऑरा लाइव पर मेरे साथ जुड़ें! रूम: ${room.name} (UID: ${room.uid})"
+        } else {
+            "Join me on Aura Live! Room: ${room.name} (UID: ${room.uid})"
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
-        context.startActivity(Intent.createChooser(intent, "Room Share Karo"))
+        context.startActivity(
+            Intent.createChooser(
+                intent,
+                if (currentLang == AppLanguage.HINDI) "रूम शेयर करें" else "Share Room"
+            )
+        )
     }
 
     // Modular menu actions (4-column grid; easy to add more options later)
-    val menuActions = remember(room.id) {
+    val menuActions = remember(room.id, currentLang) {
         listOf(
             RoomMenuAction(
                 id = "music",
-                label = "Music",
+                label = if (currentLang == AppLanguage.HINDI) "संगीत" else "Music",
                 icon = Icons.Rounded.MusicNote,
                 onClick = {
                     showBottomMenuSheet = false
@@ -315,7 +335,7 @@ fun RoomScreen(
             ),
             RoomMenuAction(
                 id = "setting",
-                label = "Setting",
+                label = if (currentLang == AppLanguage.HINDI) "सेटिंग" else "Settings",
                 icon = Icons.Rounded.Settings,
                 onClick = {
                     showBottomMenuSheet = false
@@ -324,11 +344,20 @@ fun RoomScreen(
             ),
             RoomMenuAction(
                 id = "share",
-                label = "Share",
+                label = if (currentLang == AppLanguage.HINDI) "शेयर" else "Share",
                 icon = Icons.Rounded.Share,
                 onClick = {
                     showBottomMenuSheet = false
                     shareRoom()
+                }
+            ),
+            RoomMenuAction(
+                id = "clear_chat",
+                label = if (currentLang == AppLanguage.HINDI) "चैट साफ" else "Clear Chat",
+                iconRes = R.drawable.ic_clear_chat,
+                onClick = {
+                    showBottomMenuSheet = false
+                    onClearRoomChat()
                 }
             )
         )
@@ -741,7 +770,7 @@ fun RoomScreen(
                                 .focusRequester(chatFocusRequester),
                             placeholder = {
                                 Text(
-                                    text = "Room me message likho...",
+                                    text = appStr("Type a room message...", "रूम में मैसेज लिखें..."),
                                     color = Color.White.copy(alpha = 0.55f),
                                     fontSize = 13.sp
                                 )
@@ -838,7 +867,7 @@ fun RoomScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Pichhla Gaana",
+                                    contentDescription = appStr("Previous Track", "पिछला गाना"),
                                     tint = colors.textPrimary
                                 )
                             }
@@ -848,7 +877,7 @@ fun RoomScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play Pause",
+                                    contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
                                     tint = colors.accentPink
                                 )
                             }
@@ -858,7 +887,7 @@ fun RoomScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = "Agla Gaana",
+                                    contentDescription = appStr("Next Track", "अगला गाना"),
                                     tint = colors.textPrimary
                                 )
                             }
@@ -868,7 +897,7 @@ fun RoomScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Music Bar Chhupao",
+                                    contentDescription = appStr("Hide Music Bar", "म्यूज़िक बार छुपाएं"),
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -1115,7 +1144,7 @@ fun RoomScreen(
                     .padding(horizontal = 18.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "Room Options",
+                    text = appStr("Room Options", "रूम विकल्प"),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
@@ -1142,12 +1171,21 @@ fun RoomScreen(
                                     .border(1.dp, colors.cardBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(
-                                    imageVector = action.icon,
-                                    contentDescription = action.label,
-                                    tint = colors.accentPink,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                if (action.iconRes != null) {
+                                    Icon(
+                                        painter = painterResource(id = action.iconRes),
+                                        contentDescription = action.label,
+                                        tint = colors.accentPink,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else if (action.icon != null) {
+                                    Icon(
+                                        imageVector = action.icon,
+                                        contentDescription = action.label,
+                                        tint = colors.accentPink,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -1191,7 +1229,7 @@ fun RoomScreen(
                 Spacer(modifier = Modifier.height(12.dp))
                 if (allUsersInRoom.isEmpty()) {
                     Text(
-                        text = "Abhi room me koi user nahi hai",
+                        text = appStr("No users in the room yet", "अभी रूम में कोई यूज़र नहीं है"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(vertical = 20.dp)
@@ -1291,7 +1329,7 @@ fun RoomScreen(
                     IconButton(onClick = { showHeaderInfoSheet = false }) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Band Karo",
+                            contentDescription = appStr("Close", "बंद करें"),
                             tint = colors.textSecondary
                         )
                     }
@@ -1340,7 +1378,14 @@ fun RoomScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     clipboardManager.setText(AnnotatedString(room.uid))
-                                    Toast.makeText(context, "Room UID copy ho gaya: ${room.uid}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(
+                                        context,
+                                        runtimeStr(
+                                            "Room UID copied: ${room.uid}",
+                                            "रूम UID कॉपी हो गई: ${room.uid}"
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
                                 }
                                 .padding(vertical = 11.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1411,7 +1456,9 @@ fun RoomScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = room.announcement.ifBlank { "Abhi koi announcement nahi hai" },
+                                text = room.announcement.ifBlank {
+                                    appStr("No announcement yet", "अभी कोई घोषणा नहीं है")
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary
                             )
@@ -1437,7 +1484,10 @@ fun RoomScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = "System me recommend nahi hoga",
+                                    text = appStr(
+                                        "Hidden from system recommendations",
+                                        "सिस्टम सुझावों में नहीं दिखेगा"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = colors.textSecondary
                                 )
@@ -1450,7 +1500,10 @@ fun RoomScreen(
                                     } else {
                                         Toast.makeText(
                                             context,
-                                            "Sirf Owner ya Admin badal sakte hain",
+                                            runtimeStr(
+                                                "Only Owner or Admin can change this",
+                                                "केवल ओनर या एडमिन बदल सकते हैं"
+                                            ),
                                             Toast.LENGTH_SHORT
                                         ).show()
                                     }
@@ -1676,7 +1729,10 @@ fun RoomScreen(
                     ) {
                         if (session.blockedUsers.isEmpty()) {
                             Text(
-                                text = "Koi kick-out ya block record nahi hai",
+                                text = appStr(
+                                    "No kick-out or block records",
+                                    "कोई किक-आउट या ब्लॉक रिकॉर्ड नहीं है"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.textSecondary,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
@@ -1845,12 +1901,17 @@ fun RoomScreen(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = "Room Minimize Karein?",
+                    text = appStr("Minimize Room?", "रूम मिनिमाइज़ करें?"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text("Kya aap room ko minimize karke floating window me chalana chahte hain?")
+                Text(
+                    appStr(
+                        "Do you want to minimize the room into a floating window?",
+                        "क्या आप रूम को मिनिमाइज़ करके फ्लोटिंग विंडो में चलाना चाहते हैं?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -1859,12 +1920,16 @@ fun RoomScreen(
                         onMinimizeRoom()
                     }
                 ) {
-                    Text("Haan, Minimize Karo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Minimize", "हां, मिनिमाइज़ करें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showMinimizeConfirm = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -1878,12 +1943,17 @@ fun RoomScreen(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = "Room se Exit Karein?",
+                    text = appStr("Exit Room?", "रूम से बाहर निकलें?"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text("Kya aap sach me room se bahar nikalna chahte hain?")
+                Text(
+                    appStr(
+                        "Are you sure you want to leave this room?",
+                        "क्या आप सच में रूम से बाहर निकलना चाहते हैं?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -1892,12 +1962,16 @@ fun RoomScreen(
                         onLeaveRoom()
                     }
                 ) {
-                    Text("Haan, Exit Karo", color = colors.error, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Exit", "हां, बाहर निकलें"),
+                        color = colors.error,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showExitConfirm = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

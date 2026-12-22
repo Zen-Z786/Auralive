@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralive.app.R
 import com.auralive.app.auth.AuthManager
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.auth.AuthResultState
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
@@ -128,17 +130,20 @@ fun LoginScreen(
         val cleanEmail = email.trim()
         val cleanPassword = password
         if (!Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-            errorMessage = "Sahi email address daalo"
+            errorMessage = runtimeStr("Enter a valid email address", "सही ईमेल पता डालें")
             infoMessage = null
             return
         }
         if (cleanPassword.length < 6) {
-            errorMessage = "Password kam se kam 6 akshar ka rakho"
+            errorMessage = runtimeStr(
+                "Password must be at least 6 characters",
+                "पासवर्ड कम से कम 6 अक्षरों का रखें"
+            )
             infoMessage = null
             return
         }
         if (isSignUpMode && cleanPassword != confirmPassword) {
-            errorMessage = "Dono password match nahi kar rahe"
+            errorMessage = runtimeStr("Passwords do not match", "दोनों पासवर्ड मेल नहीं खा रहे")
             infoMessage = null
             return
         }
@@ -176,7 +181,10 @@ fun LoginScreen(
                 googleLauncher.launch(intent)
             }
             .onFailure { err ->
-                errorMessage = err.message ?: "Google login start nahi ho saka"
+                errorMessage = err.message ?: runtimeStr(
+                    "Could not start Google sign-in",
+                    "गूगल लॉगिन शुरू नहीं हो सका"
+                )
             }
     }
 
@@ -201,7 +209,10 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Live Voice Chat, Naye Dost Banao",
+                text = appStr(
+                    "Live Voice Chat, Meet New Friends",
+                    "लाइव वॉइस चैट, नए दोस्त बनाएं"
+                ),
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center
@@ -222,7 +233,7 @@ fun LoginScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     AuthModeTab(
-                        label = "Login",
+                        label = appStr("Log In", "लॉगिन"),
                         selected = !isSignUpMode,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -234,7 +245,7 @@ fun LoginScreen(
                         }
                     )
                     AuthModeTab(
-                        label = "Sign Up",
+                        label = appStr("Sign Up", "साइन अप"),
                         selected = isSignUpMode,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -250,16 +261,26 @@ fun LoginScreen(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = if (isSignUpMode) "Naya Account Banao" else "Email se Login Karo",
+                    text = if (isSignUpMode) {
+                        appStr("Create New Account", "नया अकाउंट बनाएं")
+                    } else {
+                        appStr("Sign In with Email", "ईमेल से लॉगिन करें")
+                    },
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isSignUpMode) {
-                        "Apne email aur password se Aura Live join karo"
+                        appStr(
+                            "Join Aura Live with your email and password",
+                            "अपने ईमेल और पासवर्ड से ऑरा लाइव से जुड़ें"
+                        )
                     } else {
-                        "Apne registered email aur password se aage badho"
+                        appStr(
+                            "Continue with your registered email and password",
+                            "अपने रजिस्टर्ड ईमेल और पासवर्ड से आगे बढ़ें"
+                        )
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
@@ -273,7 +294,7 @@ fun LoginScreen(
                         email = it
                         if (errorMessage != null) errorMessage = null
                     },
-                    label = "Email Address",
+                    label = appStr("Email Address", "ईमेल पता"),
                     placeholder = "name@example.com",
                     leadingContent = {
                         Icon(
@@ -300,8 +321,8 @@ fun LoginScreen(
                         password = it
                         if (errorMessage != null) errorMessage = null
                     },
-                    label = "Password",
-                    placeholder = "Kam se kam 6 akshar",
+                    label = appStr("Password", "पासवर्ड"),
+                    placeholder = appStr("At least 6 characters", "कम से कम 6 अक्षर"),
                     visualTransformation = if (showPassword) {
                         VisualTransformation.None
                     } else {
@@ -323,7 +344,11 @@ fun LoginScreen(
                                 } else {
                                     Icons.Rounded.Visibility
                                 },
-                                contentDescription = if (showPassword) "Password chhupao" else "Password dikhao",
+                                contentDescription = if (showPassword) {
+                                    appStr("Hide password", "पासवर्ड छुपाएं")
+                                } else {
+                                    appStr("Show password", "पासवर्ड दिखाएं")
+                                },
                                 tint = colors.textSecondary,
                                 modifier = Modifier.size(20.dp)
                             )
@@ -348,8 +373,8 @@ fun LoginScreen(
                                 confirmPassword = it
                                 if (errorMessage != null) errorMessage = null
                             },
-                            label = "Confirm Password",
-                            placeholder = "Password dobara daalo",
+                            label = appStr("Confirm Password", "पासवर्ड कन्फर्म करें"),
+                            placeholder = appStr("Re-enter password", "पासवर्ड दोबारा डालें"),
                             visualTransformation = if (showConfirmPassword) {
                                 VisualTransformation.None
                             } else {
@@ -396,7 +421,7 @@ fun LoginScreen(
                         contentAlignment = Alignment.CenterEnd
                     ) {
                         Text(
-                            text = "Password bhool gaye?",
+                            text = appStr("Forgot password?", "पासवर्ड भूल गए?"),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.accentPink,
@@ -436,9 +461,9 @@ fun LoginScreen(
 
                 AuraGradientButton(
                     text = when {
-                        isEmailLoading -> "Rukiye..."
-                        isSignUpMode -> "Account Banao"
-                        else -> "Login Karo"
+                        isEmailLoading -> appStr("Please wait...", "रुकिए...")
+                        isSignUpMode -> appStr("Create Account", "अकाउंट बनाएं")
+                        else -> appStr("Log In", "लॉगिन करें")
                     },
                     enabled = !isBusy,
                     onClick = { submitEmailAuth() },
@@ -465,7 +490,7 @@ fun LoginScreen(
                     color = colors.divider
                 )
                 Text(
-                    text = "  ya phir  ",
+                    text = appStr("  or  ", "  या  "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textMuted
                 )
@@ -478,7 +503,11 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             AuraGlassButton(
-                text = if (isGoogleLoading) "Google Login ho raha hai..." else "Google se Login Karo",
+                text = if (isGoogleLoading) {
+                    appStr("Signing in with Google...", "गूगल से लॉगिन हो रहा है...")
+                } else {
+                    appStr("Continue with Google", "गूगल से लॉगिन करें")
+                },
                 onClick = { startGoogleLogin() },
                 borderColor = colors.accentPink.copy(alpha = 0.45f),
                 contentColor = colors.textPrimary,
@@ -510,7 +539,10 @@ fun LoginScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Aage badhkar aap Aura Live ke community rules maante hain",
+                text = appStr(
+                    "By continuing, you agree to the Aura Live community rules.",
+                    "आगे बढ़कर आप ऑरा लाइव के कम्युनिटी नियमों से सहमत होते हैं।"
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textMuted,
                 textAlign = TextAlign.Center
@@ -528,14 +560,17 @@ fun LoginScreen(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = "Password Reset",
+                    text = appStr("Reset Password", "पासवर्ड रीसेट"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Apna email address daalo, uspar password reset link bheja jayega.",
+                        text = appStr(
+                            "Enter your email address and we'll send you a password reset link.",
+                            "अपना ईमेल पता डालें, उस पर पासवर्ड रीसेट लिंक भेजा जाएगा।"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -545,7 +580,7 @@ fun LoginScreen(
                             forgotEmail = it
                             forgotError = null
                         },
-                        label = "Email Address",
+                        label = appStr("Email Address", "ईमेल पता"),
                         placeholder = "name@example.com",
                         isError = forgotError != null,
                         errorText = forgotError,
@@ -562,7 +597,7 @@ fun LoginScreen(
                     onClick = {
                         val clean = forgotEmail.trim()
                         if (!Patterns.EMAIL_ADDRESS.matcher(clean).matches()) {
-                            forgotError = "Sahi email address daalo"
+                            forgotError = runtimeStr("Enter a valid email address", "सही ईमेल पता डालें")
                             return@TextButton
                         }
                         isSendingReset = true
@@ -576,13 +611,20 @@ fun LoginScreen(
                                 }
                                 .onFailure { err ->
                                     isSendingReset = false
-                                    forgotError = err.message ?: "Reset link nahi bheja ja saka"
+                                    forgotError = err.message ?: runtimeStr(
+                                        "Could not send reset link",
+                                        "रीसेट लिंक नहीं भेजा जा सका"
+                                    )
                                 }
                         }
                     }
                 ) {
                     Text(
-                        text = if (isSendingReset) "Bhej rahe hain..." else "Link Bhejo",
+                        text = if (isSendingReset) {
+                            appStr("Sending...", "भेज रहे हैं...")
+                        } else {
+                            appStr("Send Link", "लिंक भेजें")
+                        },
                         color = colors.accentPink,
                         fontWeight = FontWeight.Bold
                     )
@@ -593,7 +635,7 @@ fun LoginScreen(
                     enabled = !isSendingReset,
                     onClick = { showForgotDialog = false }
                 ) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

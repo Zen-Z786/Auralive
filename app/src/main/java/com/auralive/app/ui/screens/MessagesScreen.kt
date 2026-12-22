@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraGradientButton
@@ -129,14 +130,14 @@ fun MessagesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "Messages",
+                            text = appStr("Messages", "संदेश"),
                             style = MaterialTheme.typography.headlineMedium.merge(
                                 TextStyle(brush = Brush.horizontalGradient(AuraGradientColors))
                             )
                         )
                         if (threads.isNotEmpty()) {
                             Text(
-                                text = "Long press se delete karein",
+                                text = appStr("Long press to delete", "हटाने के लिए दबाए रखें"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textMuted
                             )
@@ -151,7 +152,7 @@ fun MessagesScreen(
                         modifier = Modifier.fillMaxWidth(),
                         placeholder = {
                             Text(
-                                text = "Chat ya dost dhundo",
+                                text = appStr("Search chats or friends", "चैट या दोस्त खोजें"),
                                 color = colors.textMuted
                             )
                         },
@@ -198,7 +199,7 @@ fun MessagesScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Koi chat nahi mili",
+                            text = appStr("No chats found", "कोई चैट नहीं मिली"),
                             style = MaterialTheme.typography.bodyLarge,
                             color = colors.textSecondary
                         )
@@ -244,12 +245,17 @@ fun MessagesScreen(
             },
             title = {
                 Text(
-                    text = "Delete Chat",
+                    text = appStr("Delete Chat", "चैट हटाएं"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
-                Text("Kya aap ${pending.userName} ke saath chat delete karna chahte hain?")
+                Text(
+                    appStr(
+                        "Are you sure you want to delete your chat with ${pending.userName}?",
+                        "क्या आप ${pending.userName} के साथ चैट हटाना चाहते हैं?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -259,7 +265,7 @@ fun MessagesScreen(
                     }
                 ) {
                     Text(
-                        text = "Delete Chat",
+                        text = appStr("Delete", "हटाएं"),
                         color = colors.error,
                         fontWeight = FontWeight.Bold
                     )
@@ -268,7 +274,7 @@ fun MessagesScreen(
             dismissButton = {
                 TextButton(onClick = { threadPendingDelete = null }) {
                     Text(
-                        text = "Cancel",
+                        text = appStr("Cancel", "रद्द करें"),
                         color = colors.textSecondary
                     )
                 }

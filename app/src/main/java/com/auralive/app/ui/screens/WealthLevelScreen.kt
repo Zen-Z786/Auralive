@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -124,7 +125,7 @@ fun WealthLevelScreen(
                     ) {
                         Column {
                             Text(
-                                text = "Abhi ka Level",
+                                text = appStr("Current Level", "वर्तमान स्तर"),
                                 color = colors.onGradient.copy(alpha = 0.82f),
                                 style = MaterialTheme.typography.labelLarge
                             )
@@ -183,9 +184,12 @@ fun WealthLevelScreen(
                         )
                         Text(
                             text = if (nextTier == null) {
-                                "Max Level Unlocked!"
+                                appStr("Max Level Unlocked!", "अधिकतम स्तर अनलॉक!")
                             } else {
-                                "Lv.${nextTier.level} ke liye $remainingXp XP bacha hai"
+                                appStr(
+                                    "$remainingXp XP left for Lv.${nextTier.level}",
+                                    "Lv.${nextTier.level} के लिए $remainingXp XP बाकी है"
+                                )
                             },
                             color = colors.onGradient,
                             style = MaterialTheme.typography.labelMedium,
@@ -198,7 +202,7 @@ fun WealthLevelScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             Text(
-                text = "Level 1 se 10 ke Fayde",
+                text = appStr("Level 1 to 10 Benefits", "स्तर 1 से 10 के फायदे"),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary
             )

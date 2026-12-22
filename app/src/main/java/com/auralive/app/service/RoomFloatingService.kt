@@ -10,11 +10,15 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -29,11 +33,20 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.LinearInterpolator
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import com.auralive.app.MainActivity
 import com.auralive.app.R
+import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.FloatingRoomBridge
+import com.auralive.app.room.FloatingRoomSnapshot
+import com.auralive.app.utils.MomentImageHelper
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.abs
+import kotlin.math.min
 import kotlin.math.sin
 
 class RoomFloatingService : Service() {
@@ -76,7 +89,7 @@ class RoomFloatingService : Service() {
         }
 
         val snapshot = FloatingRoomBridge.snapshot.value
-        val roomName = snapshot?.roomName ?: "Live Voice Room"
+        val roomName = snapshot?.roomName ?: runtimeStr("Live Voice Room", "लाइव वॉइस रूम")
         val hostName = snapshot?.hostName ?: "Aura Live"
 
         createNotificationChannel()
@@ -93,7 +106,7 @@ class RoomFloatingService : Service() {
         }
 
         if (Settings.canDrawOverlays(this)) {
-            showOrUpdateOverlay(hostName)
+            showOrUpdateOverlay(snapshot)
         }
 
         return START_NOT_STICKY
@@ -112,7 +125,10 @@ class RoomFloatingService : Service() {
                 "Aura Live Room",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Aura Live chalti hui room notification"
+                description = runtimeStr(
+                    "Active Aura Live voice room notification",
+                    "ऑरा लाइव के सक्रिय रूम की सूचना"
+                )
             }
             manager.createNotificationChannel(channel)
         }
@@ -142,19 +158,22 @@ class RoomFloatingService : Service() {
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("Aura Live room chal raha hai")
-            .setContentText("$roomName • Host: $hostName")
+            .setContentTitle(runtimeStr("Aura Live room is active", "ऑरा लाइव रूम चल रहा है"))
+            .setContentText("$roomName • ${runtimeStr("Host", "होस्ट")}: $hostName")
             .setOngoing(true)
             .setContentIntent(openPendingIntent)
-            .addAction(0, "Band Karo", stopPendingIntent)
+            .addAction(0, runtimeStr("Close", "बंद करें"), stopPendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun showOrUpdateOverlay(hostName: String) {
+    private fun showOrUpdateOverlay(snapshot: FloatingRoomSnapshot?) {
+        val roomPhotoPath = snapshot?.roomPhotoPath
+        val roomGradientIndex = snapshot?.roomGradientIndex ?: 0
+        val roomEmoji = snapshot?.roomEmoji?.ifBlank { "🎵" } ?: "🎵"
         if (overlayView != null) {
-            overlayView?.updateHostName(hostName)
+            overlayView?.updateRoomVisual(roomPhotoPath, roomGradientIndex, roomEmoji)
             return
         }
 
@@ -185,7 +204,9 @@ class RoomFloatingService : Service() {
 
         val view = FloatingOverlayView(
             context = this,
-            hostName = hostName,
+            roomPhotoPath = roomPhotoPath,
+            roomGradientIndex = roomGradientIndex,
+            roomEmoji = roomEmoji,
             onTapOpen = {
                 FloatingRoomBridge.requestOpenRoom()
                 val intent = Intent(this, MainActivity::class.java).apply {
@@ -232,13 +253,20 @@ class RoomFloatingService : Service() {
 @SuppressLint("ViewConstructor")
 private class FloatingOverlayView(
     context: Context,
-    hostName: String,
+    roomPhotoPath: String?,
+    roomGradientIndex: Int,
+    roomEmoji: String,
     private val onTapOpen: () -> Unit,
     private val onTapClose: () -> Unit,
     private val onDragBy: (Int, Int) -> Unit
 ) : View(context) {
 
-    private var initials: String = extractInitials(hostName)
+    private var currentPhotoPath: String? = null
+    private var currentGradientIndex: Int = roomGradientIndex
+    private var currentEmoji: String = roomEmoji
+    private var roomBitmap: Bitmap? = null
+    private val clipPath = Path()
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var showCloseBadge = false
     private var wavePhase = 0f
 
@@ -301,9 +329,53 @@ private class FloatingOverlayView(
         start()
     }
 
-    fun updateHostName(name: String) {
-        initials = extractInitials(name)
+    init {
+        updateRoomVisual(roomPhotoPath, roomGradientIndex, roomEmoji)
+    }
+
+    fun updateRoomVisual(photoPath: String?, gradientIndex: Int, emoji: String) {
+        currentGradientIndex = gradientIndex
+        currentEmoji = emoji.ifBlank { "🎵" }
+        val normalized = photoPath?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != currentPhotoPath) {
+            currentPhotoPath = normalized
+            roomBitmap = null
+            if (normalized != null) {
+                loadRoomDpBitmapAsync(normalized)
+            }
+        }
         invalidate()
+    }
+
+    private fun loadRoomDpBitmapAsync(path: String) {
+        Thread {
+            val loaded = try {
+                if (path.startsWith("http://") || path.startsWith("https://")) {
+                    val conn = (URL(path).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 7000
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        conn.inputStream.use { stream -> BitmapFactory.decodeStream(stream) }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } else if (File(path).exists()) {
+                    MomentImageHelper.loadBitmapFromPath(path)
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+            handler.post {
+                if (currentPhotoPath == path) {
+                    roomBitmap = loaded
+                    invalidate()
+                }
+            }
+        }.start()
     }
 
     fun stopAnimation() {
@@ -334,21 +406,47 @@ private class FloatingOverlayView(
             Shader.TileMode.CLAMP
         )
 
+        val grads = RoomCatalog.roomCardGradients[currentGradientIndex.mod(RoomCatalog.roomCardGradients.size)]
+        bgPaint.shader = LinearGradient(
+            cx - radius,
+            cy - radius,
+            cx + radius,
+            cy + radius,
+            grads.map { it.toArgb() }.toIntArray(),
+            null,
+            Shader.TileMode.CLAMP
+        )
         canvas.drawCircle(cx, cy, radius, bgPaint)
+
+        val bmp = roomBitmap
+        if (bmp != null && !bmp.isRecycled) {
+            clipPath.reset()
+            clipPath.addCircle(cx, cy, radius, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clipPath)
+            val srcSize = min(bmp.width, bmp.height)
+            val srcLeft = (bmp.width - srcSize) / 2
+            val srcTop = (bmp.height - srcSize) / 2
+            val srcRect = Rect(srcLeft, srcTop, srcLeft + srcSize, srcTop + srcSize)
+            val dstRect = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+            canvas.drawBitmap(bmp, srcRect, dstRect, bitmapPaint)
+            canvas.restore()
+        } else {
+            // Room emoji fallback when no custom room DP bitmap is loaded
+            textPaint.textSize = radius * 0.72f
+            canvas.drawText(currentEmoji, cx, cy + radius * 0.22f, textPaint)
+        }
+
         canvas.drawCircle(cx, cy, radius, ringPaint)
 
-        // Host initials
-        textPaint.textSize = radius * 0.56f
-        canvas.drawText(initials, cx, cy + radius * 0.05f, textPaint)
-
-        // Animated 5-bar sound wave below initials
+        // Animated 5-bar sound wave at bottom of Room DP
         val barOffsets = floatArrayOf(-0.28f, -0.14f, 0f, 0.14f, 0.28f)
         wavePaint.strokeWidth = radius * 0.10f
         barOffsets.forEachIndexed { idx, xRatio ->
             val mod = 0.55f + 0.45f * sin(wavePhase + idx * 1.1f)
-            val barH = radius * 0.34f * mod
+            val barH = radius * 0.30f * mod
             val bx = cx + radius * xRatio
-            val baseY = cy + radius * 0.48f
+            val baseY = cy + radius * 0.58f
             canvas.drawLine(bx, baseY - barH / 2f, bx, baseY + barH / 2f, wavePaint)
         }
 

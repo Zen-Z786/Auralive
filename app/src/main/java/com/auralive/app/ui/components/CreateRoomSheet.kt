@@ -52,6 +52,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
 
@@ -82,9 +84,12 @@ fun CreateRoomSheet(
     fun submitRoom() {
         val cleanName = roomName.trim()
         val cleanPass = roomPassword.trim()
-        nameError = if (cleanName.isBlank()) "Room ka naam daalo" else null
+        nameError = if (cleanName.isBlank()) runtimeStr("Enter room name", "रूम का नाम डालें") else null
         passwordError = if (isPasswordEnabled && cleanPass.length < 4) {
-            "Kam se kam 4 digits/letters ka password daalo"
+            runtimeStr(
+                "Enter at least a 4-character password",
+                "कम से कम 4 अक्षरों/अंकों का पासवर्ड डालें"
+            )
         } else {
             null
         }
@@ -116,13 +121,16 @@ fun CreateRoomSheet(
                 .padding(bottom = 26.dp)
         ) {
             Text(
-                text = "Apna Room Banao",
+                text = appStr("Create Your Room", "अपना रूम बनाएं"),
                 style = MaterialTheme.typography.headlineMedium,
                 color = colors.textPrimary
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Live room start karke doston ke saath voice chat karo",
+                text = appStr(
+                    "Start a live room and voice chat with friends",
+                    "लाइव रूम शुरू करें और दोस्तों के साथ वॉइस चैट करें"
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )
@@ -135,8 +143,8 @@ fun CreateRoomSheet(
                     roomName = it
                     if (nameError != null) nameError = null
                 },
-                label = "Room ka Naam",
-                placeholder = "Jaise: Midnight Music & Masti",
+                label = appStr("Room Name", "रूम का नाम"),
+                placeholder = appStr("e.g. Midnight Music & Chill", "जैसे: मिडनाइट म्यूज़िक & मस्ती"),
                 isError = nameError != null,
                 errorText = nameError,
                 leadingContent = {
@@ -154,7 +162,7 @@ fun CreateRoomSheet(
 
             // Room Photo Gradient Selector
             Text(
-                text = "Room Cover Gradient Chuno",
+                text = appStr("Choose Room Cover Gradient", "रूम कवर ग्रेडिएंट चुनें"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
@@ -237,7 +245,7 @@ fun CreateRoomSheet(
 
             // Category Selector
             Text(
-                text = "Category Chuno",
+                text = appStr("Choose Category", "श्रेणी चुनें"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
@@ -315,12 +323,15 @@ fun CreateRoomSheet(
                         Spacer(modifier = Modifier.size(10.dp))
                         Column {
                             Text(
-                                text = "Password Wala Room",
+                                text = appStr("Password Protected Room", "पासवर्ड वाला रूम"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = colors.textPrimary
                             )
                             Text(
-                                text = "Sirf password wale log join kar paayein",
+                                text = appStr(
+                                    "Only people with the password can join",
+                                    "केवल पासवर्ड वाले लोग ही जॉइन कर पाएं"
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textSecondary
                             )
@@ -349,8 +360,8 @@ fun CreateRoomSheet(
                             roomPassword = it.take(12)
                             if (passwordError != null) passwordError = null
                         },
-                        label = "Room Password",
-                        placeholder = "4-digit password daalo (e.g. 1234)",
+                        label = appStr("Room Password", "रूम पासवर्ड"),
+                        placeholder = appStr("Enter 4+ digit password (e.g. 1234)", "4+ अक्षरों का पासवर्ड डालें (जैसे 1234)"),
                         isError = passwordError != null,
                         errorText = passwordError,
                         leadingContent = {
@@ -372,7 +383,7 @@ fun CreateRoomSheet(
             Spacer(modifier = Modifier.height(22.dp))
 
             AuraGradientButton(
-                text = "Room Start Karo",
+                text = appStr("Start Room", "रूम शुरू करें"),
                 onClick = { submitRoom() },
                 leadingIcon = {
                     Icon(

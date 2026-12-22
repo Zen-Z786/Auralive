@@ -85,7 +85,7 @@ data class AgencyState(
 data class AppSettingsState(
     val profileVisibleToAll: Boolean = true,
     val showRoomJoinNotice: Boolean = true,
-    val whoCanMessage: String = "Sabhi",
+    val whoCanMessage: String = "Everyone",
     val notifyMessages: Boolean = true,
     val notifyLiveAlerts: Boolean = true,
     val notifyFamilyTasks: Boolean = true,
@@ -128,6 +128,7 @@ class UserPreferences(private val context: Context) {
         val FOLLOWING = intPreferencesKey("following")
         val FRIENDS = intPreferencesKey("friends")
         val THEME_MODE = stringPreferencesKey("theme_mode")
+        val APP_LANGUAGE = stringPreferencesKey("app_language")
         val FOLLOWED_USER_IDS = stringSetPreferencesKey("followed_user_ids")
         val CHAT_THREADS_JSON = stringPreferencesKey("chat_threads_json")
         val ROOM_MODERATION_JSON = stringPreferencesKey("room_moderation_json")
@@ -147,6 +148,10 @@ class UserPreferences(private val context: Context) {
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
         AppThemeMode.fromStorage(prefs[Keys.THEME_MODE])
+    }
+
+    val appLanguageFlow: Flow<AppLanguage> = context.auraDataStore.data.map { prefs ->
+        AppLanguage.fromStorage(prefs[Keys.APP_LANGUAGE])
     }
 
     val followedUserIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
@@ -258,6 +263,13 @@ class UserPreferences(private val context: Context) {
     suspend fun setThemeMode(mode: AppThemeMode) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.THEME_MODE] = mode.storageValue
+        }
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        AppLanguageHolder.current = language
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.APP_LANGUAGE] = language.storageValue
         }
     }
 
@@ -432,7 +444,7 @@ class UserPreferences(private val context: Context) {
             val members = listOf(
                 FamilyMember(
                     uid = userProfile.uid.ifBlank { "1001" },
-                    name = userProfile.name.ifBlank { "Aap" },
+                    name = userProfile.name.ifBlank { runtimeStr("You", "आप") },
                     roleLabel = "Leader",
                     avatarIndex = userProfile.avatarIndex
                 )
@@ -481,7 +493,7 @@ class UserPreferences(private val context: Context) {
                 id = "fb_${System.currentTimeMillis()}",
                 category = category,
                 message = message.trim(),
-                timeLabel = "Abhi"
+                timeLabel = runtimeStr("Just now", "अभी")
             )
             prefs[Keys.FEEDBACK_JSON] = encodeFeedback(listOf(entry) + current)
         }
@@ -606,7 +618,7 @@ class UserPreferences(private val context: Context) {
                 caption = caption.trim(),
                 photoFilePath = photoFilePath,
                 photoPresetIndex = -1,
-                timeLabel = "Abhi",
+                timeLabel = runtimeStr("Just now", "अभी"),
                 likesCount = 0,
                 isLikedByMe = false,
                 giftCount = 0,
@@ -654,7 +666,7 @@ class UserPreferences(private val context: Context) {
                 authorUid = author.uid.ifBlank { "1001" },
                 authorAvatarIndex = author.avatarIndex,
                 text = clean,
-                timeLabel = "Abhi"
+                timeLabel = runtimeStr("Just now", "अभी")
             )
             val updated = current.map { post ->
                 if (post.id == momentId) {
@@ -876,7 +888,7 @@ class UserPreferences(private val context: Context) {
             AppSettingsState(
                 profileVisibleToAll = o.optBoolean("profileVisibleToAll", true),
                 showRoomJoinNotice = o.optBoolean("showRoomJoinNotice", true),
-                whoCanMessage = o.optString("whoCanMessage", "Sabhi"),
+                whoCanMessage = o.optString("whoCanMessage", "Everyone"),
                 notifyMessages = o.optBoolean("notifyMessages", true),
                 notifyLiveAlerts = o.optBoolean("notifyLiveAlerts", true),
                 notifyFamilyTasks = o.optBoolean("notifyFamilyTasks", true),
@@ -942,7 +954,7 @@ class UserPreferences(private val context: Context) {
                 id = "tx_${System.currentTimeMillis()}",
                 title = title,
                 amountDelta = amountDelta,
-                timeLabel = "Abhi"
+                timeLabel = runtimeStr("Just now", "अभी")
             )
         ) + current
         prefs[Keys.WALLET_HISTORY_JSON] = encodeWalletHistory(next.take(40))
@@ -1093,9 +1105,9 @@ class UserPreferences(private val context: Context) {
                             isLive = o.optBoolean("isLive", false),
                             photoPath = o.optString("photoPath", "").ifBlank { null },
                             announcement = o.optString("announcement", ""),
-                            language = o.optString("language", "Hindi"),
-                            seatPermission = o.optString("seatPermission", "Sab"),
-                            micPermission = o.optString("micPermission", "Sab"),
+                            language = o.optString("language", "English"),
+                            seatPermission = o.optString("seatPermission", "Everyone"),
+                            micPermission = o.optString("micPermission", "Everyone"),
                             isPrivateRoom = o.optBoolean("isPrivateRoom", false),
                             hostFrameId = o.optString("hostFrameId", "").ifBlank { null }
                         )
@@ -1302,7 +1314,7 @@ class UserPreferences(private val context: Context) {
                                     authorUid = co.optString("authorUid", "1001"),
                                     authorAvatarIndex = co.optInt("authorAvatarIndex", 0),
                                     text = co.getString("text"),
-                                    timeLabel = co.optString("timeLabel", "Abhi")
+                                    timeLabel = co.optString("timeLabel", runtimeStr("Just now", "अभी"))
                                 )
                             )
                         }
@@ -1320,7 +1332,7 @@ class UserPreferences(private val context: Context) {
                             caption = o.optString("caption", ""),
                             photoFilePath = if (o.has("photoFilePath")) o.optString("photoFilePath").ifBlank { null } else null,
                             photoPresetIndex = o.optInt("photoPresetIndex", 0),
-                            timeLabel = o.optString("timeLabel", "Abhi"),
+                            timeLabel = o.optString("timeLabel", runtimeStr("Just now", "अभी")),
                             likesCount = o.optInt("likesCount", 0),
                             isLikedByMe = o.optBoolean("isLikedByMe", false),
                             giftCount = o.optInt("giftCount", 0),

@@ -110,7 +110,10 @@ object CloudflareR2Uploader {
                     uploadedToR2 = false,
                     r2Key = r2Key,
                     byteSize = webpBytes.size,
-                    message = "R2 Worker (${resp.code}) live hone par cloud upload hoga; abhi WebP local save ho gayi"
+                    message = runtimeStr(
+                        "Cloud upload pending (R2 Worker ${resp.code}); saved locally as WebP",
+                        "क्लाउड अपलोड लंबित (R2 ${resp.code}); फ़ोटो लोकल WebP में सेव हुई"
+                    )
                 )
             }
         } catch (_: Exception) {
@@ -120,7 +123,10 @@ object CloudflareR2Uploader {
                     uploadedToR2 = false,
                     r2Key = r2Key,
                     byteSize = webpBytes.size,
-                    message = "R2 server abhi live nahi hai; WebP photo local save ho gayi"
+                    message = runtimeStr(
+                        "R2 server unreachable; saved locally as WebP",
+                        "R2 सर्वर उपलब्ध नहीं है; फ़ोटो लोकल WebP में सेव हुई"
+                    )
                 )
             }
         }

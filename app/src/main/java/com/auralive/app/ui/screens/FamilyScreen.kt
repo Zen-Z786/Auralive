@@ -52,6 +52,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.FamilyState
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
@@ -67,15 +69,16 @@ import com.auralive.app.ui.theme.AuraTheme
 
 private data class DailyFamilyTask(
     val id: String,
-    val title: String,
+    val enTitle: String,
+    val hiTitle: String,
     val rewardPoints: Int
 )
 
 private val FamilyDailyTasks = listOf(
-    DailyFamilyTask("ft_1", "Room me 30 minute raho", 50),
-    DailyFamilyTask("ft_2", "5 gift bhejo", 40),
-    DailyFamilyTask("ft_3", "Discover se 2 naye dost follow karo", 30),
-    DailyFamilyTask("ft_4", "Aaj live room chat me 10 messages bhejo", 20)
+    DailyFamilyTask("ft_1", "Stay in a room for 30 minutes", "रूम में 30 मिनट रहें", 50),
+    DailyFamilyTask("ft_2", "Send 5 gifts", "5 गिफ्ट भेजें", 40),
+    DailyFamilyTask("ft_3", "Follow 2 new friends from Discover", "डिस्कवर से 2 नए दोस्त फॉलो करें", 30),
+    DailyFamilyTask("ft_4", "Send 10 messages in live room chat today", "आज लाइव रूम चैट में 10 मैसेज भेजें", 20)
 )
 
 @Composable
@@ -120,7 +123,7 @@ fun FamilyScreen(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = "Family",
+                    text = appStr("Family", "फैमिली"),
                     style = MaterialTheme.typography.headlineMedium,
                     color = colors.textPrimary
                 )
@@ -153,21 +156,24 @@ fun FamilyScreen(
                     }
                     Spacer(modifier = Modifier.height(18.dp))
                     Text(
-                        text = "Apni Aura Family Banao ya Join Karo",
+                        text = appStr("Create or Join Your Aura Family", "अपनी ऑरा फैमिली बनाएं या जुड़ें"),
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.textPrimary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Doston ke saath ek family group me judo, roz ke tasks pure karo aur points kamao!",
+                        text = appStr(
+                            "Join a family group with friends, complete daily tasks, and earn points!",
+                            "दोस्तों के साथ एक फैमिली ग्रुप में जुड़ें, रोज़ के टास्क पूरे करें और पॉइंट्स कमाएं!"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(26.dp))
                     AuraGradientButton(
-                        text = "Family Banao",
+                        text = appStr("Create Family", "फैमिली बनाएं"),
                         onClick = { showCreateDialog = true },
                         leadingIcon = {
                             Icon(
@@ -179,7 +185,7 @@ fun FamilyScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     AuraGlassButton(
-                        text = "Family Join Karo",
+                        text = appStr("Join Family", "फैमिली जॉइन करें"),
                         onClick = { showJoinDialog = true },
                         borderColor = colors.accentPurple.copy(alpha = 0.55f),
                         contentColor = colors.textPrimary,
@@ -291,7 +297,7 @@ fun FamilyScreen(
                     // Daily Tasks Card
                     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
                         Text(
-                            text = "Roz ke Tasks",
+                            text = appStr("Daily Tasks", "दैनिक टास्क"),
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary
                         )
@@ -316,7 +322,7 @@ fun FamilyScreen(
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = task.title,
+                                                text = appStr(task.enTitle, task.hiTitle),
                                                 style = MaterialTheme.typography.bodyLarge,
                                                 color = colors.textPrimary,
                                                 fontWeight = FontWeight.SemiBold
@@ -330,7 +336,7 @@ fun FamilyScreen(
                                         if (isDone) {
                                             Icon(
                                                 imageVector = Icons.Rounded.CheckCircle,
-                                                contentDescription = "Task Completed",
+                                                contentDescription = appStr("Task Completed", "टास्क पूरा हुआ"),
                                                 tint = Color(0xFF22C55E),
                                                 modifier = Modifier.size(26.dp)
                                             )
@@ -344,7 +350,10 @@ fun FamilyScreen(
                                                         Toast
                                                             .makeText(
                                                                 context,
-                                                                "+${task.rewardPoints} Points mile!",
+                                                                runtimeStr(
+                                                                    "+${task.rewardPoints} Points earned!",
+                                                                    "+${task.rewardPoints} पॉइंट्स मिले!"
+                                                                ),
                                                                 Toast.LENGTH_SHORT
                                                             )
                                                             .show()
@@ -352,7 +361,7 @@ fun FamilyScreen(
                                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                                             ) {
                                                 Text(
-                                                    text = "Pura Karo",
+                                                    text = appStr("Complete", "पूरा करें"),
                                                     color = colors.onGradient,
                                                     style = MaterialTheme.typography.labelMedium,
                                                     fontWeight = FontWeight.Bold
@@ -366,7 +375,7 @@ fun FamilyScreen(
                     }
 
                     AuraGlassButton(
-                        text = "Family Chhodo",
+                        text = appStr("Leave Family", "फैमिली छोड़ें"),
                         onClick = { showLeaveConfirm = true },
                         borderColor = colors.error.copy(alpha = 0.6f),
                         contentColor = colors.error
@@ -387,7 +396,7 @@ fun FamilyScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Family Banao", fontWeight = FontWeight.Bold) },
+            title = { Text(appStr("Create Family", "फैमिली बनाएं"), fontWeight = FontWeight.Bold) },
             text = {
                 AuraInputField(
                     value = newName,
@@ -395,8 +404,8 @@ fun FamilyScreen(
                         newName = it
                         nameError = null
                     },
-                    label = "Family ka Naam",
-                    placeholder = "Jaise: Aura Legends",
+                    label = appStr("Family Name", "फैमिली का नाम"),
+                    placeholder = appStr("e.g. Aura Legends", "जैसे: ऑरा लेजेंड्स"),
                     isError = nameError != null,
                     errorText = nameError
                 )
@@ -405,19 +414,26 @@ fun FamilyScreen(
                 TextButton(
                     onClick = {
                         if (newName.trim().length < 2) {
-                            nameError = "Kam se kam 2 letters ka naam daalo"
+                            nameError = runtimeStr(
+                                "Enter at least 2 characters",
+                                "कम से कम 2 अक्षरों का नाम डालें"
+                            )
                         } else {
                             onCreateOrJoinFamily(newName.trim())
                             showCreateDialog = false
                         }
                     }
                 ) {
-                    Text("Banao", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Create", "बनाएं"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -432,7 +448,7 @@ fun FamilyScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Family Join Karo", fontWeight = FontWeight.Bold) },
+            title = { Text(appStr("Join Family", "फैमिली जॉइन करें"), fontWeight = FontWeight.Bold) },
             text = {
                 AuraInputField(
                     value = joinName,
@@ -440,8 +456,8 @@ fun FamilyScreen(
                         joinName = it
                         joinError = null
                     },
-                    label = "Family Name / ID",
-                    placeholder = "Family ka naam ya code daalo",
+                    label = appStr("Family Name / ID", "फैमिली नाम / ID"),
+                    placeholder = appStr("Enter family name or code", "फैमिली का नाम या कोड डालें"),
                     isError = joinError != null,
                     errorText = joinError
                 )
@@ -450,22 +466,32 @@ fun FamilyScreen(
                 TextButton(
                     onClick = {
                         if (joinName.trim().length < 2) {
-                            joinError = "Kam se kam 2 letters ka naam daalo"
+                            joinError = runtimeStr(
+                                "Enter at least 2 characters",
+                                "कम से कम 2 अक्षरों का नाम डालें"
+                            )
                         } else {
                             onCreateOrJoinFamily(joinName.trim())
                             showJoinDialog = false
                             Toast
-                                .makeText(context, "${joinName.trim()} join ho gayi!", Toast.LENGTH_SHORT)
+                                .makeText(
+                                    context,
+                                    runtimeStr(
+                                        "Joined ${joinName.trim()}!",
+                                        "${joinName.trim()} से जुड़ गए!"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                )
                                 .show()
                         }
                     }
                 ) {
-                    Text("Join", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(appStr("Join", "जॉइन करें"), color = colors.accentPink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showJoinDialog = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -477,8 +503,15 @@ fun FamilyScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Family Chhodein?", fontWeight = FontWeight.Bold) },
-            text = { Text("Pakka ye family chhodni hai?") },
+            title = { Text(appStr("Leave Family?", "फैमिली छोड़ें?"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    appStr(
+                        "Are you sure you want to leave this family?",
+                        "क्या आप पक्का यह फैमिली छोड़ना चाहते हैं?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -486,12 +519,16 @@ fun FamilyScreen(
                         onLeaveFamily()
                     }
                 ) {
-                    Text("Haan, Chhodo", color = colors.error, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Leave", "हां, छोड़ें"),
+                        color = colors.error,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showLeaveConfirm = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

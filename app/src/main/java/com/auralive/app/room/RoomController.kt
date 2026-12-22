@@ -8,6 +8,7 @@ import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.runtimeStr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +45,7 @@ class RoomController(
         }
 
         val isLocalOwner = room.ownerId == LOCAL_USER_ID || room.isUserCreated
-        val myName = currentUser.name.ifBlank { "Aap" }
+        val myName = currentUser.name.ifBlank { runtimeStr("You", "आप") }
         val myUid = currentUser.uid.ifBlank { "1001" }
 
         // User enters every room as Audience with Mic OFF and all seats empty.
@@ -72,13 +73,16 @@ class RoomController(
             it.id == currentUser.equippedEntryId
         }
         val welcomeMsgText = room.announcement.ifBlank {
-            "${room.name} me swagat hai! Khali seat par tap karke mic join karein."
+            runtimeStr(
+                "Welcome to ${room.name}! Tap an empty seat to join with mic.",
+                "${room.name} में स्वागत है! माइक जोड़ने के लिए खाली सीट पर टैप करें।"
+            )
         }
         val initialMessages = buildList {
             add(
                 RoomChatMessage(
                     id = "sys_welcome_${room.id}",
-                    senderName = "Ghoshna",
+                    senderName = runtimeStr("Notice", "घोषणा"),
                     text = welcomeMsgText,
                     isSystem = true
                 )
@@ -88,7 +92,10 @@ class RoomController(
                     RoomChatMessage(
                         id = "sys_entry_${room.id}",
                         senderName = "System",
-                        text = "${equippedEntry.emoji} $myName (${equippedEntry.name}) ke saath room me aaye!",
+                        text = runtimeStr(
+                            "${equippedEntry.emoji} $myName entered with ${equippedEntry.name}!",
+                            "${equippedEntry.emoji} $myName (${equippedEntry.name}) के साथ रूम में आए!"
+                        ),
                         isSystem = true
                     )
                 )
@@ -161,14 +168,14 @@ class RoomController(
     fun moveOrSitOnSeat(seatNumber: Int): String? {
         val current = _session.value ?: return null
         val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
-        if (targetSeat.occupant != null) return "Ye seat khali nahi hai"
+        if (targetSeat.occupant != null) return runtimeStr("This seat is already taken", "यह सीट खाली नहीं है")
 
         val myRole = current.roleOf(LOCAL_USER_ID)
         if (targetSeat.isLocked && myRole == RoomRole.MEMBER) {
-            return "Ye seat lock hai"
+            return runtimeStr("This seat is locked", "यह सीट लॉक है")
         }
-        if (current.room.seatPermission == "Sirf Bulaye Hue" && myRole == RoomRole.MEMBER) {
-            return "Sirf bulaye hue log seat par baith sakte hain"
+        if ((current.room.seatPermission == "Invited Only" || current.room.seatPermission == "Sirf Bulaye Hue") && myRole == RoomRole.MEMBER) {
+            return runtimeStr("Only invited users can take a seat", "केवल आमंत्रित लोग ही सीट पर बैठ सकते हैं")
         }
 
         val me = current.findParticipant(LOCAL_USER_ID) ?: return null
@@ -186,7 +193,9 @@ class RoomController(
             }
         }
         val updatedAudience = current.audience.filterNot { it.userId == LOCAL_USER_ID }
-        val joinMsg = systemMessage("${me.name} Seat $seatNumber par baith gaye")
+        val joinMsg = systemMessage(
+            runtimeStr("${me.name} took Seat $seatNumber", "${me.name} सीट $seatNumber पर बैठ गए")
+        )
 
         val next = current.copy(
             seats = updatedSeats,
@@ -213,22 +222,27 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             audience = updatedAudience,
-            messages = current.messages + systemMessage("${me.name} seat se utar kar Audience me aa gaye")
+            messages = current.messages + systemMessage(
+                runtimeStr(
+                    "${me.name} left the seat and moved to Audience",
+                    "${me.name} सीट से उतरकर दर्शक में आ गए"
+                )
+            )
         )
         _session.value = next
         voiceEngine.setMicEnabled(false)
         voiceEngine.setBroadcasterRole(false)
         syncVoiceSpeakers(next)
-        return "Aap seat se utar gaye"
+        return runtimeStr("You left the seat", "आप सीट से उतर गए")
     }
 
     fun inviteUserToSeat(targetUserId: String, seatNumber: Int): String? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Sirf Owner ya Admin invite kar sakte hain"
+            return runtimeStr("Only Owner or Admin can invite", "केवल ओनर या एडमिन आमंत्रित कर सकते हैं")
         }
         val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
-        if (targetSeat.occupant != null) return "Ye seat khali nahi hai"
+        if (targetSeat.occupant != null) return runtimeStr("This seat is already taken", "यह सीट खाली नहीं है")
 
         val user = current.findParticipant(targetUserId) ?: return null
         val updatedSeats = current.seats.map { seat ->
@@ -245,7 +259,12 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             audience = updatedAudience,
-            messages = current.messages + systemMessage("${user.name} ko Seat $seatNumber par bulaya gaya")
+            messages = current.messages + systemMessage(
+                runtimeStr(
+                    "${user.name} was invited to Seat $seatNumber",
+                    "${user.name} को सीट $seatNumber पर बुलाया गया"
+                )
+            )
         )
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
@@ -253,21 +272,24 @@ class RoomController(
             voiceEngine.setMicEnabled(false)
         }
         syncVoiceSpeakers(next)
-        return "${user.name} Seat $seatNumber par aa gaye"
+        return runtimeStr("${user.name} joined Seat $seatNumber", "${user.name} सीट $seatNumber पर आ गए")
     }
 
     fun toggleMyMic(): String? {
         val current = _session.value ?: return null
         val mySeat = current.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
-            ?: return "Pehle kisi khali seat par baitho"
+            ?: return runtimeStr("Take an empty seat first", "पहले किसी खाली सीट पर बैठें")
         val me = mySeat.occupant ?: return null
 
         if (me.isMutedByMod && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Admin/Owner ne aapka mic mute kiya hai"
+            return runtimeStr("Your mic was muted by Admin/Owner", "एडमिन/ओनर ने आपका माइक म्यूट किया है")
         }
 
-        if (!me.isMicOn && current.room.micPermission == "Sirf Owner/Admin ki Ijazat se" && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Mic on karne ke liye Owner/Admin ki ijazat chahiye"
+        if (!me.isMicOn && (current.room.micPermission == "Host Approved" || current.room.micPermission == "Sirf Owner/Admin ki Ijazat se") && current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
+            return runtimeStr(
+                "Owner/Admin approval is required to unmute",
+                "माइक चालू करने के लिए ओनर/एडमिन की अनुमति चाहिए"
+            )
         }
 
         val newMicState = !me.isMicOn
@@ -294,7 +316,7 @@ class RoomController(
     fun removeFromSeat(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (!canModerate(current, targetUserId)) {
-            return "Aap is user ko seat se nahi utha sakte"
+            return runtimeStr("You cannot remove this user from the seat", "आप इस यूज़र को सीट से नहीं हटा सकते")
         }
         val seat = current.seats.firstOrNull { it.occupant?.userId == targetUserId } ?: return null
         val target = seat.occupant ?: return null
@@ -308,7 +330,9 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             audience = updatedAudience,
-            messages = current.messages + systemMessage("${target.name} ko seat se uthaya gaya")
+            messages = current.messages + systemMessage(
+                runtimeStr("${target.name} was removed from the seat", "${target.name} को सीट से हटाया गया")
+            )
         )
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
@@ -316,17 +340,17 @@ class RoomController(
             voiceEngine.setBroadcasterRole(false)
         }
         syncVoiceSpeakers(next)
-        return "${target.name} ko seat se utha diya"
+        return runtimeStr("${target.name} removed from seat", "${target.name} को सीट से हटा दिया गया")
     }
 
     fun assignUserToSeat(userId: String, seatNumber: Int): String? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Sirf Owner ya Admin kisi ko seat de sakte hain"
+            return runtimeStr("Only Owner or Admin can assign seats", "केवल ओनर या एडमिन सीट दे सकते हैं")
         }
         val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
-        if (targetSeat.occupant != null) return "Seat pehle se bhari hai"
-        val user = current.findParticipant(userId) ?: return "User room me nahi mila"
+        if (targetSeat.occupant != null) return runtimeStr("Seat is already occupied", "सीट पहले से भरी है")
+        val user = current.findParticipant(userId) ?: return runtimeStr("User not found in room", "यूज़र रूम में नहीं मिला")
 
         val updatedSeats = current.seats.map { seat ->
             when {
@@ -339,7 +363,9 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             audience = updatedAudience,
-            messages = current.messages + systemMessage("${user.name} ko Seat $seatNumber di gayi")
+            messages = current.messages + systemMessage(
+                runtimeStr("${user.name} was assigned to Seat $seatNumber", "${user.name} को सीट $seatNumber दी गई")
+            )
         )
         _session.value = next
         if (userId == LOCAL_USER_ID) {
@@ -347,13 +373,13 @@ class RoomController(
             voiceEngine.setMicEnabled(false)
         }
         syncVoiceSpeakers(next)
-        return "${user.name} ko Seat $seatNumber par bithaya"
+        return runtimeStr("${user.name} placed on Seat $seatNumber", "${user.name} को सीट $seatNumber पर बैठाया")
     }
 
     fun toggleMuteParticipant(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (targetUserId != LOCAL_USER_ID && !canModerate(current, targetUserId)) {
-            return "Aap is user ko mute nahi kar sakte"
+            return runtimeStr("You cannot mute this user", "आप इस यूज़र को म्यूट नहीं कर सकते")
         }
         val target = current.findParticipant(targetUserId) ?: return null
         val newMuted = !target.isMutedByMod && target.isMicOn
@@ -373,7 +399,11 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             messages = current.messages + systemMessage(
-                if (newMuted) "${target.name} ka mic band kiya gaya" else "${target.name} ko unmute kiya gaya"
+                if (newMuted) {
+                    runtimeStr("${target.name}'s mic was muted", "${target.name} का माइक बंद किया गया")
+                } else {
+                    runtimeStr("${target.name} was unmuted", "${target.name} को अनम्यूट किया गया")
+                }
             )
         )
         _session.value = next
@@ -384,16 +414,20 @@ class RoomController(
             voiceEngine.muteRemoteUser(remoteAgoraUid, newMuted)
         }
         syncVoiceSpeakers(next)
-        return if (newMuted) "${target.name} mute ho gaya" else "${target.name} unmute ho gaya"
+        return if (newMuted) {
+            runtimeStr("${target.name} muted", "${target.name} म्यूट हो गया")
+        } else {
+            runtimeStr("${target.name} unmuted", "${target.name} अनम्यूट हो गया")
+        }
     }
 
     fun toggleAdmin(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) != RoomRole.OWNER) {
-            return "Sirf Owner Admin bana ya hata sakta hai"
+            return runtimeStr("Only the Owner can manage admins", "केवल ओनर एडमिन बना या हटा सकते हैं")
         }
         if (targetUserId == current.room.ownerId) {
-            return "Owner pehle se sabse upar hai"
+            return runtimeStr("Owner already has the highest role", "ओनर पहले से सबसे ऊपर हैं")
         }
         val target = current.findParticipant(targetUserId)
         val isAlreadyAdmin = current.adminIds.contains(targetUserId)
@@ -420,18 +454,26 @@ class RoomController(
             audience = updatedAudience,
             adminIds = newAdmins,
             messages = current.messages + systemMessage(
-                if (isAlreadyAdmin) "$name se Admin hata diya gaya" else "$name ko Admin banaya gaya"
+                if (isAlreadyAdmin) {
+                    runtimeStr("Admin removed from $name", "$name से एडमिन हटा दिया गया")
+                } else {
+                    runtimeStr("$name is now an Admin", "$name को एडमिन बनाया गया")
+                }
             )
         )
         _session.value = next
         persistModeration(next)
-        return if (isAlreadyAdmin) "$name ab Admin nahi hai" else "$name ab Admin hai"
+        return if (isAlreadyAdmin) {
+            runtimeStr("$name is no longer Admin", "$name अब एडमिन नहीं है")
+        } else {
+            runtimeStr("$name is now Admin", "$name अब एडमिन है")
+        }
     }
 
     fun kickUser(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (!canModerate(current, targetUserId)) {
-            return "Aap is user ko kick nahi kar sakte"
+            return runtimeStr("You cannot kick this user", "आप इस यूज़र को किक नहीं कर सकते")
         }
         val target = current.findParticipant(targetUserId) ?: return null
         val updatedSeats = current.seats.map { seat ->
@@ -442,18 +484,20 @@ class RoomController(
             seats = updatedSeats,
             audience = updatedAudience,
             adminIds = current.adminIds - targetUserId,
-            messages = current.messages + systemMessage("${target.name} ko room se Kick Out kiya gaya")
+            messages = current.messages + systemMessage(
+                runtimeStr("${target.name} was kicked from the room", "${target.name} को रूम से किक आउट किया गया")
+            )
         )
         _session.value = next
         persistModeration(next)
         syncVoiceSpeakers(next)
-        return "${target.name} ko room se nikaal diya"
+        return runtimeStr("${target.name} kicked from room", "${target.name} को रूम से निकाल दिया")
     }
 
     fun blockUser(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (!canModerate(current, targetUserId)) {
-            return "Aap is user ko block nahi kar sakte"
+            return runtimeStr("You cannot block this user", "आप इस यूज़र को ब्लॉक नहीं कर सकते")
         }
         val target = current.findParticipant(targetUserId) ?: return null
         val updatedSeats = current.seats.map { seat ->
@@ -467,33 +511,37 @@ class RoomController(
             audience = updatedAudience,
             adminIds = current.adminIds - targetUserId,
             blockedUsers = updatedBlocked,
-            messages = current.messages + systemMessage("${target.name} ko room se Block kiya gaya")
+            messages = current.messages + systemMessage(
+                runtimeStr("${target.name} was blocked from the room", "${target.name} को रूम से ब्लॉक किया गया")
+            )
         )
         _session.value = next
         persistModeration(next)
         syncVoiceSpeakers(next)
-        return "${target.name} ko Block kar diya"
+        return runtimeStr("${target.name} blocked", "${target.name} को ब्लॉक कर दिया")
     }
 
     fun unblockUser(targetUserId: String): String? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Sirf Owner ya Admin unblock kar sakte hain"
+            return runtimeStr("Only Owner or Admin can unblock users", "केवल ओनर या एडमिन अनब्लॉक कर सकते हैं")
         }
         val target = current.blockedUsers.firstOrNull { it.userId == targetUserId } ?: return null
         val next = current.copy(
             blockedUsers = current.blockedUsers.filterNot { it.userId == targetUserId },
-            messages = current.messages + systemMessage("${target.name} ko Unblock kiya gaya")
+            messages = current.messages + systemMessage(
+                runtimeStr("${target.name} was unblocked", "${target.name} को अनब्लॉक किया गया")
+            )
         )
         _session.value = next
         persistModeration(next)
-        return "${target.name} unblock ho gaya"
+        return runtimeStr("${target.name} unblocked", "${target.name} अनब्लॉक हो गया")
     }
 
     fun toggleSeatLock(seatNumber: Int): String? {
         val current = _session.value ?: return null
         if (current.roleOf(LOCAL_USER_ID) == RoomRole.MEMBER) {
-            return "Sirf Owner ya Admin seat lock kar sakte hain"
+            return runtimeStr("Only Owner or Admin can lock seats", "केवल ओनर या एडमिन सीट लॉक कर सकते हैं")
         }
         var lockedNow = false
         val updatedSeats = current.seats.map { seat ->
@@ -507,7 +555,11 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             messages = current.messages + systemMessage(
-                if (lockedNow) "Seat $seatNumber lock ho gayi" else "Seat $seatNumber unlock ho gayi"
+                if (lockedNow) {
+                    runtimeStr("Seat $seatNumber locked", "सीट $seatNumber लॉक हो गई")
+                } else {
+                    runtimeStr("Seat $seatNumber unlocked", "सीट $seatNumber अनलॉक हो गई")
+                }
             )
         )
         _session.value = next
@@ -523,7 +575,11 @@ class RoomController(
         val next = current.copy(
             seats = updatedSeats,
             messages = current.messages + systemMessage(
-                if (lock) "Sabhi khali seats lock kar di gayi" else "Sabhi khali seats unlock ho gayi"
+                if (lock) {
+                    runtimeStr("All empty seats locked", "सभी खाली सीटें लॉक कर दी गईं")
+                } else {
+                    runtimeStr("All empty seats unlocked", "सभी खाली सीटें अनलॉक कर दी गईं")
+                }
             )
         )
         _session.value = next
@@ -548,7 +604,9 @@ class RoomController(
         }
         val next = current.copy(
             seats = updatedSeats,
-            messages = current.messages + systemMessage("Sabke mic ek saath band kar diye gaye")
+            messages = current.messages + systemMessage(
+                runtimeStr("All mics muted", "सभी के माइक एक साथ बंद कर दिए गए")
+            )
         )
         _session.value = next
         syncVoiceSpeakers(next)
@@ -558,7 +616,7 @@ class RoomController(
         val current = _session.value ?: return false
         if (current.joinedMemberIds.contains(LOCAL_USER_ID)) return false
         val me = current.findParticipant(LOCAL_USER_ID)
-        val meName = me?.name ?: "Aap"
+        val meName = me?.name ?: runtimeStr("You", "आप")
         val updatedMembers = if (me != null) {
             (current.savedMembers.filterNot { it.userId == LOCAL_USER_ID } + me.copy(isMicOn = false))
         } else {
@@ -567,7 +625,9 @@ class RoomController(
         val next = current.copy(
             joinedMemberIds = current.joinedMemberIds + LOCAL_USER_ID,
             savedMembers = updatedMembers,
-            messages = current.messages + systemMessage("$meName ab room ke member ban gaye hain")
+            messages = current.messages + systemMessage(
+                runtimeStr("$meName joined as a room member", "$meName अब रूम के सदस्य बन गए हैं")
+            )
         )
         _session.value = next
         persistModeration(next)
@@ -628,7 +688,10 @@ class RoomController(
         }
 
         val topMsgText = cleanAnnounce.ifBlank {
-            "${updatedRoom.name} me swagat hai! Seat par baithkar mic on karein."
+            runtimeStr(
+                "Welcome to ${updatedRoom.name}! Sit on a seat to turn on your mic.",
+                "${updatedRoom.name} में स्वागत है! सीट पर बैठकर माइक चालू करें।"
+            )
         }
         val welcomeId = "sys_welcome_${updatedRoom.id}"
         val updatedMessages = current.messages.map { msg ->
@@ -638,7 +701,9 @@ class RoomController(
             room = updatedRoom,
             seats = resizedSeats,
             audience = current.audience + displaced,
-            messages = updatedMessages + systemMessage("Room details update ho gayi")
+            messages = updatedMessages + systemMessage(
+                runtimeStr("Room details updated", "रूम विवरण अपडेट हो गया")
+            )
         )
         _session.value = next
         syncVoiceSpeakers(next)
@@ -726,6 +791,11 @@ class RoomController(
             isFromMe = true
         )
         _session.value = current.copy(messages = current.messages + myMsg)
+    }
+
+    fun clearRoomChat() {
+        val current = _session.value ?: return
+        _session.value = current.copy(messages = emptyList())
     }
 
     private fun canModerate(state: RoomSessionState, targetUserId: String): Boolean {

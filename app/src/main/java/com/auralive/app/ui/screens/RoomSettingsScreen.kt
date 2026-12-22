@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.auralive.app.room.RoomSessionState
@@ -100,9 +102,12 @@ fun RoomSettingsScreen(
     fun saveSettings() {
         val cleanName = roomName.trim()
         val cleanPass = password.trim()
-        nameError = if (cleanName.isBlank()) "Room ka naam daalo" else null
+        nameError = if (cleanName.isBlank()) runtimeStr("Enter room name", "रूम का नाम डालें") else null
         passwordError = if (hasPassword && cleanPass.length < 4) {
-            "Kam se kam 4 digits/letters ka password daalo"
+            runtimeStr(
+                "Enter at least a 4-character password",
+                "कम से कम 4 अक्षरों/अंकों का पासवर्ड डालें"
+            )
         } else {
             null
         }
@@ -140,7 +145,7 @@ fun RoomSettingsScreen(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Room Settings",
+                        text = appStr("Room Settings", "रूम सेटिंग्स"),
                         style = MaterialTheme.typography.headlineMedium,
                         color = colors.textPrimary
                     )
@@ -174,8 +179,8 @@ fun RoomSettingsScreen(
                             roomName = it
                             nameError = null
                         },
-                        label = "Room ka Naam",
-                        placeholder = "Room naam likho",
+                        label = appStr("Room Name", "रूम का नाम"),
+                        placeholder = appStr("Enter room name", "रूम का नाम लिखें"),
                         isError = nameError != null,
                         errorText = nameError
                     )
@@ -235,7 +240,7 @@ fun RoomSettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Password Lagao / Hatao",
+                                text = appStr("Enable / Disable Password", "पासवर्ड लगाएं / हटाएं"),
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = colors.textPrimary
                             )
@@ -262,8 +267,8 @@ fun RoomSettingsScreen(
                                     password = it.take(12)
                                     passwordError = null
                                 },
-                                label = "Room Password",
-                                placeholder = "4-digit password",
+                                label = appStr("Room Password", "रूम पासवर्ड"),
+                                placeholder = appStr("4+ character password", "4+ अक्षर का पासवर्ड"),
                                 isError = passwordError != null,
                                 errorText = passwordError
                             )
@@ -272,7 +277,7 @@ fun RoomSettingsScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
                     AuraGradientButton(
-                        text = "Changes Save Karo",
+                        text = appStr("Save Changes", "बदलाव सेव करें"),
                         onClick = { saveSettings() },
                         leadingIcon = {
                             Icon(
@@ -288,13 +293,16 @@ fun RoomSettingsScreen(
                 // 2. Seat Lock & Mute All Controls
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Seat Lock & Mic Control",
+                        text = appStr("Seat Lock & Mic Control", "सीट लॉक और माइक कंट्रोल"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Locked seat par member nahi baith sakta",
+                        text = appStr(
+                            "Members cannot sit on locked seats",
+                            "लॉक की हुई सीट पर सदस्य नहीं बैठ सकते"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -348,14 +356,14 @@ fun RoomSettingsScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         AuraGlassButton(
-                            text = "Khali Lock",
+                            text = appStr("Lock Empty", "खाली लॉक करें"),
                             onClick = { onLockAllEmptySeats(true) },
                             modifier = Modifier.weight(1f),
                             borderColor = colors.cardBorder,
                             contentColor = colors.textPrimary
                         )
                         AuraGlassButton(
-                            text = "Sab Unlock",
+                            text = appStr("Unlock All", "सभी अनलॉक"),
                             onClick = { onLockAllEmptySeats(false) },
                             modifier = Modifier.weight(1f),
                             borderColor = colors.cardBorder,
@@ -366,7 +374,7 @@ fun RoomSettingsScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     AuraGradientButton(
-                        text = "Sabke Mic Ek Saath Band Karo",
+                        text = appStr("Mute All Mics", "सभी के माइक बंद करें"),
                         onClick = onMuteAll,
                         leadingIcon = {
                             Icon(
@@ -398,7 +406,10 @@ fun RoomSettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     if (currentAdmins.isEmpty()) {
                         Text(
-                            text = "Abhi koi Admin nahi hai. Kisi user par tap karke Admin bana sakte hain.",
+                            text = appStr(
+                                "No admins yet. Tap any user in the room to make them an Admin.",
+                                "अभी कोई एडमिन नहीं है। किसी यूज़र पर टैप करके एडमिन बना सकते हैं।"
+                            ),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
@@ -431,7 +442,11 @@ fun RoomSettingsScreen(
                                     }
                                     if (myRole == RoomRole.OWNER) {
                                         TextButton(onClick = { onRemoveAdmin(admin.userId) }) {
-                                            Text("Hatao", color = colors.error, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                appStr("Remove", "हटाएं"),
+                                                color = colors.error,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                 }
@@ -450,7 +465,7 @@ fun RoomSettingsScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     if (session.blockedUsers.isEmpty()) {
                         Text(
-                            text = "Abhi koi user block nahi hai.",
+                            text = appStr("No blocked users yet.", "अभी कोई यूज़र ब्लॉक नहीं है।"),
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.textSecondary
                         )
@@ -493,7 +508,7 @@ fun RoomSettingsScreen(
                 // 5. Room Band Karo (Owner Only)
                 if (myRole == RoomRole.OWNER) {
                     AuraGlassButton(
-                        text = "Room Band Karo",
+                        text = appStr("Close Room", "रूम बंद करें"),
                         onClick = { showCloseConfirm = true },
                         borderColor = colors.error.copy(alpha = 0.7f),
                         contentColor = colors.error,
@@ -520,10 +535,15 @@ fun RoomSettingsScreen(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Room Band Karein?", fontWeight = FontWeight.Bold)
+                Text(appStr("Close Room?", "रूम बंद करें?"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("Pakka room band karna hai?")
+                Text(
+                    appStr(
+                        "Are you sure you want to close this room?",
+                        "क्या आप पक्का रूम बंद करना चाहते हैं?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -533,7 +553,7 @@ fun RoomSettingsScreen(
                     }
                 ) {
                     Text(
-                        text = "Haan, Band Karo",
+                        text = appStr("Yes, Close", "हां, बंद करें"),
                         color = colors.error,
                         fontWeight = FontWeight.Bold
                     )
@@ -541,7 +561,7 @@ fun RoomSettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCloseConfirm = false }) {
-                    Text("Nahi", color = colors.textSecondary)
+                    Text(appStr("No", "नहीं"), color = colors.textSecondary)
                 }
             }
         )

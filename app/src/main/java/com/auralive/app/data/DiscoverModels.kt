@@ -9,10 +9,12 @@ enum class RankingKind {
     FAMILY
 }
 
-enum class RankingPeriod(val label: String) {
-    TODAY("Aaj"),
-    THIS_WEEK("Is Hafte"),
-    THIS_MONTH("Is Mahine")
+enum class RankingPeriod(val enLabel: String, val hiLabel: String) {
+    TODAY("Today", "आज"),
+    THIS_WEEK("This Week", "इस हफ्ते"),
+    THIS_MONTH("This Month", "इस महीने");
+
+    fun displayLabel(): String = runtimeStr(enLabel, hiLabel)
 }
 
 /**
@@ -145,7 +147,7 @@ object DiscoverCatalog {
         RankingOption(
             id = "family",
             title = "Family Ranking",
-            metricLabel = "Family Ank",
+            metricLabel = "Family Points",
             metricUnit = "🛡️",
             kind = RankingKind.FAMILY,
             iconKey = "family",
@@ -160,7 +162,7 @@ object DiscoverCatalog {
 
     val momentGifts: List<MomentGiftItem> = listOf(
         MomentGiftItem("mg_rose", "Red Rose", "🌹", 10, "gifts/red_rose.svga"),
-        MomentGiftItem("mg_heart", "Dil Se", "💖", 25, "gifts/dil_se.svga"),
+        MomentGiftItem("mg_heart", "Heartfelt", "💖", 25, "gifts/dil_se.svga"),
         MomentGiftItem("mg_mic", "Golden Mic", "🎤", 60, "gifts/golden_mic.svga"),
         MomentGiftItem("mg_crown", "King Crown", "👑", 100, "gifts/king_crown.svga"),
         MomentGiftItem("mg_rocket", "Rocket", "🚀", 200, "gifts/rocket.svga"),
@@ -275,7 +277,7 @@ object DiscoverCatalog {
                     avatarIndex = room.hostAvatarIndex,
                     frameColors = option.frameColorsByTier,
                     score = score,
-                    livePeopleLabel = "${room.listenerCount} andar",
+                    livePeopleLabel = "${room.listenerCount} ${runtimeStr("inside", "अंदर")}",
                     roomEmoji = room.emoji,
                     room = room,
                     isCurrentUser = room.ownerId == RoomController.LOCAL_USER_ID
@@ -293,14 +295,14 @@ object DiscoverCatalog {
         val myEntry = sorted.firstOrNull { it.isCurrentUser } ?: RankedEntry(
             rank = 0,
             entityId = "my_personal_room",
-            title = "${currentProfile.name.ifBlank { "Mera" }} ka Room",
+            title = "${currentProfile.name.ifBlank { runtimeStr("My", "मेरा") }}'s Room",
             subtitle = "Room ID: $myUid",
             uid = myUid,
             level = currentProfile.level,
             avatarIndex = currentProfile.avatarIndex,
             frameColors = frameColorsForId(currentProfile.equippedFrameId),
             score = 0L,
-            livePeopleLabel = "Abhi Live nahi",
+            livePeopleLabel = runtimeStr("Not live right now", "अभी लाइव नहीं"),
             roomEmoji = "🎙️",
             room = null,
             isCurrentUser = true
@@ -319,8 +321,8 @@ object DiscoverCatalog {
             val myEntry = RankedEntry(
                 rank = 0,
                 entityId = "no_family",
-                title = "Abhi koi Family nahi",
-                subtitle = "Profile > Family se join karo",
+                title = runtimeStr("No Family yet", "अभी कोई फैमिली नहीं"),
+                subtitle = runtimeStr("Join from Profile > Family", "प्रोफ़ाइल > फैमिली से जुड़ें"),
                 uid = myUid,
                 level = currentProfile.level,
                 avatarIndex = currentProfile.avatarIndex,

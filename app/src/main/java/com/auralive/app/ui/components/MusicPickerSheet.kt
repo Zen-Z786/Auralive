@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.auralive.app.audio.LocalSong
+import com.auralive.app.audio.LocalSong
+import com.auralive.app.data.appStr
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraTheme
 
@@ -104,12 +106,15 @@ fun MusicPickerSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Room Music Player",
+                        text = appStr("Room Music Player", "रूम म्यूज़िक प्लेयर"),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary
                     )
                     Text(
-                        text = "Apne phone ke gaane room me bajao",
+                        text = appStr(
+                            "Play songs from your phone inside the room",
+                            "अपने फोन के गाने रूम में बजाएं"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -159,9 +164,12 @@ fun MusicPickerSheet(
                             )
                             Text(
                                 text = when {
-                                    currentSong != null -> activeArtist.ifBlank { "Playing in room" }
-                                    roomMusicStarter.isNotBlank() -> "$roomMusicStarter bajaa rahe hain"
-                                    else -> "Room me chal raha hai"
+                                    currentSong != null -> activeArtist.ifBlank { appStr("Playing in room", "रूम में चल रहा है") }
+                                    roomMusicStarter.isNotBlank() -> appStr(
+                                        "$roomMusicStarter is playing",
+                                        "$roomMusicStarter बजा रहे हैं"
+                                    )
+                                    else -> appStr("Playing in room", "रूम में चल रहा है")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary,
@@ -172,28 +180,28 @@ fun MusicPickerSheet(
                             IconButton(onClick = onPreviousSong, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = "Pichhla Gaana",
+                                    contentDescription = appStr("Previous Track", "पिछला गाना"),
                                     tint = colors.textPrimary
                                 )
                             }
                             IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = "Play Pause",
+                                    contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
                                     tint = colors.accentPink
                                 )
                             }
                             IconButton(onClick = onNextSong, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = "Agla Gaana",
+                                    contentDescription = appStr("Next Track", "अगला गाना"),
                                     tint = colors.textPrimary
                                 )
                             }
                             IconButton(onClick = onStopSong, modifier = Modifier.size(32.dp)) {
                                 Icon(
                                     imageVector = Icons.Rounded.Stop,
-                                    contentDescription = "Music Stop Karo",
+                                    contentDescription = appStr("Stop Music", "संगीत रोकें"),
                                     tint = colors.error
                                 )
                             }
@@ -206,24 +214,27 @@ fun MusicPickerSheet(
             if (!hasAudioPermission) {
                 GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Text(
-                        text = "Music Permission Zaroori Hai",
+                        text = appStr("Music Permission Required", "संगीत अनुमति आवश्यक है"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "Aapke phone me saved gaane dikhane aur room me play karne ke liye Music/Audio permission chahiye.",
+                        text = appStr(
+                            "Audio permission is needed to list saved songs on your phone and play them in the room.",
+                            "आपके फोन के गाने दिखाने और रूम में चलाने के लिए ऑडियो/म्यूज़िक अनुमति चाहिए।"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
                     Spacer(modifier = Modifier.height(14.dp))
                     AuraGradientButton(
-                        text = "Permission Do",
+                        text = appStr("Grant Permission", "अनुमति दें"),
                         onClick = onRequestPermission
                     )
                     Spacer(modifier = Modifier.height(10.dp))
                     AuraGlassButton(
-                        text = "Phone Settings Kholo",
+                        text = appStr("Open Phone Settings", "फोन सेटिंग्स खोलें"),
                         onClick = onOpenAppSettings,
                         borderColor = colors.cardBorder,
                         contentColor = colors.textPrimary
@@ -246,7 +257,10 @@ fun MusicPickerSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Phone me koi audio/music file nahi mili",
+                        text = appStr(
+                            "No audio or music files found on this phone",
+                            "फोन में कोई ऑडियो या संगीत फ़ाइल नहीं मिली"
+                        ),
                         style = MaterialTheme.typography.bodyLarge,
                         color = colors.textSecondary,
                         textAlign = TextAlign.Center

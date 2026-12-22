@@ -54,6 +54,8 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RechargePack
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.WalletTransaction
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.theme.AuraCyan
@@ -134,7 +136,7 @@ fun WalletScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = "Mera Diamond Balance",
+                                    text = appStr("My Diamond Balance", "मेरा डायमंड बैलेंस"),
                                     color = colors.onGradient.copy(alpha = 0.85f),
                                     style = MaterialTheme.typography.labelLarge
                                 )
@@ -235,7 +237,7 @@ fun WalletScreen(
                 // Transaction History Heading
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "Lene-Dene ki History",
+                        text = appStr("Transaction History", "लेन-देन का इतिहास"),
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,
                         modifier = Modifier.padding(top = 6.dp)
@@ -257,7 +259,7 @@ fun WalletScreen(
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = "Abhi koi history nahi hai",
+                                    text = appStr("No transaction history yet", "अभी कोई इतिहास नहीं है"),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = colors.textSecondary,
                                     textAlign = TextAlign.Center
@@ -319,10 +321,15 @@ fun WalletScreen(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Demo Recharge", fontWeight = FontWeight.Bold)
+                Text(appStr("Recharge Diamonds", "डायमंड रिचार्ज"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("${selectedPack.diamonds} Diamonds (${selectedPack.priceLabel}) apne Wallet me add karein?")
+                Text(
+                    appStr(
+                        "Add ${selectedPack.diamonds} Diamonds (${selectedPack.priceLabel}) to your Wallet?",
+                        "${selectedPack.diamonds} डायमंड (${selectedPack.priceLabel}) अपने वॉलेट में जोड़ें?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -331,17 +338,24 @@ fun WalletScreen(
                         pendingPack = null
                         Toast.makeText(
                             context,
-                            "${selectedPack.diamonds} Diamonds add ho gaye!",
+                            runtimeStr(
+                                "${selectedPack.diamonds} Diamonds added!",
+                                "${selectedPack.diamonds} डायमंड जुड़ गए!"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
                 ) {
-                    Text("Haan, Add Karo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Add", "हां, जोड़ें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingPack = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

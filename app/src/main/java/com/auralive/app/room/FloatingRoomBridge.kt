@@ -17,7 +17,10 @@ data class FloatingRoomSnapshot(
     val roomName: String,
     val hostName: String,
     val avatarIndex: Int,
-    val hostAvatarUrl: String = ""
+    val hostAvatarUrl: String = "",
+    val roomPhotoPath: String? = null,
+    val roomGradientIndex: Int = 0,
+    val roomEmoji: String = "🎵"
 )
 
 object FloatingRoomBridge {

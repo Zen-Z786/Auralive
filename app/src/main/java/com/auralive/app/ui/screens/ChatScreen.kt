@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraOnlineGreen
@@ -102,7 +104,11 @@ fun ChatScreen(
     }
 
     fun showCallToast() {
-        Toast.makeText(context, "Call jald aa raha hai", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            context,
+            runtimeStr("Voice & video calls coming soon", "कॉल सुविधा जल्द आ रही है"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     AuraBackground {
@@ -158,7 +164,11 @@ fun ChatScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (thread.isOnline) "Online" else "Last seen ${thread.lastTimeLabel}",
+                            text = if (thread.isOnline) {
+                                appStr("Online", "ऑनलाइन")
+                            } else {
+                                appStr("Last seen ${thread.lastTimeLabel}", "अंतिम बार ${thread.lastTimeLabel}")
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = if (thread.isOnline) AuraOnlineGreen else colors.textSecondary
                         )
@@ -270,14 +280,18 @@ fun ChatScreen(
                     IconButton(
                         onClick = {
                             Toast
-                                .makeText(context, "Photo sharing jald aa raha hai", Toast.LENGTH_SHORT)
+                                .makeText(
+                                    context,
+                                    runtimeStr("Photo sharing coming soon", "फोटो शेयरिंग जल्द आ रही है"),
+                                    Toast.LENGTH_SHORT
+                                )
                                 .show()
                         },
                         modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Image,
-                            contentDescription = "Photo",
+                            contentDescription = appStr("Photo", "फोटो"),
                             tint = colors.textSecondary
                         )
                     }
@@ -288,7 +302,7 @@ fun ChatScreen(
                         modifier = Modifier.weight(1f),
                         placeholder = {
                             Text(
-                                text = "Message likho...",
+                                text = appStr("Type a message...", "मैसेज लिखें..."),
                                 color = colors.textMuted
                             )
                         },

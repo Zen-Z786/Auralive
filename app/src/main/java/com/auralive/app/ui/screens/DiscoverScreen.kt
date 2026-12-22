@@ -113,6 +113,8 @@ import com.auralive.app.data.RankedEntry
 import com.auralive.app.data.RankingOption
 import com.auralive.app.data.RankingPeriod
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
@@ -427,14 +429,19 @@ fun DiscoverScreen(
                                         onShareClick = {
                                             onShareMoment(post.id)
                                             val shareBody = buildString {
-                                                append("${livePost.authorName} (UID: ${livePost.authorUid}) ka Moment Aura Live par:\n")
+                                                append("${livePost.authorName} (UID: ${livePost.authorUid}) — Aura Live Moment:\n")
                                                 if (livePost.caption.isNotBlank()) append("\"${livePost.caption}\"")
                                             }
                                             val intent = Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
                                                 putExtra(Intent.EXTRA_TEXT, shareBody)
                                             }
-                                            context.startActivity(Intent.createChooser(intent, "Moment Share Karo"))
+                                            context.startActivity(
+                                                Intent.createChooser(
+                                                    intent,
+                                                    runtimeStr("Share Moment", "मोमेंट शेयर करें")
+                                                )
+                                            )
                                         },
                                         onDeleteClick = { confirmDeleteMoment = post },
                                         onReportClick = { reportTargetMoment = post }
@@ -464,7 +471,7 @@ fun DiscoverScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Add,
-                        contentDescription = "Moment Daalo",
+                        contentDescription = appStr("Post Moment", "मोमेंट पोस्ट करें"),
                         tint = colors.onGradient,
                         modifier = Modifier.size(30.dp)
                     )
@@ -516,14 +523,20 @@ fun DiscoverScreen(
                     if (ok) {
                         Toast.makeText(
                             context,
-                            "${giftMoment.authorName} ko ${gift.emoji} ${gift.name} bheja (-${gift.diamondsCost} 💎)",
+                            runtimeStr(
+                                "Sent ${gift.emoji} ${gift.name} to ${giftMoment.authorName} (-${gift.diamondsCost} 💎)",
+                                "${giftMoment.authorName} को ${gift.emoji} ${gift.name} भेजा (-${gift.diamondsCost} 💎)"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                         activeGiftMomentId = null
                     } else {
                         Toast.makeText(
                             context,
-                            "Diamond kam hain, Wallet se lo",
+                            runtimeStr(
+                                "Not enough Diamonds. Recharge from Wallet.",
+                                "डायमंड कम हैं, वॉलेट से रिचार्ज करें।"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -540,22 +553,33 @@ fun DiscoverScreen(
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Moment Delete Karein?", fontWeight = FontWeight.Bold) },
-            text = { Text("Kya aap pakka apna ye moment hatana chahte hain?") },
+            title = { Text(appStr("Delete Moment?", "मोमेंट हटाएं?"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    appStr(
+                        "Are you sure you want to delete this moment?",
+                        "क्या आप पक्का अपना यह मोमेंट हटाना चाहते हैं?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         onDeleteMoment(delMoment.id)
                         confirmDeleteMoment = null
-                        Toast.makeText(context, "Moment delete ho gaya", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Moment deleted", "मोमेंट डिलीट हो गया"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 ) {
-                    Text("Delete", color = colors.error, fontWeight = FontWeight.Bold)
+                    Text(appStr("Delete", "हटाएं"), color = colors.error, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDeleteMoment = null }) {
-                    Text("Nahi", color = colors.textSecondary)
+                    Text(appStr("No", "नहीं"), color = colors.textSecondary)
                 }
             }
         )
@@ -565,21 +589,21 @@ fun DiscoverScreen(
     val repMoment = reportTargetMoment
     if (repMoment != null) {
         val reasons = listOf(
-            "Spam ya nakli post",
-            "Galat ya asheel bhasha",
-            "Pareshan / Harassment kar raha hai",
-            "Kisi aur ki photo churaayi hai"
+            appStr("Spam or fake post", "स्पैम या नकली पोस्ट"),
+            appStr("Inappropriate or abusive language", "गलत या अभद्र भाषा"),
+            appStr("Harassment or bullying", "परेशान / उत्पीड़न कर रहा है"),
+            appStr("Stolen photo from someone else", "किसी और की फोटो चुराई है")
         )
         AlertDialog(
             onDismissRequest = { reportTargetMoment = null },
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text("Moment Report Karein", fontWeight = FontWeight.Bold) },
+            title = { Text(appStr("Report Moment", "मोमेंट रिपोर्ट करें"), fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Karan chunein:",
+                        text = appStr("Select a reason:", "कारण चुनें:"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -593,7 +617,7 @@ fun DiscoverScreen(
                                     reportTargetMoment = null
                                     Toast.makeText(
                                         context,
-                                        "Moment report kar diya gaya",
+                                        runtimeStr("Moment reported", "मोमेंट रिपोर्ट कर दिया गया"),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 },
@@ -615,7 +639,7 @@ fun DiscoverScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { reportTargetMoment = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -1060,9 +1084,9 @@ private fun MomentPhotoView(
     val presetEmojis = listOf("🎸✨", "🌙🖋️", "🎤💜", "😂🔥")
     val presetLabels = listOf(
         "Acoustic Night Vibes",
-        "Shayari & Dil Ki Baat",
+        "Poetry & Late Night Tales",
         "Live Unplugged Stage",
-        "Masti & Roast Time"
+        "Fun & Comedy Hangout"
     )
     val idx = presetIndex.mod(presetGradients.size)
 
@@ -1171,14 +1195,21 @@ private fun CreateMomentSheet(
                     Toast.makeText(
                         context,
                         if (res.uploadedToR2) {
-                            "Photo upload ho gayi (${res.byteSize / 1024} KB WebP)"
+                            runtimeStr(
+                                "Photo uploaded (${res.byteSize / 1024} KB WebP)",
+                                "फोटो अपलोड हो गई (${res.byteSize / 1024} KB WebP)"
+                            )
                         } else {
-                            res.message ?: "Photo WebP ready hai"
+                            res.message ?: runtimeStr("Photo ready in WebP", "फोटो WebP में तैयार है")
                         },
                         Toast.LENGTH_SHORT
                     ).show()
                 } else {
-                    Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Could not load photo", "फोटो लोड नहीं हो सकी"),
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         }
@@ -1198,7 +1229,7 @@ private fun CreateMomentSheet(
                 .padding(horizontal = 20.dp, vertical = 12.dp)
         ) {
             Text(
-                text = "Naya Moment Daalo",
+                text = appStr("Create New Moment", "नया मोमेंट पोस्ट करें"),
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.textPrimary,
                 fontWeight = FontWeight.ExtraBold
@@ -1233,7 +1264,11 @@ private fun CreateMomentSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isUploadingPhoto) "Upload ho raha hai..." else "Gallery se Photo chuno",
+                        text = if (isUploadingPhoto) {
+                            appStr("Uploading...", "अपलोड हो रहा है...")
+                        } else {
+                            appStr("Choose Photo from Gallery", "गैलरी से फोटो चुनें")
+                        },
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -1278,7 +1313,7 @@ private fun CreateMomentSheet(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Photo hatao",
+                            contentDescription = appStr("Remove photo", "फोटो हटाएं"),
                             tint = colors.textPrimary,
                             modifier = Modifier.size(18.dp)
                         )
@@ -1291,8 +1326,8 @@ private fun CreateMomentSheet(
             AuraInputField(
                 value = caption,
                 onValueChange = { caption = it },
-                label = "Kuch likho",
-                placeholder = "Aaj ke baare me kuch share karo...",
+                label = appStr("Write something", "कुछ लिखें"),
+                placeholder = appStr("Share what's on your mind today...", "आज के बारे में कुछ शेयर करें..."),
                 singleLine = false,
                 minLines = 3,
                 maxLines = 5
@@ -1301,12 +1336,15 @@ private fun CreateMomentSheet(
             Spacer(modifier = Modifier.height(18.dp))
 
             AuraGradientButton(
-                text = "Share",
+                text = appStr("Share", "शेयर करें"),
                 onClick = {
                     if (caption.trim().isEmpty() && savedPhotoPath == null) {
                         Toast.makeText(
                             context,
-                            "Pehle photo chuno ya kuch likho",
+                            runtimeStr(
+                                "Select a photo or write something first",
+                                "पहले फोटो चुनें या कुछ लिखें"
+                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     } else {
@@ -1361,7 +1399,10 @@ private fun MomentCommentsSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Abhi koi comment nahi hai — pehla comment karo!",
+                        text = appStr(
+                            "No comments yet — be the first to comment!",
+                            "अभी कोई कमेंट नहीं है — पहला कमेंट करें!"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary
                     )
@@ -1435,8 +1476,8 @@ private fun MomentCommentsSheet(
                 AuraInputField(
                     value = commentText,
                     onValueChange = { commentText = it },
-                    label = "Comment likho",
-                    placeholder = "Apna comment daalo...",
+                    label = appStr("Write a comment", "कमेंट लिखें"),
+                    placeholder = appStr("Add your comment...", "अपना कमेंट लिखें..."),
                     modifier = Modifier.weight(1f)
                 )
                 Box(
@@ -1499,13 +1540,13 @@ private fun MomentGiftSheet(
             ) {
                 Column {
                     Text(
-                        text = "$targetAuthorName ko Gift Bhejo",
+                        text = appStr("Send Gift to $targetAuthorName", "$targetAuthorName को गिफ्ट भेजें"),
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = "Gift bhejne par Diamond katenge",
+                        text = appStr("Diamonds will be deducted on send", "गिफ्ट भेजने पर डायमंड कटेंगे"),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )

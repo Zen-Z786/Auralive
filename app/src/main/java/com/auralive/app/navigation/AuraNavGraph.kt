@@ -74,7 +74,10 @@ import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.AppSettingsState
+import com.auralive.app.data.AppLanguage
 import com.auralive.app.data.AppThemeMode
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
 import com.auralive.app.data.DiscoverCatalog
@@ -216,6 +219,7 @@ fun AuraNavGraph(
     userPreferences: UserPreferences,
     currentProfile: UserProfile,
     currentThemeMode: AppThemeMode,
+    currentLanguage: AppLanguage = AppLanguage.ENGLISH,
     followedUserIds: Set<String>,
     chatThreads: List<ChatThread>,
     roomModerationMap: Map<String, RoomModerationState>,
@@ -345,7 +349,7 @@ fun AuraNavGraph(
             id = now,
             comboGroupId = comboGroupId,
             revision = now,
-            senderName = senderProfile.name.ifBlank { "Aap" },
+            senderName = senderProfile.name.ifBlank { runtimeStr("You", "आप") },
             senderAvatarIndex = senderProfile.avatarIndex,
             senderAvatarUrl = senderProfile.avatarUrl,
             senderFrameSvga = ProfileStoreData.frameSvgaForId(senderProfile.equippedFrameId),
@@ -409,7 +413,10 @@ fun AuraNavGraph(
         } else {
             Toast.makeText(
                 context,
-                "Gaane dikhane ke liye Audio permission zaroori hai",
+                runtimeStr(
+                    "Audio permission is required to view songs",
+                    "गाने दिखाने के लिए ऑडियो अनुमति ज़रूरी है"
+                ),
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -430,7 +437,10 @@ fun AuraNavGraph(
         } else {
             Toast.makeText(
                 context,
-                "Bolne ke liye Mic permission zaroori hai",
+                runtimeStr(
+                    "Mic permission is required to speak",
+                    "बोलने के लिए माइक अनुमति ज़रूरी है"
+                ),
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -440,7 +450,11 @@ fun AuraNavGraph(
         val currentSession = activeRoomSession ?: return
         val mySeat = currentSession.seats.firstOrNull { it.occupant?.userId == RoomController.LOCAL_USER_ID }
         if (mySeat == null) {
-            Toast.makeText(context, "Pehle kisi khali seat par baitho", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                runtimeStr("Take an empty seat first", "पहले किसी खाली सीट पर बैठें"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         val isTurningOn = !(mySeat.occupant?.isMicOn == true)
@@ -673,7 +687,10 @@ fun AuraNavGraph(
                 roomName = session.room.name,
                 hostName = session.room.hostName,
                 avatarIndex = session.room.hostAvatarIndex,
-                hostAvatarUrl = session.room.hostAvatarUrl
+                hostAvatarUrl = session.room.hostAvatarUrl,
+                roomPhotoPath = session.room.photoPath,
+                roomGradientIndex = session.room.gradientIndex,
+                roomEmoji = session.room.emoji
             )
         )
         if (startSystemService) {
@@ -726,7 +743,11 @@ fun AuraNavGraph(
     fun enterRoomInternal(room: LiveRoom) {
         val mod = latestModerationMap[room.id] ?: RoomModerationState()
         if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
-            Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                runtimeStr("You are blocked from this room", "आप इस रूम में ब्लॉक हैं"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         RoomFloatingService.stop(context)
@@ -744,7 +765,10 @@ fun AuraNavGraph(
                 roomName = room.name,
                 hostName = room.hostName,
                 avatarIndex = room.hostAvatarIndex,
-                hostAvatarUrl = room.hostAvatarUrl
+                hostAvatarUrl = room.hostAvatarUrl,
+                roomPhotoPath = room.photoPath,
+                roomGradientIndex = room.gradientIndex,
+                roomEmoji = room.emoji
             )
         )
         navController.navigate(Screen.Room.createRoute(room.id))
@@ -752,12 +776,16 @@ fun AuraNavGraph(
 
     fun joinRoomWithChecks(room: LiveRoom) {
         if (room.isFull) {
-            Toast.makeText(context, "Room bhara hai", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, runtimeStr("Room is full", "रूम भरा हुआ है"), Toast.LENGTH_SHORT).show()
             return
         }
         val mod = latestModerationMap[room.id] ?: RoomModerationState()
         if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
-            Toast.makeText(context, "Aap is room me block hain", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                runtimeStr("You are blocked from this room", "आप इस रूम में ब्लॉक हैं"),
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
         if (room.hasPassword && room.ownerId != RoomController.LOCAL_USER_ID) {
@@ -820,7 +848,7 @@ fun AuraNavGraph(
                     avatarIndex = avatarIndex,
                     isOnline = isOnline,
                     unreadCount = 0,
-                    lastTimeLabel = "Abhi",
+                    lastTimeLabel = runtimeStr("Just now", "अभी"),
                     messages = emptyList()
                 )
                 listOf(created) + latestChatThreads
@@ -866,12 +894,12 @@ fun AuraNavGraph(
                 id = "msg_${System.currentTimeMillis()}",
                 text = text,
                 isFromMe = true,
-                timestampLabel = "Abhi"
+                timestampLabel = runtimeStr("Just now", "अभी")
             )
             val targetBefore = latestChatThreads.firstOrNull { it.userId == userId } ?: return@launch
             val updatedTarget = targetBefore.copy(
                 unreadCount = 0,
-                lastTimeLabel = "Abhi",
+                lastTimeLabel = runtimeStr("Just now", "अभी"),
                 messages = targetBefore.messages + myMsg
             )
             val afterSend = listOf(updatedTarget) + latestChatThreads.filterNot { it.userId == userId }
@@ -1352,10 +1380,16 @@ fun AuraNavGraph(
                 SettingsScreen(
                     profile = currentProfile,
                     themeMode = currentThemeMode,
+                    appLanguage = currentLanguage,
                     onBack = { navController.popBackStack() },
                     onThemeModeChange = { newMode ->
                         coroutineScope.launch {
                             userPreferences.setThemeMode(newMode)
+                        }
+                    },
+                    onLanguageChange = { newLang ->
+                        coroutineScope.launch {
+                            userPreferences.setAppLanguage(newLang)
                         }
                     },
                     onEditProfile = {
@@ -1488,7 +1522,11 @@ fun AuraNavGraph(
                             coroutineScope.launch {
                                 userPreferences.saveRoomModeration(roomId, updatedMod)
                             }
-                            Toast.makeText(context, "User unblock ho gaya", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                runtimeStr("User unblocked", "यूज़र अनब्लॉक हो गया"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
                 )
@@ -1596,7 +1634,11 @@ fun AuraNavGraph(
                         val joinedNow = roomController.joinRoomAsMember()
                         Toast.makeText(
                             context,
-                            if (joinedNow) "Aap is room ke member ban gaye!" else "Aap pehle se is room ke member hain ✓",
+                            if (joinedNow) {
+                                runtimeStr("You joined this room as a member!", "आप इस रूम के सदस्य बन गए!")
+                            } else {
+                                runtimeStr("You are already a member of this room ✓", "आप पहले से इस रूम के सदस्य हैं ✓")
+                            },
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -1614,7 +1656,7 @@ fun AuraNavGraph(
                     onSendChat = { msg ->
                         roomController.sendRoomChat(
                             text = msg,
-                            senderName = currentProfile.name.ifBlank { "Aap" }
+                            senderName = currentProfile.name.ifBlank { runtimeStr("You", "आप") }
                         )
                     },
                     onOpenGift = {
@@ -1653,7 +1695,10 @@ fun AuraNavGraph(
                         } else {
                             Toast.makeText(
                                 context,
-                                "Sirf Owner ya Admin room edit kar sakte hain",
+                                runtimeStr(
+                                    "Only Owner or Admin can edit this room",
+                                    "केवल ओनर या एडमिन रूम एडिट कर सकते हैं"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -1664,13 +1709,24 @@ fun AuraNavGraph(
                         } else {
                             Toast.makeText(
                                 context,
-                                "Sirf Owner ya Admin room setting khol sakte hain",
+                                runtimeStr(
+                                    "Only Owner or Admin can open room settings",
+                                    "केवल ओनर या एडमिन रूम सेटिंग्स खोल सकते हैं"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     },
                     onMinimizeRoom = { handleMinimizeAction() },
                     onLeaveRoom = { closeActiveRoomCompletely() },
+                    onClearRoomChat = {
+                        roomController.clearRoomChat()
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Room chat cleared", "रूम चैट साफ हो गई"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
                     pendingMentionName = pendingRoomMentionName,
                     onMentionConsumed = { pendingRoomMentionName = null },
                     onTogglePrivateRoom = { isPrivate ->
@@ -1760,7 +1816,11 @@ fun AuraNavGraph(
                                     )
                                 }
                                 activeGiftCombo = null
-                                Toast.makeText(context, "Diamond kam hai", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                                 showGiftLowDiamondDialog = true
                             } else {
                                 activeGiftCombo = combo.copy(
@@ -1824,7 +1884,23 @@ fun AuraNavGraph(
                         )
                         if (updated != null) {
                             persistRoomChanges(updated)
-                            Toast.makeText(context, "Room save ho gaya ✓", Toast.LENGTH_SHORT).show()
+                            FloatingRoomBridge.updateSnapshot(
+                                FloatingRoomSnapshot(
+                                    roomId = updated.id,
+                                    roomName = updated.name,
+                                    hostName = updated.hostName,
+                                    avatarIndex = updated.hostAvatarIndex,
+                                    hostAvatarUrl = updated.hostAvatarUrl,
+                                    roomPhotoPath = updated.photoPath,
+                                    roomGradientIndex = updated.gradientIndex,
+                                    roomEmoji = updated.emoji
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                runtimeStr("Room updated", "रूम अपडेट हो गया"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             navController.popBackStack()
                         }
                     }
@@ -1842,7 +1918,11 @@ fun AuraNavGraph(
                         val updated = roomController.updateRoomSettings(name, category, hasPassword, password)
                         if (updated != null) {
                             persistRoomChanges(updated)
-                            Toast.makeText(context, "Room settings save ho gayi", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                runtimeStr("Room settings saved", "रूम सेटिंग्स सेव हो गईं"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             navController.popBackStack()
                         }
                     },
@@ -1856,13 +1936,21 @@ fun AuraNavGraph(
                         roomController.lockAllEmptySeats(lock)
                         Toast.makeText(
                             context,
-                            if (lock) "Khali seats lock ho gayi" else "Sab seats unlock ho gayi",
+                            if (lock) {
+                                runtimeStr("Empty seats locked", "खाली सीटें लॉक हो गईं")
+                            } else {
+                                runtimeStr("All seats unlocked", "सभी सीटें अनलॉक हो गईं")
+                            },
                             Toast.LENGTH_SHORT
                         ).show()
                     },
                     onMuteAll = {
                         roomController.muteAllParticipants()
-                        Toast.makeText(context, "Sabke mic band kar diye gaye", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            runtimeStr("All mics muted", "सभी के माइक बंद कर दिए गए"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     onUnblockUser = { userId ->
                         val feedback = roomController.unblockUser(userId)
@@ -1878,7 +1966,11 @@ fun AuraNavGraph(
                     },
                     onCloseRoomForever = {
                         closeActiveRoomCompletely()
-                        Toast.makeText(context, "Room band kar diya gaya", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Room closed", "रूम बंद कर दिया गया"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
             }
@@ -1926,7 +2018,7 @@ fun AuraNavGraph(
                             avatarIndex = user.avatarIndex,
                             isOnline = user.isOnline,
                             unreadCount = 0,
-                            lastTimeLabel = "Abhi",
+                            lastTimeLabel = runtimeStr("Just now", "अभी"),
                             messages = emptyList()
                         )
                     }
@@ -1964,6 +2056,9 @@ fun AuraNavGraph(
                 hostName = minimizedSession.room.hostName,
                 hostAvatarIndex = minimizedSession.room.hostAvatarIndex,
                 hostAvatarUrl = minimizedSession.room.hostAvatarUrl,
+                roomPhotoPath = minimizedSession.room.photoPath,
+                roomGradientIndex = minimizedSession.room.gradientIndex,
+                roomEmoji = minimizedSession.room.emoji,
                 onOpenRoom = { reopenMinimizedRoom() },
                 onCloseRoom = { closeActiveRoomCompletely() }
             )
@@ -2089,7 +2184,11 @@ fun AuraNavGraph(
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = if (freshSeat.isLocked) "Ye seat abhi locked hai" else "Khali seat — option chuno",
+                    text = if (freshSeat.isLocked) {
+                        appStr("This seat is currently locked", "यह सीट अभी लॉक है")
+                    } else {
+                        appStr("Empty seat — choose an option", "खाली सीट — विकल्प चुनें")
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -2194,7 +2293,7 @@ fun AuraNavGraph(
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
-                            text = "Seat Par Baitho",
+                            text = appStr("Sit on Seat", "सीट पर बैठें"),
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold
@@ -2225,7 +2324,10 @@ fun AuraNavGraph(
                     .padding(horizontal = 20.dp, vertical = 10.dp)
             ) {
                 Text(
-                    text = "Seat No.$inviteSeatNum Par Invite Karo",
+                    text = appStr(
+                        "Invite User to Seat No.$inviteSeatNum",
+                        "सीट नं.$inviteSeatNum पर आमंत्रित करें"
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
@@ -2233,7 +2335,10 @@ fun AuraNavGraph(
                 Spacer(modifier = Modifier.height(10.dp))
                 if (invitableUsers.isEmpty()) {
                     Text(
-                        text = "Abhi audience me koi user nahi hai",
+                        text = appStr(
+                            "No users in the audience right now",
+                            "अभी दर्शक सूची में कोई यूज़र नहीं है"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(vertical = 20.dp)
@@ -2368,12 +2473,17 @@ fun AuraNavGraph(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Floating Window Permission", fontWeight = FontWeight.Bold)
+                Text(
+                    appStr("Floating Window Permission", "फ़्लोटिंग विंडो अनुमति"),
+                    fontWeight = FontWeight.Bold
+                )
             },
             text = {
                 Text(
-                    "Room ko baaki apps ke upar chhoti gol window me chalane ke liye 'Display over other apps' (Dusri apps ke upar dikhao) permission chahiye.\n\n" +
-                        "Setting khulne par list me 'Aura Live' dhundo aur uska switch ON kar do, phir wapas aao!"
+                    appStr(
+                        "To keep the room running as a small floating bubble over other apps, please grant the 'Display over other apps' permission.\n\nWhen Settings opens, find 'Aura Live' and turn the toggle ON, then come back!",
+                        "अन्य ऐप्स के ऊपर रूम को छोटी गोल विंडो में चलाने के लिए 'Display over other apps' अनुमति चाहिए।\n\nसेटिंग खुलने पर सूची में 'Aura Live' ढूंढें और स्विच ON करें, फिर वापस आएं!"
+                    )
                 )
             },
             confirmButton = {
@@ -2387,7 +2497,11 @@ fun AuraNavGraph(
                         context.startActivity(overlayIntent)
                     }
                 ) {
-                    Text("Settings Kholo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Open Settings", "सेटिंग्स खोलें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
@@ -2397,7 +2511,10 @@ fun AuraNavGraph(
                         minimizeRoomNow(startSystemService = true)
                     }
                 ) {
-                    Text("App ke Andar Minimize", color = colors.textSecondary)
+                    Text(
+                        appStr("Minimize Inside App", "ऐप के अंदर मिनिमाइज़ करें"),
+                        color = colors.textSecondary
+                    )
                 }
             }
         )
@@ -2483,7 +2600,7 @@ fun AuraNavGraph(
             onSendGift = { gift, recipients, isAll, isSelf ->
                 showGiftSheet = false
                 val totalCost = gift.priceDiamonds * recipients.size
-                val senderName = currentProfile.name.ifBlank { "Aap" }
+                val senderName = currentProfile.name.ifBlank { runtimeStr("You", "आप") }
                 val targetLabel = when {
                     isSelf -> senderName
                     isAll -> "All"
@@ -2497,7 +2614,11 @@ fun AuraNavGraph(
                         giftTitle = "${gift.name} ➔ $targetLabel"
                     )
                     if (!paid) {
-                        Toast.makeText(context, "Diamond kam hai", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                         showGiftLowDiamondDialog = true
                         return@launch
                     }
@@ -2564,10 +2685,15 @@ fun AuraNavGraph(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Diamond kam hai", fontWeight = FontWeight.Bold)
+                Text(appStr("Not Enough Diamonds", "डायमंड कम हैं"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("Aapke Wallet me is gift ke liye kaafi Diamonds nahi hain. Abhi Wallet se Diamonds recharge karo!")
+                Text(
+                    appStr(
+                        "You don't have enough Diamonds in your Wallet for this gift. Recharge Diamonds in your Wallet now!",
+                        "इस गिफ्ट के लिए आपके वॉलेट में पर्याप्त डायमंड नहीं हैं। अभी वॉलेट से डायमंड रिचार्ज करें!"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -2578,12 +2704,16 @@ fun AuraNavGraph(
                         }
                     }
                 ) {
-                    Text("Wallet Kholo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Open Wallet", "वॉलेट खोलें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showGiftLowDiamondDialog = false }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -2601,7 +2731,7 @@ fun AuraNavGraph(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Private Room", fontWeight = FontWeight.Bold)
+                Text(appStr("Private Room", "प्राइवेट रूम"), fontWeight = FontWeight.Bold)
             },
             text = {
                 AuraInputField(
@@ -2610,8 +2740,8 @@ fun AuraNavGraph(
                         enteredPass = it
                         passError = null
                     },
-                    label = "Password",
-                    placeholder = "Room password daalo",
+                    label = appStr("Password", "पासवर्ड"),
+                    placeholder = appStr("Enter room password", "रूम पासवर्ड डालें"),
                     isError = passError != null,
                     errorText = passError
                 )
@@ -2623,16 +2753,20 @@ fun AuraNavGraph(
                             passwordPromptRoom = null
                             enterRoomInternal(promptRoom)
                         } else {
-                            passError = "Password galat hai"
+                            passError = runtimeStr("Incorrect password", "गलत पासवर्ड")
                         }
                     }
                 ) {
-                    Text("Join Karo", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Join", "जॉइन करें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { passwordPromptRoom = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )

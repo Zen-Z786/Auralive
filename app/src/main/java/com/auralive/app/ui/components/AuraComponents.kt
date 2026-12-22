@@ -658,7 +658,7 @@ fun ShopItemVisualPreview(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Namaste! $emoji",
+                        text = "Hello! $emoji",
                         color = colors.onGradient,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold

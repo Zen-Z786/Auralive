@@ -56,6 +56,8 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.ShopCategory
 import com.auralive.app.data.ShopItem
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GlassCard
@@ -303,7 +305,7 @@ fun ShopScreen(
                                     border = BorderStroke(1.dp, colors.cardBorder)
                                 ) {
                                     Text(
-                                        text = "Backpack me ✓",
+                                        text = appStr("In Backpack ✓", "बैकपैक में ✓"),
                                         color = colors.accentPink,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -322,7 +324,7 @@ fun ShopScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Kharido",
+                                        text = appStr("Buy", "खरीदें"),
                                         color = colors.onGradient,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold
@@ -392,7 +394,7 @@ fun ShopScreen(
                                     border = BorderStroke(1.dp, colors.cardBorder)
                                 ) {
                                     Text(
-                                        text = "Backpack me ✓",
+                                        text = appStr("In Backpack ✓", "बैकपैक में ✓"),
                                         color = colors.accentPink,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
@@ -411,7 +413,7 @@ fun ShopScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "Kharido",
+                                        text = appStr("Buy", "खरीदें"),
                                         color = colors.onGradient,
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.ExtraBold
@@ -433,10 +435,15 @@ fun ShopScreen(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Pakka kharidna hai?", fontWeight = FontWeight.Bold)
+                Text(appStr("Confirm Purchase", "खरीदारी कन्फर्म करें"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("${selected.name} (${selected.priceDiamonds} Diamonds) kharidkar Backpack me rakhein?")
+                Text(
+                    appStr(
+                        "Buy ${selected.name} for ${selected.priceDiamonds} Diamonds and add to Backpack?",
+                        "${selected.name} (${selected.priceDiamonds} डायमंड) खरीदकर बैकपैक में रखें?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -445,7 +452,10 @@ fun ShopScreen(
                         if (profile.diamonds < selected.priceDiamonds) {
                             Toast.makeText(
                                 context,
-                                "Diamond kam hain, Wallet se lo",
+                                runtimeStr(
+                                    "Not enough Diamonds. Recharge from Wallet.",
+                                    "डायमंड कम हैं, वॉलेट से लें"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                             onOpenWallet()
@@ -453,18 +463,25 @@ fun ShopScreen(
                             onBuyItem(selected)
                             Toast.makeText(
                                 context,
-                                "${selected.name} Backpack me aa gaya!",
+                                runtimeStr(
+                                    "${selected.name} added to your Backpack!",
+                                    "${selected.name} बैकपैक में आ गया!"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     }
                 ) {
-                    Text("Haan, Kharido", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Buy", "हां, खरीदें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingItem = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
@@ -478,10 +495,15 @@ fun ShopScreen(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text("Pakka kharidna hai?", fontWeight = FontWeight.Bold)
+                Text(appStr("Confirm Purchase", "खरीदारी कन्फर्म करें"), fontWeight = FontWeight.Bold)
             },
             text = {
-                Text("${selectedFrame.name} (${selectedFrame.priceDiamonds} Diamonds) kharidkar Backpack me rakhein?")
+                Text(
+                    appStr(
+                        "Buy ${selectedFrame.name} for ${selectedFrame.priceDiamonds} Diamonds and add to Backpack?",
+                        "${selectedFrame.name} (${selectedFrame.priceDiamonds} डायमंड) खरीदकर बैकपैक में रखें?"
+                    )
+                )
             },
             confirmButton = {
                 TextButton(
@@ -490,7 +512,10 @@ fun ShopScreen(
                         if (profile.diamonds < selectedFrame.priceDiamonds) {
                             Toast.makeText(
                                 context,
-                                "Diamond kam hain, Wallet se lo",
+                                runtimeStr(
+                                    "Not enough Diamonds. Recharge from Wallet.",
+                                    "डायमंड कम हैं, वॉलेट से लें"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                             onOpenWallet()
@@ -498,18 +523,25 @@ fun ShopScreen(
                             onBuyFrame(selectedFrame)
                             Toast.makeText(
                                 context,
-                                "${selectedFrame.name} Backpack me aa gaya!",
+                                runtimeStr(
+                                    "${selectedFrame.name} added to your Backpack!",
+                                    "${selectedFrame.name} बैकपैक में आ गया!"
+                                ),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
                     }
                 ) {
-                    Text("Haan, Kharido", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text(
+                        appStr("Yes, Buy", "हां, खरीदें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingFrame = null }) {
-                    Text("Cancel", color = colors.textSecondary)
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
         )
