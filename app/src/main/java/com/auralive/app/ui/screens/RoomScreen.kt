@@ -2144,10 +2144,10 @@ private fun RoomMicSeatItem(
                     avatarUrl = occupant.avatarUrl
                 )
 
-                if (occupant.role != RoomRole.MEMBER) {
+                if (occupant.role == RoomRole.ADMIN) {
                     Text(
-                        text = if (occupant.role == RoomRole.OWNER) "👑 HOST" else "ADM",
-                        color = if (occupant.role == RoomRole.OWNER) Color(0xFF0B1423) else Color.White,
+                        text = "ADM",
+                        color = Color.White,
                         fontSize = if (compactMode) 7.sp else 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
@@ -2155,20 +2155,10 @@ private fun RoomMicSeatItem(
                             .offset(y = (-2).dp)
                             .zIndex(3f)
                             .background(
-                                brush = if (occupant.role == RoomRole.OWNER) {
-                                    Brush.horizontalGradient(listOf(SeatGoldSofa, Color(0xFFF59E0B)))
-                                } else {
-                                    Brush.linearGradient(listOf(GlassPillDark, GlassPillDark))
-                                },
+                                color = GlassPillDark,
                                 shape = RoundedCornerShape(50)
                             )
-                            .then(
-                                if (occupant.role != RoomRole.OWNER) {
-                                    Modifier.border(0.8.dp, SeatGreenRing, RoundedCornerShape(50))
-                                } else {
-                                    Modifier
-                                }
-                            )
+                            .border(0.8.dp, SeatGreenRing, RoundedCornerShape(50))
                             .padding(horizontal = if (compactMode) 4.dp else 5.dp, vertical = 1.dp)
                     )
                 }
