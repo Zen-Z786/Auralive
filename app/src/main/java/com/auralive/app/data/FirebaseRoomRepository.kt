@@ -56,6 +56,28 @@ object FirebaseRoomRepository {
         return raw.replace(Regex("[.#$\\[\\]/]"), "_")
     }
 
+    suspend fun saveUserProfile(
+        context: Context,
+        ownerUid: String,
+        name: String,
+        avatarUrl: String
+    ) {
+        val db = getDatabase(context) ?: return
+        val cleanUid = ownerUid.ifBlank { "1001" }
+        val userKey = resolveUserKey(cleanUid)
+        try {
+            val updates = mapOf<String, Any?>(
+                "$NODE_USERS/$userKey/ownerUid" to cleanUid,
+                "$NODE_USERS/$userKey/name" to name.trim(),
+                "$NODE_USERS/$userKey/avatarUrl" to avatarUrl.trim(),
+                "$NODE_USERS_BY_UID/$cleanUid/name" to name.trim(),
+                "$NODE_USERS_BY_UID/$cleanUid/avatarUrl" to avatarUrl.trim()
+            )
+            db.reference.updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun saveRoom(
         context: Context,
         room: LiveRoom,

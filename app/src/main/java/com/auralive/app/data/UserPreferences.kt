@@ -41,6 +41,7 @@ data class UserProfile(
     val uid: String = "1001",
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
+    val avatarUrl: String = "",
     val level: Int = 1,
     val wealthXp: Int = 0,
     val diamonds: Int = 100,
@@ -112,6 +113,7 @@ class UserPreferences(private val context: Context) {
         val UID = stringPreferencesKey("aura_id")
         val INTERESTS = stringSetPreferencesKey("interests")
         val AVATAR_INDEX = intPreferencesKey("avatar_index")
+        val AVATAR_URL = stringPreferencesKey("avatar_url")
         val LEVEL = intPreferencesKey("level")
         val WEALTH_XP = intPreferencesKey("wealth_xp")
         val DIAMONDS = intPreferencesKey("diamonds")
@@ -237,6 +239,7 @@ class UserPreferences(private val context: Context) {
             uid = rawUid,
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
+            avatarUrl = prefs[Keys.AVATAR_URL] ?: "",
             level = prefs[Keys.LEVEL] ?: 1,
             wealthXp = prefs[Keys.WEALTH_XP] ?: 0,
             diamonds = prefs[Keys.DIAMONDS] ?: 100,
@@ -539,6 +542,7 @@ class UserPreferences(private val context: Context) {
         bio: String,
         interests: Set<String>,
         avatarIndex: Int,
+        avatarUrl: String? = null,
         existingUid: String? = null
     ) {
         val cleanUid = existingUid?.removePrefix("AURA")?.takeIf { it.isNotBlank() } ?: "1001"
@@ -552,6 +556,9 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.UID] = cleanUid
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
+            if (avatarUrl != null) {
+                prefs[Keys.AVATAR_URL] = avatarUrl.trim()
+            }
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
             if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 0
             if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 100
@@ -747,6 +754,7 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.UID)
             prefs.remove(Keys.INTERESTS)
             prefs.remove(Keys.AVATAR_INDEX)
+            prefs.remove(Keys.AVATAR_URL)
             prefs.remove(Keys.LEVEL)
             prefs.remove(Keys.WEALTH_XP)
             prefs.remove(Keys.DIAMONDS)

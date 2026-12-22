@@ -1,5 +1,9 @@
 package com.auralive.app.ui.screens
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,6 +35,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,14 +47,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.UserProfile
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
@@ -56,6 +66,7 @@ import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.launch
 
 private val InterestOptions = listOf(
     "Music",
@@ -76,10 +87,13 @@ fun ProfileSetupScreen(
         name: String,
         bio: String,
         interests: Set<String>,
-        avatarIndex: Int
+        avatarIndex: Int,
+        avatarUrl: String
     ) -> Unit
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     var name by remember(initialProfile) { mutableStateOf(initialProfile.name) }
     var bio by remember(initialProfile) { mutableStateOf(initialProfile.bio) }
     var selectedInterests by remember(initialProfile) {
@@ -88,7 +102,41 @@ fun ProfileSetupScreen(
         )
     }
     var avatarIndex by remember(initialProfile) { mutableIntStateOf(initialProfile.avatarIndex) }
+    var avatarUrl by remember(initialProfile) { mutableStateOf(initialProfile.avatarUrl) }
+    var isUploadingPhoto by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
+
+    val avatarPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isUploadingPhoto = true
+            coroutineScope.launch {
+                val res = CloudflareR2Uploader.uploadImageUri(
+                    context = context,
+                    uri = uri,
+                    uid = initialProfile.uid.ifBlank { "1001" },
+                    userName = name.ifBlank { initialProfile.name }.ifBlank { "user" },
+                    folder = "avatar"
+                )
+                isUploadingPhoto = false
+                if (res != null) {
+                    avatarUrl = res.urlOrPath
+                    Toast.makeText(
+                        context,
+                        if (res.uploadedToR2) {
+                            "DP upload ho gayi (${res.byteSize / 1024} KB WebP)"
+                        } else {
+                            res.message ?: "Photo WebP me ready hai"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     fun submitProfile() {
         val cleanName = name.trim()
@@ -98,7 +146,8 @@ fun ProfileSetupScreen(
                 cleanName,
                 bio.trim(),
                 selectedInterests,
-                avatarIndex
+                avatarIndex,
+                avatarUrl
             )
         }
     }
@@ -158,7 +207,16 @@ fun ProfileSetupScreen(
                     name = name.ifBlank { "Aura Live" },
                     avatarIndex = avatarIndex,
                     size = 104.dp,
-                    onClick = { avatarIndex = (avatarIndex + 1) % 6 }
+                    avatarUrl = avatarUrl,
+                    onClick = {
+                        if (avatarUrl.isBlank()) {
+                            avatarIndex = (avatarIndex + 1) % 6
+                        } else {
+                            avatarPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    }
                 )
                 Box(
                     modifier = Modifier
@@ -166,22 +224,70 @@ fun ProfileSetupScreen(
                         .clip(CircleShape)
                         .background(AuraHorizontalBrush)
                         .border(2.dp, colors.background, CircleShape)
-                        .clickable { avatarIndex = (avatarIndex + 1) % 6 },
+                        .clickable {
+                            if (avatarUrl.isNotBlank()) {
+                                avatarUrl = ""
+                            } else {
+                                avatarIndex = (avatarIndex + 1) % 6
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
+                    if (isUploadingPhoto) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = colors.onGradient
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Change Avatar Style",
+                            tint = colors.onGradient,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Surface(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(enabled = !isUploadingPhoto) {
+                        avatarPickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                shape = RoundedCornerShape(50),
+                color = colors.statContainerBackground,
+                border = BorderStroke(1.dp, colors.cardBorder)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = "Change Avatar Style",
-                        tint = colors.onGradient,
-                        modifier = Modifier.size(18.dp)
+                        imageVector = Icons.Rounded.PhotoLibrary,
+                        contentDescription = null,
+                        tint = colors.accentPink,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isUploadingPhoto) "Upload ho raha hai..." else "Gallery se Photo Chuno",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
-                text = "Avatar par tap karke style badlo",
+                text = if (avatarUrl.isBlank()) "Avatar par tap karke style badlo" else "Sparkle tap karke initials par wapas ja sakte ho",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary
             )

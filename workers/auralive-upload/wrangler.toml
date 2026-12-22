@@ -1,0 +1,11 @@
+name = "auralive-upload"
+main = "worker.js"
+compatibility_date = "2026-12-22"
+
+[vars]
+WORKER_DISPLAY_NAME = "Aura Live Media Upload Worker"
+FIREBASE_PROJECT_ID = "aura-live-19050"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "auralive-media"

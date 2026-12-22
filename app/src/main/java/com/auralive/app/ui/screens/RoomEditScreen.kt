@@ -63,8 +63,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.RoomCatalog
+import java.io.File
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
@@ -137,11 +140,24 @@ fun RoomEditScreen(
     ) { uri ->
         if (uri != null) {
             coroutineScope.launch {
-                val savedPath = withContext(Dispatchers.IO) {
-                    MomentImageHelper.persistUriToMomentFile(context, uri)
-                }
-                if (savedPath != null) {
-                    photoPath = savedPath
+                val res = CloudflareR2Uploader.uploadImageUri(
+                    context = context,
+                    uri = uri,
+                    uid = room.ownerUid.ifBlank { room.uid },
+                    userName = room.hostName.ifBlank { "host" },
+                    folder = "room"
+                )
+                if (res != null) {
+                    photoPath = res.urlOrPath
+                    Toast.makeText(
+                        context,
+                        if (res.uploadedToR2) {
+                            "Room cover upload ho gaya (${res.byteSize / 1024} KB WebP)"
+                        } else {
+                            res.message ?: "Room photo ready hai"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
                 } else {
                     Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
                 }
@@ -563,10 +579,25 @@ fun RoomCirclePhoto(
             .border(1.5.dp, colors.onGradient.copy(alpha = 0.7f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
+        val isRemoteUrl = !photoPath.isNullOrBlank() && (photoPath.startsWith("http://") || photoPath.startsWith("https://"))
         val bmp = loadedBitmap
-        if (bmp != null) {
+        if (isRemoteUrl) {
+            AsyncImage(
+                model = photoPath,
+                contentDescription = "Room Photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
+                contentDescription = "Room Photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (!photoPath.isNullOrBlank() && File(photoPath).exists()) {
+            AsyncImage(
+                model = File(photoPath),
                 contentDescription = "Room Photo",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()

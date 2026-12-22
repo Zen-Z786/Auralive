@@ -410,6 +410,7 @@ fun FramedAvatar(
     showOnlineDot: Boolean = false,
     frameColors: List<Color>? = null,
     showRadialGlow: Boolean = true,
+    avatarUrl: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     AvatarWithFrame(
@@ -421,6 +422,7 @@ fun FramedAvatar(
         showOnlineDot = showOnlineDot,
         frameColors = frameColors,
         showRadialGlow = showRadialGlow,
+        avatarUrl = avatarUrl,
         onClick = onClick
     )
 }
@@ -435,6 +437,7 @@ fun GradientRingAvatar(
     frameColors: List<Color>? = null,
     frameAssetName: String? = null,
     showRadialGlow: Boolean = true,
+    avatarUrl: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     if (!frameAssetName.isNullOrBlank()) {
@@ -447,6 +450,7 @@ fun GradientRingAvatar(
             showOnlineDot = showOnlineDot,
             frameColors = frameColors,
             showRadialGlow = showRadialGlow,
+            avatarUrl = avatarUrl,
             onClick = onClick
         )
         return
@@ -482,12 +486,24 @@ fun GradientRingAvatar(
                 .background(Brush.linearGradient(palette)),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = initials,
-                color = colors.onGradient,
-                fontSize = (size.value * 0.34f).sp,
-                fontWeight = FontWeight.ExtraBold
-            )
+            val photoModel = avatarUrl?.trim()?.takeIf { it.isNotBlank() }?.let { src ->
+                if (src.startsWith("http://") || src.startsWith("https://")) src else java.io.File(src)
+            }
+            if (photoModel != null) {
+                AsyncImage(
+                    model = photoModel,
+                    contentDescription = name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = colors.onGradient,
+                    fontSize = (size.value * 0.34f).sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
         }
 
         if (showOnlineDot) {

@@ -16,12 +16,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
 import com.auralive.app.ui.theme.AuraOnlineGreen
+import java.io.File
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
@@ -53,6 +56,7 @@ fun AvatarWithFrame(
     showRadialGlow: Boolean = false,
     photoBorderWidth: Dp = 0.dp,
     photoBorderColor: Color? = null,
+    avatarUrl: String? = null,
     onClick: (() -> Unit)? = null
 ) {
     val colors = AuraTheme.colors
@@ -114,12 +118,24 @@ fun AvatarWithFrame(
                     .background(Brush.linearGradient(palette)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = initials,
-                    color = colors.onGradient,
-                    fontSize = (photoSize.value * 0.40f).sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                val photoModel = avatarUrl?.trim()?.takeIf { it.isNotBlank() }?.let { src ->
+                    if (src.startsWith("http://") || src.startsWith("https://")) src else File(src)
+                }
+                if (photoModel != null) {
+                    AsyncImage(
+                        model = photoModel,
+                        contentDescription = name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = initials,
+                        color = colors.onGradient,
+                        fontSize = (photoSize.value * 0.40f).sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
 
             // Layer 2 (Top): Larger transparent-center SVGA frame overlay
@@ -150,12 +166,24 @@ fun AvatarWithFrame(
                     .background(Brush.linearGradient(palette)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = initials,
-                    color = colors.onGradient,
-                    fontSize = (photoSize.value * 0.36f).sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                val photoModel = avatarUrl?.trim()?.takeIf { it.isNotBlank() }?.let { src ->
+                    if (src.startsWith("http://") || src.startsWith("https://")) src else File(src)
+                }
+                if (photoModel != null) {
+                    AsyncImage(
+                        model = photoModel,
+                        contentDescription = name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Text(
+                        text = initials,
+                        color = colors.onGradient,
+                        fontSize = (photoSize.value * 0.36f).sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
         }
 

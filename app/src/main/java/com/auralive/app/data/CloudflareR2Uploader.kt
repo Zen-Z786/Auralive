@@ -1,0 +1,128 @@
+package com.auralive.app.data
+
+import android.content.Context
+import android.net.Uri
+import com.auralive.app.utils.MomentImageHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+data class R2UploadResult(
+    val urlOrPath: String,
+    val uploadedToR2: Boolean,
+    val r2Key: String,
+    val byteSize: Int,
+    val message: String? = null
+)
+
+object CloudflareR2Uploader {
+
+    const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
+
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+
+    fun sanitizeFolderSegment(raw: String, fallback: String): String {
+        val clean = raw.trim()
+            .lowercase()
+            .replace(Regex("\\s+"), "_")
+            .replace(Regex("[^a-z0-9_-]"), "")
+            .take(36)
+        return clean.ifBlank { fallback }
+    }
+
+    /**
+     * Builds per-user folder path inside R2 `auralive-media` bucket:
+     * users/{uid}_{userName}/{folder}/{folder}_{timestamp}.webp
+     */
+    fun buildObjectKey(uid: String, userName: String, folder: String): String {
+        val safeUid = sanitizeFolderSegment(uid, "1001")
+        val safeName = sanitizeFolderSegment(userName, "user")
+        val safeFolder = sanitizeFolderSegment(folder, "photos")
+        return "users/${safeUid}_${safeName}/$safeFolder/${safeFolder}_${System.currentTimeMillis()}.webp"
+    }
+
+    suspend fun uploadImageUri(
+        context: Context,
+        uri: Uri,
+        uid: String,
+        userName: String,
+        folder: String,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): R2UploadResult? = withContext(Dispatchers.IO) {
+        val isAvatar = folder.equals("avatar", ignoreCase = true) || folder.equals("avatars", ignoreCase = true)
+        val webpBytes = if (isAvatar) {
+            MomentImageHelper.compressAvatarToWebpBytes(context, uri)
+        } else {
+            MomentImageHelper.compressPhotoToWebpBytes(context, uri)
+        } ?: return@withContext null
+
+        val r2Key = buildObjectKey(uid = uid, userName = userName, folder = folder)
+        val localFallbackPath = MomentImageHelper.persistWebpBytesToFile(
+            context = context,
+            bytes = webpBytes,
+            subDir = folder,
+            filePrefix = "${sanitizeFolderSegment(uid, "1001")}_$folder"
+        )
+
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/upload"
+        return@withContext try {
+            val fileBody = webpBytes.toRequestBody("image/webp".toMediaType())
+            val multipart = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("file", r2Key.substringAfterLast('/'), fileBody)
+                .addFormDataPart("name", r2Key)
+                .addFormDataPart("uid", uid.ifBlank { "1001" })
+                .addFormDataPart("userName", userName.ifBlank { "user" })
+                .addFormDataPart("folder", folder)
+                .build()
+
+            val request = Request.Builder()
+                .url(cleanEndpoint)
+                .post(multipart)
+                .build()
+
+            httpClient.newCall(request).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                if (resp.isSuccessful) {
+                    val json = JSONObject(rawBody)
+                    val remoteUrl = json.optString("url")
+                    if (remoteUrl.startsWith("http://") || remoteUrl.startsWith("https://")) {
+                        return@withContext R2UploadResult(
+                            urlOrPath = remoteUrl,
+                            uploadedToR2 = true,
+                            r2Key = r2Key,
+                            byteSize = webpBytes.size
+                        )
+                    }
+                }
+                R2UploadResult(
+                    urlOrPath = localFallbackPath ?: return@withContext null,
+                    uploadedToR2 = false,
+                    r2Key = r2Key,
+                    byteSize = webpBytes.size,
+                    message = "R2 Worker (${resp.code}) live hone par cloud upload hoga; abhi WebP local save ho gayi"
+                )
+            }
+        } catch (_: Exception) {
+            localFallbackPath?.let {
+                R2UploadResult(
+                    urlOrPath = it,
+                    uploadedToR2 = false,
+                    r2Key = r2Key,
+                    byteSize = webpBytes.size,
+                    message = "R2 server abhi live nahi hai; WebP photo local save ho gayi"
+                )
+            }
+        }
+    }
+}

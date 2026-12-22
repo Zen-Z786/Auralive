@@ -182,7 +182,8 @@ fun ProfileScreen(
                                 avatarIndex = profile.avatarIndex,
                                 svgaSource = equippedFrameSvga,
                                 size = 104.dp,
-                                frameColors = equippedFrameColors
+                                frameColors = equippedFrameColors,
+                                avatarUrl = profile.avatarUrl
                             )
 
                             Spacer(modifier = Modifier.width(14.dp))

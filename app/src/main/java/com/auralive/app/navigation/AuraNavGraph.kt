@@ -906,8 +906,9 @@ fun AuraNavGraph(
                     initialProfile = initialSetupProfile,
                     isEditMode = isEdit,
                     onBack = { navController.popBackStack() },
-                    onSaveProfile = { name, bio, interests, avatarIndex ->
+                    onSaveProfile = { name, bio, interests, avatarIndex, avatarUrl ->
                         coroutineScope.launch {
+                            val resolvedUid = if (isEdit) currentProfile.uid else "1001"
                             userPreferences.saveProfile(
                                 email = if (isEdit) currentProfile.email else email,
                                 loginMethod = if (isEdit) currentProfile.loginMethod else method,
@@ -915,7 +916,14 @@ fun AuraNavGraph(
                                 bio = bio,
                                 interests = interests,
                                 avatarIndex = avatarIndex,
-                                existingUid = if (isEdit) currentProfile.uid else "1001"
+                                avatarUrl = avatarUrl,
+                                existingUid = resolvedUid
+                            )
+                            FirebaseRoomRepository.saveUserProfile(
+                                context = context,
+                                ownerUid = resolvedUid,
+                                name = name,
+                                avatarUrl = avatarUrl
                             )
                             AuthManager.updateFirebaseDisplayName(context, name)
                             if (isEdit) {

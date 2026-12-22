@@ -46,6 +46,9 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
+import coil.compose.AsyncImage
+import com.auralive.app.data.CloudflareR2Uploader
+import java.io.File
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
@@ -473,6 +476,8 @@ fun DiscoverScreen(
     // Create Moment Bottom Sheet (Gallery + Camera + Caption + Share)
     if (showCreateSheet) {
         CreateMomentSheet(
+            uploaderUid = currentProfile.uid,
+            uploaderName = currentProfile.name,
             onDismiss = { showCreateSheet = false },
             onShareMoment = { caption, photoPath ->
                 onCreateMoment(caption, photoPath)
@@ -1011,6 +1016,19 @@ private fun MomentPhotoView(
     val shape = RoundedCornerShape(18.dp)
 
     if (!photoFilePath.isNullOrBlank()) {
+        val isRemoteUrl = photoFilePath.startsWith("http://") || photoFilePath.startsWith("https://")
+        if (isRemoteUrl) {
+            AsyncImage(
+                model = photoFilePath,
+                contentDescription = "Moment photo",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(230.dp)
+                    .clip(shape)
+            )
+            return
+        }
         val loadedBitmap by produceState<Bitmap?>(initialValue = null, key1 = photoFilePath) {
             value = withContext(Dispatchers.IO) {
                 MomentImageHelper.loadBitmapFromPath(photoFilePath)
@@ -1113,6 +1131,8 @@ private fun MomentActionButton(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateMomentSheet(
+    uploaderUid: String,
+    uploaderName: String,
     onDismiss: () -> Unit,
     onShareMoment: (caption: String, photoFilePath: String?) -> Unit
 ) {
@@ -1123,6 +1143,7 @@ private fun CreateMomentSheet(
 
     var caption by rememberSaveable { mutableStateOf("") }
     var savedPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+    var isUploadingPhoto by remember { mutableStateOf(false) }
 
     val previewBitmap by produceState<Bitmap?>(initialValue = null, key1 = savedPhotoPath) {
         value = savedPhotoPath?.let { path ->
@@ -1134,12 +1155,27 @@ private fun CreateMomentSheet(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            isUploadingPhoto = true
             coroutineScope.launch {
-                val path = withContext(Dispatchers.IO) {
-                    MomentImageHelper.persistUriToMomentFile(context, uri)
-                }
-                if (path != null) {
-                    savedPhotoPath = path
+                val res = CloudflareR2Uploader.uploadImageUri(
+                    context = context,
+                    uri = uri,
+                    uid = uploaderUid.ifBlank { "1001" },
+                    userName = uploaderName.ifBlank { "user" },
+                    folder = "moments"
+                )
+                isUploadingPhoto = false
+                if (res != null) {
+                    savedPhotoPath = res.urlOrPath
+                    Toast.makeText(
+                        context,
+                        if (res.uploadedToR2) {
+                            "Photo upload ho gayi (${res.byteSize / 1024} KB WebP)"
+                        } else {
+                            res.message ?: "Photo WebP ready hai"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
                 } else {
                     Toast.makeText(context, "Photo load nahi ho payi", Toast.LENGTH_SHORT).show()
                 }
@@ -1196,7 +1232,7 @@ private fun CreateMomentSheet(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Gallery se Photo chuno",
+                        text = if (isUploadingPhoto) "Upload ho raha hai..." else "Gallery se Photo chuno",
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -1204,18 +1240,33 @@ private fun CreateMomentSheet(
                 }
             }
 
-            if (previewBitmap != null) {
+            val remotePreviewUrl = savedPhotoPath?.takeIf {
+                it.startsWith("http://") || it.startsWith("https://")
+            }
+            if (remotePreviewUrl != null || previewBitmap != null) {
                 Spacer(modifier = Modifier.height(14.dp))
                 Box(modifier = Modifier.fillMaxWidth()) {
-                    Image(
-                        bitmap = previewBitmap!!.asImageBitmap(),
-                        contentDescription = "Selected photo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
+                    if (remotePreviewUrl != null) {
+                        AsyncImage(
+                            model = remotePreviewUrl,
+                            contentDescription = "Selected photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    } else {
+                        Image(
+                            bitmap = previewBitmap!!.asImageBitmap(),
+                            contentDescription = "Selected photo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(180.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    }
                     IconButton(
                         onClick = { savedPhotoPath = null },
                         modifier = Modifier
