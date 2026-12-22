@@ -125,6 +125,7 @@ import com.auralive.app.ui.screens.HelpFeedbackScreen
 import com.auralive.app.ui.screens.HomeScreen
 import com.auralive.app.ui.screens.LoginScreen
 import com.auralive.app.ui.screens.MessagesScreen
+import com.auralive.app.ui.screens.MyRoomsScreen
 import com.auralive.app.ui.screens.NotificationsSettingsScreen
 import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
@@ -175,6 +176,7 @@ sealed class Screen(val route: String) {
     }
 
     data object Home : Screen("home")
+    data object MyRooms : Screen("my_rooms")
     data object Search : Screen("search")
     data object Discover : Screen("discover")
     data object Ranking : Screen("ranking/{rankingId}") {
@@ -239,6 +241,7 @@ fun AuraNavGraph(
     val moments by userPreferences.momentsFlow.collectAsState(initial = emptyList())
     val giftScoreBoosts by userPreferences.giftRankBoostsFlow.collectAsState(initial = emptyMap())
     val myGiftActivityScore by userPreferences.myGiftActivityScoreFlow.collectAsState(initial = 0L)
+    val joinedRoomIds by userPreferences.joinedRoomIdsFlow.collectAsState(initial = emptySet())
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
@@ -1027,6 +1030,7 @@ fun AuraNavGraph(
             composable(Screen.Home.route) {
                 HomeScreen(
                     profile = currentProfile,
+                    myRoom = findMyRoom(),
                     rooms = rooms,
                     gridState = homeGridState,
                     unreadMessagesCount = unreadChatsCount,
@@ -1037,8 +1041,12 @@ fun AuraNavGraph(
                     onOpenSearch = {
                         navController.navigate(Screen.Search.route)
                     },
-                    onOpenCreateRoom = {
-                        openOrCreateMyRoom()
+                    onOpenCreateOrMyRoom = {
+                        if (findMyRoom() != null) {
+                            navController.navigate(Screen.MyRooms.route)
+                        } else {
+                            openOrCreateMyRoom()
+                        }
                     },
                     onOpenDiscover = {
                         navigateTopTab(Screen.Discover.route)
@@ -1048,6 +1056,37 @@ fun AuraNavGraph(
                     },
                     onOpenProfile = {
                         navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.MyRooms.route) {
+                val myRoom = findMyRoom()
+                val myUid = currentProfile.uid.ifBlank { "1001" }
+                val joinedRooms = remember(rooms, joinedRoomIds, roomModerationMap, myRoom?.id, myUid) {
+                    rooms
+                        .filter { room ->
+                            room.id != myRoom?.id && (
+                                joinedRoomIds.contains(room.id) ||
+                                    roomModerationMap[room.id]?.savedMembers?.any { it.uid == myUid } == true
+                                )
+                        }
+                        .sortedWith(
+                            compareByDescending<LiveRoom> { it.isLive }
+                                .thenByDescending { RoomCatalog.parseListenerCount(it.listenerCount) }
+                        )
+                }
+                MyRoomsScreen(
+                    myRoom = myRoom,
+                    joinedRooms = joinedRooms,
+                    onBack = { navController.popBackStack() },
+                    onCreateRoom = { showCreateRoomSheet = true },
+                    onOpenRoom = { room ->
+                        if (room.id == myRoom?.id) {
+                            openOrCreateMyRoom()
+                        } else {
+                            joinRoomWithChecks(room)
+                        }
                     }
                 )
             }
@@ -1233,7 +1272,6 @@ fun AuraNavGraph(
             composable(Screen.Profile.route) {
                 ProfileScreen(
                     profile = currentProfile,
-                    myRoom = findMyRoom(),
                     themeMode = currentThemeMode,
                     unreadMessagesCount = unreadChatsCount,
                     onThemeModeChange = { newMode ->
@@ -1258,9 +1296,6 @@ fun AuraNavGraph(
                                 edit = true
                             )
                         )
-                    },
-                    onOpenMyRoom = {
-                        openOrCreateMyRoom()
                     },
                     onOpenWealthLevel = {
                         navController.navigate(Screen.WealthLevel.route)
@@ -1632,6 +1667,9 @@ fun AuraNavGraph(
                     },
                     onJoinRoomMember = {
                         val joinedNow = roomController.joinRoomAsMember()
+                        coroutineScope.launch {
+                            userPreferences.addJoinedRoomId(session.room.id)
+                        }
                         Toast.makeText(
                             context,
                             if (joinedNow) {
@@ -1726,6 +1764,39 @@ fun AuraNavGraph(
                             runtimeStr("Room chat cleared", "रूम चैट साफ हो गई"),
                             Toast.LENGTH_SHORT
                         ).show()
+                    },
+                    onSelectWallpaper = { wallpaperUrl ->
+                        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                            val updated = roomController.updateRoomWallpaper(wallpaperUrl)
+                            if (updated != null) {
+                                rooms = rooms.map { if (it.id == updated.id) updated else it }
+                                coroutineScope.launch {
+                                    userPreferences.upsertSavedRoom(updated)
+                                    FirebaseRoomRepository.setRoomWallpaper(
+                                        context = context,
+                                        roomId = updated.id,
+                                        wallpaperUrl = wallpaperUrl
+                                    )
+                                }
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        if (wallpaperUrl.isBlank()) "Default wallpaper applied" else "Room wallpaper updated",
+                                        if (wallpaperUrl.isBlank()) "डिफ़ॉल्ट वॉलपेपर लग गया" else "रूम वॉलपेपर बदल गया"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } else {
+                            Toast.makeText(
+                                context,
+                                runtimeStr(
+                                    "Only Owner or Admin can change room wallpaper",
+                                    "केवल ओनर या एडमिन रूम वॉलपेपर बदल सकते हैं"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     },
                     pendingMentionName = pendingRoomMentionName,
                     onMentionConsumed = { pendingRoomMentionName = null },

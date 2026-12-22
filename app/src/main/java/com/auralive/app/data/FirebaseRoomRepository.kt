@@ -132,6 +132,7 @@ object FirebaseRoomRepository {
             "activeMusicArtist" to room.activeMusicArtist,
             "isMusicActive" to room.isMusicActive,
             "musicStartedBy" to room.musicStartedBy,
+            "wallpaperUrl" to room.wallpaperUrl,
             "adminIds" to moderation.adminIds.toList(),
             "joinedMemberIds" to moderation.joinedMemberIds.toList(),
             "members" to membersPayload,
@@ -233,6 +234,22 @@ object FirebaseRoomRepository {
                 "activeMusicArtist" to artist,
                 "isMusicActive" to isPlaying,
                 "musicStartedBy" to startedBy,
+                "updatedAt" to ServerValue.TIMESTAMP
+            )
+            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun setRoomWallpaper(
+        context: Context,
+        roomId: String,
+        wallpaperUrl: String
+    ) {
+        val db = getDatabase(context) ?: return
+        try {
+            val updates = mapOf<String, Any?>(
+                "wallpaperUrl" to wallpaperUrl,
                 "updatedAt" to ServerValue.TIMESTAMP
             )
             db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
@@ -400,7 +417,8 @@ object FirebaseRoomRepository {
                 activeMusicTitle = child.child("activeMusicTitle").getValue(String::class.java).orEmpty(),
                 activeMusicArtist = child.child("activeMusicArtist").getValue(String::class.java).orEmpty(),
                 isMusicActive = child.child("isMusicActive").getValue(Boolean::class.java) ?: false,
-                musicStartedBy = child.child("musicStartedBy").getValue(String::class.java).orEmpty()
+                musicStartedBy = child.child("musicStartedBy").getValue(String::class.java).orEmpty(),
+                wallpaperUrl = child.child("wallpaperUrl").getValue(String::class.java).orEmpty()
             )
             rooms.add(room)
 

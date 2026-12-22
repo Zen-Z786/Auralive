@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.appStr
 import java.io.File
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
@@ -135,18 +136,24 @@ fun LiveRoomCard(
                     Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .background(colors.error, RoundedCornerShape(50))
+                            .background(
+                                if (room.isLive) colors.error else Color(0x9A0B0614),
+                                RoundedCornerShape(50)
+                            )
                             .padding(horizontal = 8.dp, vertical = 3.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(5.dp)
-                                .background(colors.onGradient, CircleShape)
+                                .background(
+                                    if (room.isLive) colors.onGradient else Color(0xFF94A3B8),
+                                    CircleShape
+                                )
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "LIVE",
+                            text = if (room.isLive) "LIVE" else appStr("OFF", "बंद"),
                             color = colors.onGradient,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -189,7 +196,7 @@ fun LiveRoomCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = room.listenerCount,
+                            text = if (room.isLive) room.listenerCount else "0",
                             color = colors.onGradient,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold

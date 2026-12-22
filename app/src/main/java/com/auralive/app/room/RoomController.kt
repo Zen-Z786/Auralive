@@ -741,9 +741,17 @@ class RoomController(
                 activeMusicTitle = remoteRoom.activeMusicTitle,
                 activeMusicArtist = remoteRoom.activeMusicArtist,
                 isMusicActive = remoteRoom.isMusicActive,
-                musicStartedBy = remoteRoom.musicStartedBy
+                musicStartedBy = remoteRoom.musicStartedBy,
+                wallpaperUrl = remoteRoom.wallpaperUrl
             )
         )
+    }
+
+    fun updateRoomWallpaper(wallpaperUrl: String): LiveRoom? {
+        val current = _session.value ?: return null
+        val updatedRoom = current.room.copy(wallpaperUrl = wallpaperUrl)
+        _session.value = current.copy(room = updatedRoom)
+        return updatedRoom
     }
 
     fun updateRoomMusic(

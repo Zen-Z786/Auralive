@@ -144,6 +144,7 @@ class UserPreferences(private val context: Context) {
         val MY_GIFT_ACTIVITY_SCORE = stringPreferencesKey("my_gift_activity_score")
         val MY_ROOM_ID = stringPreferencesKey("my_room_id")
         val SAVED_ROOMS_JSON = stringPreferencesKey("saved_rooms_json")
+        val JOINED_ROOM_IDS = stringSetPreferencesKey("joined_room_ids")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -171,6 +172,10 @@ class UserPreferences(private val context: Context) {
     val savedRoomsFlow: Flow<List<LiveRoom>> = context.auraDataStore.data.map { prefs ->
         val rawJson = prefs[Keys.SAVED_ROOMS_JSON] ?: return@map emptyList()
         decodeSavedRooms(rawJson)
+    }
+
+    val joinedRoomIdsFlow: Flow<Set<String>> = context.auraDataStore.data.map { prefs ->
+        prefs[Keys.JOINED_ROOM_IDS] ?: emptySet()
     }
 
     val walletHistoryFlow: Flow<List<WalletTransaction>> = context.auraDataStore.data.map { prefs ->
@@ -756,6 +761,14 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun addJoinedRoomId(roomId: String) {
+        if (roomId.isBlank()) return
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.JOINED_ROOM_IDS] ?: emptySet()
+            prefs[Keys.JOINED_ROOM_IDS] = current + roomId
+        }
+    }
+
     suspend fun clearSession() {
         context.auraDataStore.edit { prefs ->
             prefs.remove(Keys.IS_LOGGED_IN)
@@ -796,6 +809,7 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.MY_GIFT_ACTIVITY_SCORE)
             prefs.remove(Keys.MY_ROOM_ID)
             prefs.remove(Keys.SAVED_ROOMS_JSON)
+            prefs.remove(Keys.JOINED_ROOM_IDS)
         }
     }
 
@@ -1068,6 +1082,7 @@ class UserPreferences(private val context: Context) {
                     put("micPermission", r.micPermission)
                     put("isPrivateRoom", r.isPrivateRoom)
                     put("hostFrameId", r.hostFrameId ?: "")
+                    put("wallpaperUrl", r.wallpaperUrl)
                 }
             )
         }
@@ -1109,7 +1124,8 @@ class UserPreferences(private val context: Context) {
                             seatPermission = o.optString("seatPermission", "Everyone"),
                             micPermission = o.optString("micPermission", "Everyone"),
                             isPrivateRoom = o.optBoolean("isPrivateRoom", false),
-                            hostFrameId = o.optString("hostFrameId", "").ifBlank { null }
+                            hostFrameId = o.optString("hostFrameId", "").ifBlank { null },
+                            wallpaperUrl = o.optString("wallpaperUrl", "")
                         )
                     )
                 }

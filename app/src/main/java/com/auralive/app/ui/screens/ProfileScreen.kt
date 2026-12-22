@@ -34,7 +34,6 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
@@ -70,7 +69,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AppThemeMode
-import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
@@ -91,7 +89,6 @@ import com.auralive.app.ui.theme.AuraTheme
 @Composable
 fun ProfileScreen(
     profile: UserProfile,
-    myRoom: LiveRoom?,
     themeMode: AppThemeMode,
     unreadMessagesCount: Int,
     onThemeModeChange: (AppThemeMode) -> Unit,
@@ -99,7 +96,6 @@ fun ProfileScreen(
     onDiscoverClick: () -> Unit,
     onMessagesClick: () -> Unit,
     onEditProfile: () -> Unit,
-    onOpenMyRoom: () -> Unit,
     onOpenWealthLevel: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenVip: () -> Unit,
@@ -377,13 +373,6 @@ fun ProfileScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                MyRoomCard(
-                    myRoom = myRoom,
-                    onClick = onOpenMyRoom
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-
                 // Shortcut Grid Card: Shop, Backpack, Data Center, Family + Settings
                 GlassCard(
                     cornerRadius = 20.dp,
@@ -562,106 +551,6 @@ private fun CompactVipCard(
                     contentDescription = "VIP",
                     tint = colors.onGradient,
                     modifier = Modifier.size(19.dp)
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MyRoomCard(
-    myRoom: LiveRoom?,
-    onClick: () -> Unit
-) {
-    val colors = AuraTheme.colors
-    GlassCard(
-        cornerRadius = 20.dp,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onClick),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            brush = AuraHorizontalBrush,
-                            shape = RoundedCornerShape(14.dp)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MeetingRoom,
-                        contentDescription = "My Room",
-                        tint = colors.onGradient,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = appStr("My Room", "मेरा रूम"),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.textPrimary
-                        )
-                        if (myRoom?.isLive == true) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(Color(0xFF22C55E), CircleShape)
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = if (myRoom != null) {
-                            "${myRoom.name} • UID: ${myRoom.uid}"
-                        } else {
-                            appStr(
-                                "Create your permanent voice room",
-                                "अपना स्थायी वॉइस रूम बनाएं"
-                            )
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textSecondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(AuraHorizontalBrush)
-                    .clickable(onClick = onClick)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (myRoom != null) {
-                        appStr("Enter My Room", "मेरे रूम में जाएं")
-                    } else {
-                        appStr("Create Room", "रूम बनाएं")
-                    },
-                    color = colors.onGradient,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    softWrap = false
                 )
             }
         }

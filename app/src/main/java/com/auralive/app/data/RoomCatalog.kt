@@ -46,7 +46,8 @@ data class LiveRoom(
     val activeMusicTitle: String = "",
     val activeMusicArtist: String = "",
     val isMusicActive: Boolean = false,
-    val musicStartedBy: String = ""
+    val musicStartedBy: String = "",
+    val wallpaperUrl: String = ""
 )
 
 data class DiscoverUser(
@@ -152,6 +153,20 @@ object RoomCatalog {
                 if (k % 1.0 == 0.0) "${k.toInt()}K" else String.format("%.1fK", k)
             }
             else -> count.toString()
+        }
+    }
+
+    fun parseListenerCount(raw: String): Long {
+        val clean = raw.trim().uppercase()
+        if (clean.isEmpty()) return 0L
+        return if (clean.endsWith("K")) {
+            val num = clean.dropLast(1).toDoubleOrNull() ?: 0.0
+            (num * 1000.0).toLong()
+        } else if (clean.endsWith("M")) {
+            val num = clean.dropLast(1).toDoubleOrNull() ?: 0.0
+            (num * 1_000_000.0).toLong()
+        } else {
+            clean.filter { it.isDigit() }.toLongOrNull() ?: 0L
         }
     }
 }

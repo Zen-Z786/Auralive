@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Search
@@ -78,6 +79,8 @@ import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomController
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.data.appStr
@@ -100,12 +103,13 @@ import kotlinx.coroutines.launch
 fun HomeScreen(
     profile: UserProfile,
     rooms: List<LiveRoom>,
+    myRoom: LiveRoom?,
     gridState: LazyGridState,
     unreadMessagesCount: Int,
     onRefreshRooms: () -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenCreateRoom: () -> Unit,
+    onOpenCreateOrMyRoom: () -> Unit,
     onOpenDiscover: () -> Unit,
     onOpenMessages: () -> Unit,
     onOpenProfile: () -> Unit
@@ -117,13 +121,27 @@ fun HomeScreen(
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
     var isRefreshing by remember { mutableStateOf(false) }
 
-    val filteredRooms = remember(rooms, selectedCategory) {
-        rooms.filter { room ->
-            room.isLive && (
-                selectedCategory == "All" ||
-                    room.category.equals(selectedCategory, ignoreCase = true)
-                )
-        }
+    val filteredRooms = remember(rooms, selectedCategory, profile.uid) {
+        rooms
+            .filter { room ->
+                val isOwner = room.ownerId == RoomController.LOCAL_USER_ID ||
+                    room.ownerUid == profile.uid
+                (!room.isPrivateRoom || isOwner) && (
+                    selectedCategory == "All" ||
+                        room.category.equals(selectedCategory, ignoreCase = true)
+                    )
+            }
+            .sortedWith(
+                compareByDescending<LiveRoom> { it.isLive }
+                    .thenByDescending {
+                        if (it.isLive) {
+                            RoomCatalog.parseListenerCount(it.listenerCount).coerceAtLeast(1L)
+                        } else {
+                            0L
+                        }
+                    }
+                    .thenByDescending { it.isUserCreated }
+            )
     }
 
     Scaffold(
@@ -148,6 +166,7 @@ fun HomeScreen(
             ) {
                 HomeTopBar(
                     diamonds = profile.diamonds,
+                    hasMyRoom = myRoom != null,
                     onSearchClick = onOpenSearch,
                     onNotificationClick = {
                         Toast.makeText(
@@ -166,7 +185,7 @@ fun HomeScreen(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
-                    onCreateRoomClick = onOpenCreateRoom
+                    onRoomButtonClick = onOpenCreateOrMyRoom
                 )
 
                 PullToRefreshBox(
@@ -251,10 +270,11 @@ fun HomeScreen(
 @Composable
 private fun HomeTopBar(
     diamonds: Int,
+    hasMyRoom: Boolean,
     onSearchClick: () -> Unit,
     onNotificationClick: () -> Unit,
     onDiamondsClick: () -> Unit,
-    onCreateRoomClick: () -> Unit
+    onRoomButtonClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
 
@@ -281,11 +301,11 @@ private fun HomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Create Room Button in Top Bar
+            // Room / My Room Button in Top Bar
             Surface(
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onCreateRoomClick),
+                    .clickable(onClick = onRoomButtonClick),
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent
             ) {
@@ -296,14 +316,22 @@ private fun HomeTopBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = "Create Room",
+                        imageVector = if (hasMyRoom) Icons.Rounded.MeetingRoom else Icons.Rounded.Add,
+                        contentDescription = if (hasMyRoom) {
+                            appStr("My Room", "मेरा रूम")
+                        } else {
+                            appStr("Create Room", "रूम बनाएं")
+                        },
                         tint = colors.onGradient,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(2.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = "Room",
+                        text = if (hasMyRoom) {
+                            appStr("My Room", "मेरा रूम")
+                        } else {
+                            appStr("Rooms", "रूम्स")
+                        },
                         color = colors.onGradient,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold

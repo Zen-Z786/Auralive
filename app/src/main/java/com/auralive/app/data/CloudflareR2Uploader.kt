@@ -21,6 +21,13 @@ data class R2UploadResult(
     val message: String? = null
 )
 
+data class RoomWallpaper(
+    val key: String,
+    val name: String,
+    val url: String,
+    val size: Long = 0L
+)
+
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
@@ -129,6 +136,42 @@ object CloudflareR2Uploader {
                     )
                 )
             }
+        }
+    }
+
+    suspend fun fetchRoomWallpapers(
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<RoomWallpaper> = withContext(Dispatchers.IO) {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/wallpapers"
+        return@withContext try {
+            val request = Request.Builder()
+                .url(cleanEndpoint)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val raw = resp.body?.string().orEmpty()
+                val json = JSONObject(raw)
+                val arr = json.optJSONArray("wallpapers") ?: return@withContext emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val url = o.optString("url")
+                        if (url.isNotBlank()) {
+                            add(
+                                RoomWallpaper(
+                                    key = o.optString("key"),
+                                    name = o.optString("name", "Wallpaper ${i + 1}"),
+                                    url = url,
+                                    size = o.optLong("size", 0L)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 }

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -77,6 +78,7 @@ import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
@@ -85,6 +87,7 @@ import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Weekend
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -105,6 +108,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -126,6 +130,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -141,11 +146,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
 import com.auralive.app.audio.LocalSong
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
+import com.auralive.app.data.RoomWallpaper
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
 import com.auralive.app.room.RoomChatMessage
@@ -227,6 +235,7 @@ fun RoomScreen(
     onMinimizeRoom: () -> Unit,
     onLeaveRoom: () -> Unit,
     onClearRoomChat: () -> Unit = {},
+    onSelectWallpaper: (String) -> Unit = {},
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
@@ -253,6 +262,7 @@ fun RoomScreen(
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
+    var showWallpaperSheet by remember { mutableStateOf(false) }
     var showAudienceSheet by remember { mutableStateOf(false) }
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
     var showMinimizeConfirm by remember { mutableStateOf(false) }
@@ -359,6 +369,15 @@ fun RoomScreen(
                     showBottomMenuSheet = false
                     onClearRoomChat()
                 }
+            ),
+            RoomMenuAction(
+                id = "wallpaper",
+                label = if (currentLang == AppLanguage.HINDI) "वॉलपेपर" else "Wallpaper",
+                iconRes = R.drawable.ic_wallpaper,
+                onClick = {
+                    showBottomMenuSheet = false
+                    showWallpaperSheet = true
+                }
             )
         )
     }
@@ -372,24 +391,40 @@ fun RoomScreen(
                 rootSizePx = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
             }
     ) {
-        // Starry night sky + subtle castle silhouette matching reference wallpaper
-        RoomNightCastleBackdrop(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(
-                    if (showChatInput) {
-                        Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            showChatInput = false
-                            keyboardController?.hide()
-                        }
-                    } else {
-                        Modifier
+        // Starry night sky or custom room wallpaper
+        val backdropModifier = Modifier
+            .fillMaxSize()
+            .then(
+                if (showChatInput) {
+                    Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) {
+                        showChatInput = false
+                        keyboardController?.hide()
                     }
+                } else {
+                    Modifier
+                }
+            )
+        val activeWallpaperUrl = session.room.wallpaperUrl.trim()
+        if (activeWallpaperUrl.isNotEmpty()) {
+            Box(modifier = backdropModifier) {
+                AsyncImage(
+                    model = activeWallpaperUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
-        )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.25f))
+                )
+            }
+        } else {
+            RoomNightCastleBackdrop(modifier = backdropModifier)
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -1201,6 +1236,17 @@ fun RoomScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
+    }
+
+    if (showWallpaperSheet) {
+        RoomWallpaperSheet(
+            currentWallpaperUrl = session.room.wallpaperUrl,
+            onSelectWallpaper = { url ->
+                showWallpaperSheet = false
+                onSelectWallpaper(url)
+            },
+            onDismiss = { showWallpaperSheet = false }
+        )
     }
 
     // Room Users List Sheet (when tapping top-right user count pill)
@@ -2558,5 +2604,203 @@ private fun RoomControlIconButton(
             tint = tint,
             modifier = Modifier.size(18.dp)
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RoomWallpaperSheet(
+    currentWallpaperUrl: String,
+    onSelectWallpaper: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    var wallpapers by remember { mutableStateOf<List<RoomWallpaper>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(reloadTick) {
+        isLoading = true
+        wallpapers = CloudflareR2Uploader.fetchRoomWallpapers()
+        isLoading = false
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+        contentColor = colors.textPrimary
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = appStr("Room Wallpaper", "रूम वॉलपेपर"),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = appStr(
+                            "Choose room background from Cloudflare R2",
+                            "Cloudflare R2 से रूम बैकग्राउंड चुनें"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+                IconButton(onClick = { reloadTick++ }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = appStr("Refresh", "रिफ्रेश"),
+                        tint = colors.accentPink
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            if (isLoading) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(color = colors.accentPink)
+                }
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 380.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item(key = "default_wallpaper") {
+                    val isSelected = currentWallpaperUrl.isBlank()
+                    WallpaperOptionCard(
+                        title = appStr("Default", "डिफ़ॉल्ट"),
+                        isSelected = isSelected,
+                        onClick = { onSelectWallpaper("") }
+                    ) {
+                        RoomNightCastleBackdrop(modifier = Modifier.fillMaxSize())
+                    }
+                }
+
+                items(wallpapers, key = { it.key }) { wp ->
+                    val isSelected = currentWallpaperUrl.trim() == wp.url.trim()
+                    val displayName = wp.name.substringBeforeLast('.').ifBlank { wp.name }
+                    WallpaperOptionCard(
+                        title = displayName,
+                        isSelected = isSelected,
+                        onClick = { onSelectWallpaper(wp.url) }
+                    ) {
+                        AsyncImage(
+                            model = wp.url,
+                            contentDescription = displayName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+
+            if (!isLoading && wallpapers.isEmpty()) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = appStr(
+                        "No custom wallpapers uploaded yet. Upload images to Cloudflare R2 (auralive-media / wallpapers folder).",
+                        "अभी कोई कस्टम वॉलपेपर अपलोड नहीं है। Cloudflare R2 के auralive-media / wallpapers फ़ोल्डर में इमेज अपलोड करें।"
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textSecondary
+                )
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun WallpaperOptionCard(
+    title: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    previewContent: @Composable () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val borderBrush = if (isSelected) {
+        AuraHorizontalBrush
+    } else {
+        Brush.linearGradient(listOf(colors.cardBorder, colors.cardBorder))
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(0.78f)
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                width = if (isSelected) 2.5.dp else 1.dp,
+                brush = borderBrush,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        previewContent()
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))
+                    )
+                )
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        if (isSelected) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(8.dp)
+                    .size(24.dp)
+                    .background(AuraPrimaryBrush, CircleShape)
+                    .border(1.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
     }
 }
