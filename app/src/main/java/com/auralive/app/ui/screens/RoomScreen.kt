@@ -158,11 +158,16 @@ import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.sin
 
-private val RoyalRoomBg = Color(0xFF0D0A14)
-private val RoyalGlassSurface = Color(0xFF1A1426)
-private val RoyalGold = Color(0xFFD4AF37)
-private val RoyalGoldLight = Color(0xFFF3D574)
-private val RoyalMicRed = Color(0xFFEF4444)
+private val NightSkyTop = Color(0xFF070C15)
+private val NightSkyMid = Color(0xFF0B1423)
+private val NightSkyBottom = Color(0xFF080E18)
+private val GlassPillDark = Color(0x9A101826)
+private val GlassBorderSubtle = Color(0x28FFFFFF)
+private val SeatGreenRing = Color(0xFF4ADE80)
+private val SeatGreenGlow = Color(0xFF22C55E)
+private val SeatGoldSofa = Color(0xFFFACC15)
+private val SeatDarkFill = Color(0xAA0C1718)
+private val MicOffRed = Color(0xFFEF4444)
 
 private data class RoomMenuAction(
     val id: String,
@@ -309,26 +314,14 @@ fun RoomScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(RoyalRoomBg)
+            .background(NightSkyTop)
             .onGloballyPositioned { coords ->
                 rootOriginInRoot = coords.positionInRoot()
                 rootSizePx = Size(coords.size.width.toFloat(), coords.size.height.toFloat())
             }
     ) {
-        // Very subtle top Royal gold ambient shimmer
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        RoyalGold.copy(alpha = 0.14f),
-                        RoyalGold.copy(alpha = 0.04f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.06f),
-                    radius = size.width * 0.95f
-                )
-            )
-        }
+        // Starry night sky + subtle castle silhouette matching reference wallpaper
+        RoomNightCastleBackdrop(modifier = Modifier.fillMaxSize())
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -336,210 +329,209 @@ fun RoomScreen(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Top Royal Dark Glass Header Bar with thin Gold bottom line
+            // Compact Floating Pill Header (no full-width header slab or divider line)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(RoyalGlassSurface.copy(alpha = 0.94f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    // Left: Compact Dark Translucent Pill (Room Photo + Marquee Name + UID + Join pill)
+                    Surface(
+                        modifier = Modifier.weight(1f, fill = false),
+                        shape = RoundedCornerShape(50),
+                        color = GlassPillDark,
+                        border = BorderStroke(0.7.dp, GlassBorderSubtle)
                     ) {
-                        // Left Side: Clickable Room Photo (Gold ring) + Marquee Room Name (White) + Room UID (Soft Gold)
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable { showHeaderInfoSheet = true }
-                                .padding(end = 6.dp, top = 2.dp, bottom = 2.dp),
+                            modifier = Modifier.padding(start = 5.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
+                            Row(
                                 modifier = Modifier
-                                    .size(42.dp)
-                                    .border(1.8.dp, RoyalGold, CircleShape)
-                                    .padding(2.dp),
-                                contentAlignment = Alignment.Center
+                                    .weight(1f, fill = false)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { showHeaderInfoSheet = true }
+                                    .padding(end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 RoomCirclePhoto(
                                     photoPath = room.photoPath,
                                     gradientIndex = room.gradientIndex,
                                     emoji = room.emoji,
-                                    size = 38.dp
+                                    size = 34.dp
                                 )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = room.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.basicMarquee(
-                                        iterations = Int.MAX_VALUE,
-                                        initialDelayMillis = 1000,
-                                        velocity = 34.dp
-                                    )
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f, fill = false)) {
                                     Text(
-                                        text = "UID: ${room.uid}",
-                                        color = RoyalGoldLight,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        text = room.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
                                         maxLines = 1,
-                                        softWrap = false
-                                    )
-                                    if (room.hasPassword) {
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                        Icon(
-                                            imageVector = Icons.Rounded.Lock,
-                                            contentDescription = "Locked",
-                                            tint = RoyalGold,
-                                            modifier = Modifier.size(11.dp)
+                                        softWrap = false,
+                                        modifier = Modifier.basicMarquee(
+                                            iterations = Int.MAX_VALUE,
+                                            initialDelayMillis = 1000,
+                                            velocity = 34.dp
                                         )
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "UID:${room.uid}",
+                                            color = Color.White.copy(alpha = 0.72f),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                        if (room.hasPassword) {
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = "Locked",
+                                                tint = SeatGoldSofa,
+                                                modifier = Modifier.size(10.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        // Separate + Join / Joined pill button (Dark pill, Gold border, White text/icon)
-                        Surface(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onJoinRoomMember() },
-                            shape = RoundedCornerShape(50),
-                            color = RoyalGlassSurface,
-                            border = BorderStroke(1.dp, RoyalGold)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (isJoinedMember) Icons.Rounded.Check else Icons.Rounded.Add,
-                                    contentDescription = if (isJoinedMember) "Joined" else "Join",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = if (isJoinedMember) "Joined" else "Join",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        // Top Right: Minimize + Exit X (Dark circle, Gold border, White icon)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
+                            // + Join / Joined badge inside right end of header pill
+                            Surface(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(RoyalGlassSurface)
-                                    .border(1.dp, RoyalGold, CircleShape)
-                                    .clickable(onClick = onMinimizeRoom),
-                                contentAlignment = Alignment.Center
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { onJoinRoomMember() },
+                                shape = RoundedCornerShape(50),
+                                color = if (isJoinedMember) {
+                                    Color(0x33FFFFFF)
+                                } else {
+                                    Color(0xCCEC4899)
+                                }
                             ) {
-                                MinimizeArrowsIcon(
-                                    tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(RoyalGlassSurface)
-                                    .border(1.dp, RoyalGold, CircleShape)
-                                    .clickable(onClick = onLeaveRoom),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Exit Room",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (isJoinedMember) Icons.Rounded.Check else Icons.Rounded.Add,
+                                        contentDescription = if (isJoinedMember) "Joined" else "Join",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    Text(
+                                        text = if (isJoinedMember) "Joined" else "Join",
+                                        color = Color.White,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
 
-                    // Sub-row under Header: Room Topic/Seats tag on left, Audience Pill on right
+                    // Right: Floating Circular Translucent Action Buttons (Minimize + Exit X)
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = RoyalGlassSurface,
-                            border = BorderStroke(0.8.dp, RoyalGold.copy(alpha = 0.45f))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(GlassPillDark)
+                                .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                .clickable(onClick = onMinimizeRoom),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
-                                color = Color.White.copy(alpha = 0.90f),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            MinimizeArrowsIcon(
+                                tint = Color.White,
+                                modifier = Modifier.size(16.dp)
                             )
                         }
 
-                        // Compact Audience Pill (Dark, Gold border, White icon & count)
-                        Surface(
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { showAudienceSheet = true },
-                            shape = RoundedCornerShape(50),
-                            color = RoyalGlassSurface,
-                            border = BorderStroke(1.dp, RoyalGold)
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(GlassPillDark)
+                                .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                .clickable(onClick = onLeaveRoom),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Groups,
-                                    contentDescription = "Audience",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = session.audience.size.toString(),
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Exit Room",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = RoyalGold)
+
+                Spacer(modifier = Modifier.height(7.dp))
+
+                // Sub-row under Header Pill: Room Category/Seats pill on left, Audience Pill on right
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = GlassPillDark,
+                        border = BorderStroke(0.6.dp, GlassBorderSubtle)
+                    ) {
+                        Text(
+                            text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
+                            color = Color.White.copy(alpha = 0.86f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    // Compact Audience Pill
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showAudienceSheet = true },
+                        shape = RoundedCornerShape(50),
+                        color = GlassPillDark,
+                        border = BorderStroke(0.6.dp, GlassBorderSubtle)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Groups,
+                                contentDescription = "Audience",
+                                tint = Color.White,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = session.audience.size.toString(),
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
             }
 
             // Middle Stage: Transparent Seats (no card box) + Transparent Chat filling space down to Footer Icons
@@ -598,9 +590,28 @@ fun RoomScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
-                // Transparent Room Chat below seats and above footer icons (no card box)
+                // Subtle Chat label with green underline matching reference screenshot
+                Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                    Text(
+                        text = "Chat",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(18.dp)
+                            .height(2.5.dp)
+                            .background(SeatGreenRing, RoundedCornerShape(50))
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Transparent Room Chat below seats and above footer icons
                 LazyColumn(
                     state = chatListState,
                     modifier = Modifier
@@ -793,69 +804,56 @@ fun RoomScreen(
                 }
             }
 
-            // Royal Pill Footer Bar containing Chat, Mic, Speaker, Gift, Menu
-            Box(
+            // Floating Dark Translucent Circular Footer Icons (matching reference screenshot)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(50),
-                    color = RoyalGlassSurface.copy(alpha = 0.94f),
-                    border = BorderStroke(1.dp, RoyalGold.copy(alpha = 0.50f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RoomControlIconButton(
-                            icon = Icons.Rounded.ChatBubbleOutline,
-                            label = "Chat",
-                            isActive = showChatInput,
-                            onClick = { showChatInput = !showChatInput }
-                        )
-                        RoomControlIconButton(
-                            icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                            label = "Mic",
-                            isActive = isMyMicOn,
-                            isDestructive = !isMyMicOn,
-                            onClick = onToggleMic
-                        )
-                        RoomControlIconButton(
-                            icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                            label = "Speaker",
-                            isActive = isSpeakerOn,
-                            onClick = onToggleSpeaker
-                        )
-                        Box(
-                            modifier = Modifier.onGloballyPositioned { coords ->
-                                val pos = coords.positionInRoot()
-                                giftButtonCenterInRoot = Offset(
-                                    x = pos.x + coords.size.width / 2f,
-                                    y = pos.y + coords.size.height / 2f
-                                )
-                            }
-                        ) {
-                            RoomControlIconButton(
-                                icon = Icons.Rounded.CardGiftcard,
-                                label = "Gift",
-                                isActive = false,
-                                onClick = onOpenGift
-                            )
-                        }
-                        // 4-square (2x2) Menu button
-                        RoomGridMenuButton(
-                            label = "Menu",
-                            isActive = showBottomMenuSheet,
-                            onClick = { showBottomMenuSheet = true }
+                RoomControlIconButton(
+                    icon = Icons.Rounded.ChatBubbleOutline,
+                    label = "Chat",
+                    isActive = showChatInput,
+                    onClick = { showChatInput = !showChatInput }
+                )
+                RoomControlIconButton(
+                    icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                    label = "Mic",
+                    isActive = isMyMicOn,
+                    isDestructive = !isMyMicOn,
+                    onClick = onToggleMic
+                )
+                RoomControlIconButton(
+                    icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                    label = "Speaker",
+                    isActive = isSpeakerOn,
+                    onClick = onToggleSpeaker
+                )
+                Box(
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val pos = coords.positionInRoot()
+                        giftButtonCenterInRoot = Offset(
+                            x = pos.x + coords.size.width / 2f,
+                            y = pos.y + coords.size.height / 2f
                         )
                     }
+                ) {
+                    RoomControlIconButton(
+                        icon = Icons.Rounded.CardGiftcard,
+                        label = "Gift",
+                        isActive = false,
+                        isHighlightedCenter = true,
+                        onClick = onOpenGift
+                    )
                 }
+                // 4-square (2x2) Menu button
+                RoomGridMenuButton(
+                    label = "Menu",
+                    isActive = showBottomMenuSheet,
+                    onClick = { showBottomMenuSheet = true }
+                )
             }
         }
 
@@ -1774,21 +1772,21 @@ private fun RoomMicSeatItem(
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
-                // Layer 1 (bottom): Profile photo with 2.dp Royal Gold ring, Layer 2 (above photo): SVGA Frame overlay
+                // Layer 1 (bottom): Profile photo cleanly framed, Layer 2 (above photo): SVGA Frame overlay
                 AvatarWithFrame(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
                     svgaSource = frameAssetName,
                     size = avatarBoxSize,
                     frameColors = frameColors,
-                    photoBorderWidth = 2.dp,
-                    photoBorderColor = RoyalGold
+                    photoBorderWidth = 1.5.dp,
+                    photoBorderColor = Color.White.copy(alpha = 0.85f)
                 )
 
                 if (occupant.role != RoomRole.MEMBER) {
                     Text(
                         text = if (occupant.role == RoomRole.OWNER) "👑 HOST" else "ADM",
-                        color = if (occupant.role == RoomRole.OWNER) RoyalRoomBg else Color.White,
+                        color = if (occupant.role == RoomRole.OWNER) Color(0xFF0B1423) else Color.White,
                         fontSize = if (compactMode) 7.sp else 8.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier
@@ -1797,15 +1795,15 @@ private fun RoomMicSeatItem(
                             .zIndex(2f)
                             .background(
                                 brush = if (occupant.role == RoomRole.OWNER) {
-                                    Brush.horizontalGradient(listOf(RoyalGoldLight, RoyalGold))
+                                    Brush.horizontalGradient(listOf(SeatGoldSofa, Color(0xFFF59E0B)))
                                 } else {
-                                    Brush.linearGradient(listOf(RoyalGlassSurface, RoyalGlassSurface))
+                                    Brush.linearGradient(listOf(GlassPillDark, GlassPillDark))
                                 },
                                 shape = RoundedCornerShape(50)
                             )
                             .then(
                                 if (occupant.role != RoomRole.OWNER) {
-                                    Modifier.border(0.8.dp, RoyalGold, RoundedCornerShape(50))
+                                    Modifier.border(0.8.dp, SeatGreenRing, RoundedCornerShape(50))
                                 } else {
                                     Modifier
                                 }
@@ -1822,8 +1820,8 @@ private fun RoomMicSeatItem(
                             .offset(y = 2.dp)
                             .zIndex(3f)
                             .size(micBadgeSize)
-                            .background(RoyalGlassSurface, CircleShape)
-                            .border(1.2.dp, RoyalGold, CircleShape),
+                            .background(NightSkyMid, CircleShape)
+                            .border(1.2.dp, SeatGreenRing, CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         MicLiquidWaveIcon(
@@ -1844,13 +1842,13 @@ private fun RoomMicSeatItem(
                     )
                 }
             } else {
-                // Empty seat: exact same circle diameter as seated user's photo, #1A1426 fill, thin #D4AF37 border, smaller shimmering gold sofa centered
+                // Empty seat: exact same circle diameter as seated user photo, dark translucent fill + glowing green ring + golden sofa centered
                 Box(
                     modifier = Modifier
                         .size(emptyCircleSize)
                         .clip(CircleShape)
-                        .background(RoyalGlassSurface)
-                        .border(1.dp, RoyalGold, CircleShape),
+                        .background(SeatDarkFill)
+                        .border(1.6.dp, SeatGreenRing, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -1859,7 +1857,7 @@ private fun RoomMicSeatItem(
                             .background(
                                 Brush.radialGradient(
                                     colors = listOf(
-                                        RoyalGold.copy(alpha = if (seat.isLocked) 0.08f else 0.22f),
+                                        SeatGreenGlow.copy(alpha = if (seat.isLocked) 0.06f else 0.22f),
                                         Color.Transparent
                                     )
                                 )
@@ -1867,8 +1865,8 @@ private fun RoomMicSeatItem(
                     )
                     Icon(
                         imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
-                        contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Royal Seat",
-                        tint = if (seat.isLocked) RoyalGold.copy(alpha = 0.50f) else RoyalGoldLight,
+                        contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
+                        tint = if (seat.isLocked) Color.White.copy(alpha = 0.50f) else SeatGoldSofa,
                         modifier = Modifier.size(if (compactMode) 19.dp else 24.dp)
                     )
                 }
@@ -1880,19 +1878,15 @@ private fun RoomMicSeatItem(
         Text(
             text = occupant?.name?.split(" ")?.firstOrNull() ?: "No.${seat.seatNumber}",
             fontSize = if (compactMode) 10.sp else 12.sp,
-            color = if (occupant != null) Color.White else Color.White.copy(alpha = 0.72f),
-            fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Normal,
-            style = if (occupant != null) {
-                TextStyle(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.92f),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 4f
-                    )
+            color = if (occupant != null) Color.White else Color.White.copy(alpha = 0.84f),
+            fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Medium,
+            style = TextStyle(
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.85f),
+                    offset = Offset(0f, 1.5f),
+                    blurRadius = 4f
                 )
-            } else {
-                TextStyle.Default
-            },
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
@@ -2041,22 +2035,131 @@ private fun MinimizeArrowsIcon(
 }
 
 @Composable
+private fun RoomNightCastleBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Deep blue-black starry night sky gradient
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(NightSkyTop, NightSkyMid, NightSkyBottom)
+            )
+        )
+
+        // Subtle stars in sky
+        val starCoords = listOf(
+            0.08f to 0.08f, 0.22f to 0.06f, 0.37f to 0.12f, 0.54f to 0.07f,
+            0.71f to 0.11f, 0.88f to 0.09f, 0.15f to 0.18f, 0.44f to 0.21f,
+            0.66f to 0.19f, 0.92f to 0.23f, 0.05f to 0.31f, 0.29f to 0.29f,
+            0.52f to 0.34f, 0.78f to 0.31f, 0.18f to 0.42f, 0.85f to 0.44f,
+            0.34f to 0.48f, 0.63f to 0.46f
+        )
+        starCoords.forEachIndexed { idx, (fx, fy) ->
+            val r = if (idx % 3 == 0) 1.7.dp.toPx() else 1.0.dp.toPx()
+            val alpha = if (idx % 2 == 0) 0.55f else 0.28f
+            drawCircle(
+                color = Color(0xFFDBEAFE).copy(alpha = alpha),
+                radius = r,
+                center = Offset(w * fx, h * fy)
+            )
+        }
+
+        // Subtle night castle silhouette centered in lower half (low contrast for text/SVGA clarity)
+        val castleColor = Color(0xFF131F33).copy(alpha = 0.78f)
+        val castleDeep = Color(0xFF0E1727).copy(alpha = 0.88f)
+        val baseTop = h * 0.67f
+        val centerX = w * 0.50f
+
+        // Center tall spire + tower
+        val spirePath = Path().apply {
+            moveTo(centerX, h * 0.40f)
+            lineTo(centerX - w * 0.055f, h * 0.51f)
+            lineTo(centerX + w * 0.055f, h * 0.51f)
+            close()
+        }
+        drawPath(spirePath, castleColor)
+        drawRect(
+            color = castleColor,
+            topLeft = Offset(centerX - w * 0.048f, h * 0.51f),
+            size = Size(w * 0.096f, h * 0.31f)
+        )
+
+        // Left and right flanking towers
+        drawRect(
+            color = castleDeep,
+            topLeft = Offset(centerX - w * 0.22f, h * 0.59f),
+            size = Size(w * 0.11f, h * 0.24f)
+        )
+        drawRect(
+            color = castleDeep,
+            topLeft = Offset(centerX + w * 0.11f, h * 0.59f),
+            size = Size(w * 0.11f, h * 0.24f)
+        )
+
+        // Main keep wall
+        drawRect(
+            color = castleColor,
+            topLeft = Offset(centerX - w * 0.26f, baseTop),
+            size = Size(w * 0.52f, h * 0.16f)
+        )
+
+        // Soft warm dimly glowing castle windows
+        val winColor = Color(0xFFFACC15).copy(alpha = 0.18f)
+        listOf(
+            Offset(centerX - 6.dp.toPx(), h * 0.56f),
+            Offset(centerX + 3.dp.toPx(), h * 0.56f),
+            Offset(centerX - 4.dp.toPx(), h * 0.62f),
+            Offset(centerX - w * 0.17f, h * 0.64f),
+            Offset(centerX + w * 0.15f, h * 0.64f),
+            Offset(centerX - w * 0.11f, h * 0.72f),
+            Offset(centerX + w * 0.09f, h * 0.72f)
+        ).forEach { pos ->
+            drawRect(
+                color = winColor,
+                topLeft = pos,
+                size = Size(4.dp.toPx(), 8.dp.toPx())
+            )
+        }
+
+        // Subtle dark lake reflection bridge at bottom
+        val bridgePath = Path().apply {
+            moveTo(centerX - w * 0.06f, h * 0.83f)
+            lineTo(centerX + w * 0.06f, h * 0.83f)
+            lineTo(centerX + w * 0.15f, h)
+            lineTo(centerX - w * 0.15f, h)
+            close()
+        }
+        drawPath(
+            path = bridgePath,
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0xFF19273D).copy(alpha = 0.45f), Color.Transparent),
+                startY = h * 0.83f,
+                endY = h
+            )
+        )
+    }
+}
+
+@Composable
 private fun RoomGridMenuButton(
     label: String,
     isActive: Boolean,
     onClick: () -> Unit
 ) {
-    val tint = if (isActive) RoyalGold else Color.White
+    val tint = if (isActive) SeatGreenRing else Color.White
 
     Box(
         modifier = Modifier
             .size(44.dp)
             .clip(CircleShape)
+            .background(GlassPillDark)
+            .border(0.7.dp, if (isActive) SeatGreenRing else GlassBorderSubtle, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        // 4 small squares: 2 on top, 2 on bottom (icon-only, no border/label)
-        Canvas(modifier = Modifier.size(22.dp)) {
+        // 4 small squares: 2 on top, 2 on bottom
+        Canvas(modifier = Modifier.size(20.dp)) {
             val boxSize = size.width * 0.40f
             val gap = size.width * 0.20f
             val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
@@ -2072,33 +2175,33 @@ private fun RoomGridMenuButton(
 private fun RoomChatRow(message: RoomChatMessage) {
     if (message.isSystem) {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = RoyalGlassSurface.copy(alpha = 0.84f),
-            border = BorderStroke(0.7.dp, RoyalGold.copy(alpha = 0.42f))
+            shape = RoundedCornerShape(12.dp),
+            color = GlassPillDark,
+            border = BorderStroke(0.6.dp, GlassBorderSubtle)
         ) {
             Text(
                 text = message.text,
                 style = MaterialTheme.typography.labelMedium,
-                color = RoyalGoldLight,
+                color = SeatGoldSofa,
                 fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp)
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
     } else {
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = RoyalGlassSurface.copy(alpha = 0.80f),
-            border = BorderStroke(0.6.dp, RoyalGold.copy(alpha = 0.24f))
+            shape = RoundedCornerShape(12.dp),
+            color = GlassPillDark,
+            border = BorderStroke(0.5.dp, GlassBorderSubtle)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.Top
             ) {
                 Text(
                     text = "${message.senderName}: ",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = RoyalGold
+                    color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
                 )
                 Text(
                     text = message.text,
@@ -2116,11 +2219,13 @@ private fun RoomControlIconButton(
     label: String,
     isActive: Boolean = false,
     isDestructive: Boolean = false,
+    isHighlightedCenter: Boolean = false,
     onClick: () -> Unit
 ) {
     val tint = when {
-        isDestructive -> RoyalMicRed
-        isActive -> RoyalGold
+        isDestructive -> MicOffRed
+        isHighlightedCenter -> Color.White
+        isActive -> SeatGreenRing
         else -> Color.White
     }
 
@@ -2128,6 +2233,28 @@ private fun RoomControlIconButton(
         modifier = Modifier
             .size(44.dp)
             .clip(CircleShape)
+            .then(
+                if (isHighlightedCenter) {
+                    Modifier
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF10B981), Color(0xFF06B6D4))
+                            ),
+                            CircleShape
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                } else {
+                    Modifier
+                        .background(GlassPillDark, CircleShape)
+                        .border(
+                            0.7.dp,
+                            if (isDestructive) MicOffRed.copy(alpha = 0.7f)
+                            else if (isActive) SeatGreenRing
+                            else GlassBorderSubtle,
+                            CircleShape
+                        )
+                }
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
