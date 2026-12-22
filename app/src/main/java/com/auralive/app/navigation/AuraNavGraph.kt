@@ -1301,9 +1301,6 @@ fun AuraNavGraph(
                             )
                         )
                     },
-                    onOpenMyRoom = {
-                        openOrCreateMyRoom()
-                    },
                     onOpenAccountSecurity = {
                         navController.navigate(Screen.AccountSecurity.route)
                     },
