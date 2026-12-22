@@ -101,6 +101,16 @@ data class FeedbackEntry(
     val timeLabel: String
 )
 
+data class CachedAccountProfile(
+    val name: String = "",
+    val bio: String = "",
+    val uid: String = "1001",
+    val avatarIndex: Int = 0,
+    val avatarUrl: String = "",
+    val myRoomId: String = "",
+    val equippedFrameId: String? = null
+)
+
 class UserPreferences(private val context: Context) {
 
     private object Keys {
@@ -145,6 +155,7 @@ class UserPreferences(private val context: Context) {
         val MY_ROOM_ID = stringPreferencesKey("my_room_id")
         val SAVED_ROOMS_JSON = stringPreferencesKey("saved_rooms_json")
         val JOINED_ROOM_IDS = stringSetPreferencesKey("joined_room_ids")
+        val ACCOUNT_PROFILE_CACHE_JSON = stringPreferencesKey("account_profile_cache_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -430,10 +441,20 @@ class UserPreferences(private val context: Context) {
     suspend fun equipFrameById(frameId: String) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.EQUIPPED_FRAME_ID]
-            if (current == frameId) {
+            val nextFrameId = if (current == frameId) null else frameId
+            if (nextFrameId == null) {
                 prefs.remove(Keys.EQUIPPED_FRAME_ID)
             } else {
-                prefs[Keys.EQUIPPED_FRAME_ID] = frameId
+                prefs[Keys.EQUIPPED_FRAME_ID] = nextFrameId
+            }
+            val emailKey = prefs[Keys.EMAIL].orEmpty().trim().lowercase()
+            if (emailKey.isNotBlank()) {
+                val map = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}").toMutableMap()
+                val existing = map[emailKey]
+                if (existing != null) {
+                    map[emailKey] = existing.copy(equippedFrameId = nextFrameId)
+                    prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(map)
+                }
             }
         }
     }
@@ -535,6 +556,15 @@ class UserPreferences(private val context: Context) {
     suspend fun setMyRoomId(roomId: String) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.MY_ROOM_ID] = roomId
+            val emailKey = prefs[Keys.EMAIL].orEmpty().trim().lowercase()
+            if (emailKey.isNotBlank()) {
+                val map = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}").toMutableMap()
+                val existing = map[emailKey]
+                if (existing != null) {
+                    map[emailKey] = existing.copy(myRoomId = roomId)
+                    prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(map)
+                }
+            }
         }
     }
 
@@ -561,16 +591,20 @@ class UserPreferences(private val context: Context) {
         interests: Set<String>,
         avatarIndex: Int,
         avatarUrl: String? = null,
-        existingUid: String? = null
+        existingUid: String? = null,
+        cacheKeyAuthUid: String = ""
     ) {
         val cleanUid = existingUid?.removePrefix("AURA")?.takeIf { it.isNotBlank() } ?: "1001"
+        val cleanEmail = email.trim()
+        val cleanName = name.trim()
+        val cleanBio = bio.trim()
         context.auraDataStore.edit { prefs ->
             prefs[Keys.IS_LOGGED_IN] = true
             prefs[Keys.PHONE] = phone
-            prefs[Keys.EMAIL] = email.trim()
+            prefs[Keys.EMAIL] = cleanEmail
             prefs[Keys.LOGIN_METHOD] = loginMethod
-            prefs[Keys.NAME] = name.trim()
-            prefs[Keys.BIO] = bio.trim()
+            prefs[Keys.NAME] = cleanName
+            prefs[Keys.BIO] = cleanBio
             prefs[Keys.UID] = cleanUid
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
@@ -583,6 +617,75 @@ class UserPreferences(private val context: Context) {
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
+
+            val resolvedAvatar = avatarUrl?.trim() ?: prefs[Keys.AVATAR_URL].orEmpty()
+            val entry = CachedAccountProfile(
+                name = cleanName,
+                bio = cleanBio,
+                uid = cleanUid,
+                avatarIndex = avatarIndex,
+                avatarUrl = resolvedAvatar,
+                myRoomId = prefs[Keys.MY_ROOM_ID].orEmpty(),
+                equippedFrameId = prefs[Keys.EQUIPPED_FRAME_ID]
+            )
+            val cache = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}").toMutableMap()
+            if (cleanEmail.isNotBlank()) cache[cleanEmail.lowercase()] = entry
+            if (cacheKeyAuthUid.isNotBlank()) cache["auth_$cacheKeyAuthUid"] = entry
+            prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(cache)
+        }
+    }
+
+    suspend fun getCachedAccountProfile(email: String, authUid: String): CachedAccountProfile? {
+        var found: CachedAccountProfile? = null
+        context.auraDataStore.edit { prefs ->
+            val cache = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}")
+            val byAuth = if (authUid.isNotBlank()) cache["auth_$authUid"] else null
+            val byEmail = if (email.isNotBlank()) cache[email.trim().lowercase()] else null
+            found = byAuth ?: byEmail
+        }
+        return found
+    }
+
+    private fun encodeAccountCache(map: Map<String, CachedAccountProfile>): String {
+        val root = JSONObject()
+        map.forEach { (k, v) ->
+            root.put(
+                k,
+                JSONObject().apply {
+                    put("name", v.name)
+                    put("bio", v.bio)
+                    put("uid", v.uid)
+                    put("avatarIndex", v.avatarIndex)
+                    put("avatarUrl", v.avatarUrl)
+                    put("myRoomId", v.myRoomId)
+                    put("equippedFrameId", v.equippedFrameId ?: "")
+                }
+            )
+        }
+        return root.toString()
+    }
+
+    private fun decodeAccountCache(json: String): Map<String, CachedAccountProfile> {
+        return try {
+            val root = JSONObject(json)
+            val map = linkedMapOf<String, CachedAccountProfile>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val o = root.optJSONObject(key) ?: continue
+                map[key] = CachedAccountProfile(
+                    name = o.optString("name", ""),
+                    bio = o.optString("bio", ""),
+                    uid = o.optString("uid", "1001"),
+                    avatarIndex = o.optInt("avatarIndex", 0),
+                    avatarUrl = o.optString("avatarUrl", ""),
+                    myRoomId = o.optString("myRoomId", ""),
+                    equippedFrameId = o.optString("equippedFrameId", "").ifBlank { null }
+                )
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 

@@ -4,6 +4,7 @@ package com.auralive.app.auth
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -24,7 +25,8 @@ sealed class AuthResultState {
         val email: String,
         val displayName: String,
         val method: String,
-        val isNewUser: Boolean
+        val isNewUser: Boolean,
+        val photoUrl: String = ""
     ) : AuthResultState()
 
     data class Error(val message: String) : AuthResultState()
@@ -73,12 +75,14 @@ object AuthManager {
             val user = result.user
             val resolvedEmail = user?.email?.ifBlank { email.trim() } ?: email.trim()
             val resolvedName = user?.displayName.orEmpty().trim()
+            val resolvedPhoto = user?.photoUrl?.toString().orEmpty().trim()
             val isNew = result.additionalUserInfo?.isNewUser ?: resolvedName.isBlank()
             AuthResultState.Success(
                 email = resolvedEmail,
                 displayName = resolvedName,
                 method = "email",
-                isNewUser = isNew
+                isNewUser = isNew,
+                photoUrl = resolvedPhoto
             )
         } catch (e: Exception) {
             AuthResultState.Error(mapFirebaseError(e))
@@ -202,12 +206,15 @@ object AuthManager {
             val user = result.user
             val resolvedEmail = user?.email ?: account.email.orEmpty()
             val resolvedName = user?.displayName ?: account.displayName.orEmpty()
+            val resolvedPhoto = user?.photoUrl?.toString()?.takeIf { it.isNotBlank() }
+                ?: account.photoUrl?.toString().orEmpty()
             val isNew = result.additionalUserInfo?.isNewUser ?: resolvedName.isBlank()
             AuthResultState.Success(
                 email = resolvedEmail.trim(),
                 displayName = resolvedName.trim(),
                 method = "google",
-                isNewUser = isNew
+                isNewUser = isNew,
+                photoUrl = resolvedPhoto.trim()
             )
         } catch (e: ApiException) {
             if (e.statusCode == 12501) {
@@ -227,16 +234,40 @@ object AuthManager {
         }
     }
 
-    suspend fun updateFirebaseDisplayName(context: Context, name: String) {
+    fun currentAuthUid(): String {
+        return try {
+            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    fun currentAuthPhotoUrl(): String {
+        return try {
+            FirebaseAuth.getInstance().currentUser?.photoUrl?.toString().orEmpty().trim()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    suspend fun updateFirebaseDisplayName(
+        context: Context,
+        name: String,
+        photoUrl: String? = null
+    ) {
         if (!isFirebaseConfigured(context)) return
         val user = FirebaseAuth.getInstance().currentUser ?: return
         val cleanName = name.trim()
-        if (cleanName.isBlank() || user.displayName == cleanName) return
+        val cleanPhoto = photoUrl?.trim().orEmpty()
+        val updateName = cleanName.isNotBlank() && user.displayName != cleanName
+        val updatePhoto = (cleanPhoto.startsWith("http://") || cleanPhoto.startsWith("https://")) &&
+            user.photoUrl?.toString() != cleanPhoto
+        if (!updateName && !updatePhoto) return
         try {
-            val request = UserProfileChangeRequest.Builder()
-                .setDisplayName(cleanName)
-                .build()
-            user.updateProfile(request).await()
+            val builder = UserProfileChangeRequest.Builder()
+            if (updateName) builder.setDisplayName(cleanName)
+            if (updatePhoto) builder.setPhotoUri(Uri.parse(cleanPhoto))
+            user.updateProfile(builder.build()).await()
         } catch (_: Exception) {
             // Best-effort sync with Firebase profile
         }

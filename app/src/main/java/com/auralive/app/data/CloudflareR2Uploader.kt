@@ -25,12 +25,25 @@ data class RoomWallpaper(
     val key: String,
     val name: String,
     val url: String,
+    val mediaType: String = "image",
     val size: Long = 0L
-)
+) {
+    val isVideo: Boolean
+        get() = mediaType.equals("video", ignoreCase = true) ||
+            CloudflareR2Uploader.isVideoWallpaperUrl(url)
+}
 
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
+
+    fun isVideoWallpaperUrl(rawUrl: String?): Boolean {
+        val clean = rawUrl?.trim()?.substringBefore('?')?.substringBefore('#')?.lowercase().orEmpty()
+        return clean.endsWith(".mp4") ||
+            clean.endsWith(".webm") ||
+            clean.endsWith(".mov") ||
+            clean.endsWith(".m4v")
+    }
 
     private val httpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -158,11 +171,14 @@ object CloudflareR2Uploader {
                         val o = arr.optJSONObject(i) ?: continue
                         val url = o.optString("url")
                         if (url.isNotBlank()) {
+                            val typeRaw = o.optString("mediaType", "")
+                                .ifBlank { if (isVideoWallpaperUrl(url)) "video" else "image" }
                             add(
                                 RoomWallpaper(
                                     key = o.optString("key"),
                                     name = o.optString("name", "Wallpaper ${i + 1}"),
                                     url = url,
+                                    mediaType = typeRaw,
                                     size = o.optLong("size", 0L)
                                 )
                             )

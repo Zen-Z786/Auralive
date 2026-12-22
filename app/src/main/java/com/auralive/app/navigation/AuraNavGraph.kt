@@ -165,14 +165,17 @@ private data class PendingFlyWave(
 sealed class Screen(val route: String) {
     data object Login : Screen("login")
 
-    data object ProfileSetup : Screen("profile_setup?email={email}&method={method}&edit={edit}&name={name}") {
+    data object ProfileSetup : Screen("profile_setup?email={email}&method={method}&edit={edit}&name={name}&avatarUrl={avatarUrl}&bio={bio}&avatarIndex={avatarIndex}") {
         fun createRoute(
             email: String,
             method: String,
             edit: Boolean,
-            name: String = ""
+            name: String = "",
+            avatarUrl: String = "",
+            bio: String = "",
+            avatarIndex: Int = 0
         ): String =
-            "profile_setup?email=${Uri.encode(email)}&method=${Uri.encode(method)}&edit=$edit&name=${Uri.encode(name)}"
+            "profile_setup?email=${Uri.encode(email)}&method=${Uri.encode(method)}&edit=$edit&name=${Uri.encode(name)}&avatarUrl=${Uri.encode(avatarUrl)}&bio=${Uri.encode(bio)}&avatarIndex=$avatarIndex"
     }
 
     data object Home : Screen("home")
@@ -936,27 +939,53 @@ fun AuraNavGraph(
                 LoginScreen(
                     onAuthSuccess = { email, displayName, method, isNewUser ->
                         coroutineScope.launch {
+                            val authUid = AuthManager.currentAuthUid()
+                            val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
                             val remoteUser = FirebaseRoomRepository.fetchUserProfile(context)
-                            val resolvedName = remoteUser?.name?.ifBlank { displayName } ?: displayName
-                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null } ?: "1001"
-                            val resolvedAvatarUrl = remoteUser?.avatarUrl.orEmpty()
+                            val cachedAccount = userPreferences.getCachedAccountProfile(email, authUid)
+
+                            val resolvedName = remoteUser?.name?.ifBlank { null }
+                                ?: displayName.ifBlank { null }
+                                ?: cachedAccount?.name.orEmpty()
+                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null }
+                                ?: cachedAccount?.uid?.ifBlank { null }
+                                ?: "1001"
+                            val resolvedAvatarUrl = remoteUser?.avatarUrl?.ifBlank { null }
+                                ?: cachedAccount?.avatarUrl?.ifBlank { null }
+                                ?: authPhotoUrl
+                            val resolvedBio = cachedAccount?.bio.orEmpty()
+                            val resolvedAvatarIndex = cachedAccount?.avatarIndex ?: 0
+                            val resolvedMyRoomId = remoteUser?.myRoomId?.ifBlank { null }
+                                ?: cachedAccount?.myRoomId.orEmpty()
+                            val resolvedFrameId = remoteUser?.equippedFrameId
+                                ?: cachedAccount?.equippedFrameId
+
                             if (!isNewUser && resolvedName.isNotBlank()) {
                                 userPreferences.saveProfile(
                                     email = email,
                                     loginMethod = method,
                                     name = resolvedName,
-                                    bio = "",
+                                    bio = resolvedBio,
                                     interests = emptySet(),
-                                    avatarIndex = 0,
-                                    avatarUrl = resolvedAvatarUrl.ifBlank { null },
-                                    existingUid = resolvedUid
+                                    avatarIndex = resolvedAvatarIndex,
+                                    avatarUrl = resolvedAvatarUrl,
+                                    existingUid = resolvedUid,
+                                    cacheKeyAuthUid = authUid
                                 )
-                                remoteUser?.myRoomId?.takeIf { it.isNotBlank() }?.let { rid ->
-                                    userPreferences.setMyRoomId(rid)
+                                if (resolvedMyRoomId.isNotBlank()) {
+                                    userPreferences.setMyRoomId(resolvedMyRoomId)
                                 }
-                                remoteUser?.equippedFrameId?.takeIf { it.isNotBlank() }?.let { fid ->
-                                    userPreferences.equipFrameById(fid)
+                                if (!resolvedFrameId.isNullOrBlank()) {
+                                    userPreferences.equipFrameById(resolvedFrameId)
                                 }
+                                FirebaseRoomRepository.saveUserProfile(
+                                    context = context,
+                                    ownerUid = resolvedUid,
+                                    name = resolvedName,
+                                    avatarUrl = resolvedAvatarUrl,
+                                    equippedFrameId = resolvedFrameId
+                                )
+                                AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
                                 navController.navigate(Screen.Home.route) {
                                     popUpTo(0) { inclusive = true }
                                 }
@@ -966,7 +995,10 @@ fun AuraNavGraph(
                                         email = email,
                                         method = method,
                                         edit = false,
-                                        name = resolvedName
+                                        name = resolvedName,
+                                        avatarUrl = resolvedAvatarUrl,
+                                        bio = resolvedBio,
+                                        avatarIndex = resolvedAvatarIndex
                                     )
                                 )
                             }
@@ -993,12 +1025,27 @@ fun AuraNavGraph(
                     navArgument("name") {
                         type = NavType.StringType
                         defaultValue = ""
+                    },
+                    navArgument("avatarUrl") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("bio") {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument("avatarIndex") {
+                        type = NavType.IntType
+                        defaultValue = 0
                     }
                 )
             ) { backStackEntry ->
                 val email = Uri.decode(backStackEntry.arguments?.getString("email").orEmpty())
                 val method = Uri.decode(backStackEntry.arguments?.getString("method") ?: "email")
                 val prefilledName = Uri.decode(backStackEntry.arguments?.getString("name").orEmpty())
+                val prefilledAvatarUrl = Uri.decode(backStackEntry.arguments?.getString("avatarUrl").orEmpty())
+                val prefilledBio = Uri.decode(backStackEntry.arguments?.getString("bio").orEmpty())
+                val prefilledAvatarIndex = backStackEntry.arguments?.getInt("avatarIndex") ?: 0
                 val isEdit = backStackEntry.arguments?.getBoolean("edit") ?: false
 
                 val initialSetupProfile = if (isEdit) {
@@ -1007,7 +1054,10 @@ fun AuraNavGraph(
                     UserProfile(
                         email = email,
                         loginMethod = method,
-                        name = prefilledName
+                        name = prefilledName,
+                        bio = prefilledBio,
+                        avatarIndex = prefilledAvatarIndex,
+                        avatarUrl = prefilledAvatarUrl
                     )
                 }
 
@@ -1017,11 +1067,15 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onSaveProfile = { name, bio, interests, avatarIndex, avatarUrl ->
                         coroutineScope.launch {
+                            val authUid = AuthManager.currentAuthUid()
                             val remoteUser = if (isEdit) null else FirebaseRoomRepository.fetchUserProfile(context)
+                            val cachedAccount = if (isEdit) null else userPreferences.getCachedAccountProfile(email, authUid)
                             val resolvedUid = if (isEdit) {
                                 currentProfile.uid.ifBlank { "1001" }
                             } else {
-                                remoteUser?.ownerUid?.ifBlank { null } ?: "1001"
+                                remoteUser?.ownerUid?.ifBlank { null }
+                                    ?: cachedAccount?.uid?.ifBlank { null }
+                                    ?: "1001"
                             }
                             userPreferences.saveProfile(
                                 email = if (isEdit) currentProfile.email else email,
@@ -1031,17 +1085,28 @@ fun AuraNavGraph(
                                 interests = interests,
                                 avatarIndex = avatarIndex,
                                 avatarUrl = avatarUrl,
-                                existingUid = resolvedUid
+                                existingUid = resolvedUid,
+                                cacheKeyAuthUid = authUid
                             )
-                            remoteUser?.myRoomId?.takeIf { it.isNotBlank() }?.let { rid ->
-                                userPreferences.setMyRoomId(rid)
+                            val restoredRoomId = remoteUser?.myRoomId?.ifBlank { null }
+                                ?: cachedAccount?.myRoomId?.ifBlank { null }
+                            if (!isEdit && !restoredRoomId.isNullOrBlank()) {
+                                userPreferences.setMyRoomId(restoredRoomId)
+                            }
+                            val restoredFrameId = if (isEdit) {
+                                currentProfile.equippedFrameId
+                            } else {
+                                remoteUser?.equippedFrameId ?: cachedAccount?.equippedFrameId
+                            }
+                            if (!isEdit && !restoredFrameId.isNullOrBlank()) {
+                                userPreferences.equipFrameById(restoredFrameId)
                             }
                             FirebaseRoomRepository.saveUserProfile(
                                 context = context,
                                 ownerUid = resolvedUid,
                                 name = name,
                                 avatarUrl = avatarUrl,
-                                equippedFrameId = currentProfile.equippedFrameId
+                                equippedFrameId = restoredFrameId
                             )
                             roomController.updateLocalUserProfile(
                                 currentProfile.copy(
@@ -1049,7 +1114,8 @@ fun AuraNavGraph(
                                     bio = bio,
                                     uid = resolvedUid,
                                     avatarIndex = avatarIndex,
-                                    avatarUrl = avatarUrl
+                                    avatarUrl = avatarUrl,
+                                    equippedFrameId = restoredFrameId
                                 )
                             )
                             findMyRoom()?.let { ownedRoom ->
@@ -1057,11 +1123,11 @@ fun AuraNavGraph(
                                     hostName = name,
                                     hostAvatarIndex = avatarIndex,
                                     hostAvatarUrl = avatarUrl,
-                                    hostFrameId = currentProfile.equippedFrameId
+                                    hostFrameId = restoredFrameId
                                 )
                                 persistRoomChanges(updatedOwned)
                             }
-                            AuthManager.updateFirebaseDisplayName(context, name)
+                            AuthManager.updateFirebaseDisplayName(context, name, avatarUrl)
                             if (isEdit) {
                                 navController.popBackStack()
                             } else {

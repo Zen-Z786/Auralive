@@ -97,18 +97,44 @@ object FirebaseRoomRepository {
         if (authUid.isBlank()) return null
         return try {
             val snap = db.reference.child(NODE_USERS).child(authUid).get().await()
-            if (!snap.exists()) return null
-            val ownerUid = snap.child("ownerUid").getValue(String::class.java).orEmpty()
-            val name = snap.child("name").getValue(String::class.java).orEmpty()
-            val avatarUrl = snap.child("avatarUrl").getValue(String::class.java).orEmpty()
-            val myRoomId = snap.child("myRoomId").getValue(String::class.java).orEmpty()
-            val frameId = snap.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null }
+            val ownerUid = if (snap.exists()) snap.child("ownerUid").getValue(String::class.java).orEmpty() else ""
+            val name = if (snap.exists()) snap.child("name").getValue(String::class.java).orEmpty() else ""
+            var avatarUrl = if (snap.exists()) snap.child("avatarUrl").getValue(String::class.java).orEmpty() else ""
+            var myRoomId = if (snap.exists()) snap.child("myRoomId").getValue(String::class.java).orEmpty() else ""
+            val frameId = if (snap.exists()) snap.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null } else null
+
+            // Fallback: check rooms node in case room was saved with hostAvatarUrl/hostFrameId
+            var fallbackName = name
+            var fallbackOwnerUid = ownerUid
+            var fallbackFrameId = frameId
+            if (avatarUrl.isBlank() || myRoomId.isBlank() || fallbackOwnerUid.isBlank()) {
+                val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
+                for (child in roomsSnap.children) {
+                    val rAuth = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
+                    val rUid = child.child("ownerUid").getValue(String::class.java).orEmpty()
+                    if (rAuth == authUid || (ownerUid.isNotBlank() && rUid == ownerUid)) {
+                        if (myRoomId.isBlank()) myRoomId = child.child("id").getValue(String::class.java) ?: child.key.orEmpty()
+                        if (fallbackOwnerUid.isBlank()) fallbackOwnerUid = rUid
+                        if (fallbackName.isBlank()) fallbackName = child.child("hostName").getValue(String::class.java).orEmpty()
+                        if (avatarUrl.isBlank()) avatarUrl = child.child("hostAvatarUrl").getValue(String::class.java).orEmpty()
+                        if (fallbackFrameId == null) {
+                            fallbackFrameId = child.child("hostFrameId").getValue(String::class.java).orEmpty().ifBlank { null }
+                        }
+                        break
+                    }
+                }
+            }
+
+            if (fallbackOwnerUid.isBlank() && fallbackName.isBlank() && avatarUrl.isBlank() && myRoomId.isBlank()) {
+                return null
+            }
+
             FirebaseUserProfile(
-                ownerUid = ownerUid,
-                name = name,
+                ownerUid = fallbackOwnerUid,
+                name = fallbackName,
                 avatarUrl = avatarUrl,
                 myRoomId = myRoomId,
-                equippedFrameId = frameId
+                equippedFrameId = fallbackFrameId
             )
         } catch (_: Exception) {
             null

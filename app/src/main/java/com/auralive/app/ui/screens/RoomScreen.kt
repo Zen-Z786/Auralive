@@ -1,6 +1,13 @@
 package com.auralive.app.ui.screens
 
 import android.content.Intent
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.view.Surface
+import android.view.TextureView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
@@ -19,6 +26,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
@@ -124,9 +132,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -145,6 +155,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.auralive.app.audio.LocalSong
@@ -183,6 +194,7 @@ import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -410,12 +422,19 @@ fun RoomScreen(
         val activeWallpaperUrl = session.room.wallpaperUrl.trim()
         if (activeWallpaperUrl.isNotEmpty()) {
             Box(modifier = backdropModifier) {
-                AsyncImage(
-                    model = activeWallpaperUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
+                if (CloudflareR2Uploader.isVideoWallpaperUrl(activeWallpaperUrl)) {
+                    RoomVideoWallpaperBackdrop(
+                        videoUrl = activeWallpaperUrl,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    AsyncImage(
+                        model = activeWallpaperUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -2653,8 +2672,8 @@ private fun RoomWallpaperSheet(
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = appStr(
-                            "Choose room background from Cloudflare R2",
-                            "Cloudflare R2 से रूम बैकग्राउंड चुनें"
+                            "Choose image or video background from Cloudflare R2",
+                            "Cloudflare R2 से फोटो या वीडियो वॉलपेपर चुनें"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
@@ -2707,14 +2726,22 @@ private fun RoomWallpaperSheet(
                     WallpaperOptionCard(
                         title = displayName,
                         isSelected = isSelected,
+                        isVideo = wp.isVideo,
                         onClick = { onSelectWallpaper(wp.url) }
                     ) {
-                        AsyncImage(
-                            model = wp.url,
-                            contentDescription = displayName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
+                        if (wp.isVideo) {
+                            VideoWallpaperThumbPreview(
+                                videoUrl = wp.url,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AsyncImage(
+                                model = wp.url,
+                                contentDescription = displayName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
                     }
                 }
             }
@@ -2723,8 +2750,8 @@ private fun RoomWallpaperSheet(
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = appStr(
-                        "No custom wallpapers uploaded yet. Upload images to Cloudflare R2 (auralive-media / wallpapers folder).",
-                        "अभी कोई कस्टम वॉलपेपर अपलोड नहीं है। Cloudflare R2 के auralive-media / wallpapers फ़ोल्डर में इमेज अपलोड करें।"
+                        "No custom wallpapers uploaded yet. Upload images or videos (.mp4/.webm) to Cloudflare R2 (auralive-media / wallpapers folder).",
+                        "अभी कोई कस्टम वॉलपेपर अपलोड नहीं है। Cloudflare R2 के auralive-media / wallpapers फ़ोल्डर में फोटो या वीडियो (.mp4/.webm) अपलोड करें।"
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
@@ -2736,10 +2763,193 @@ private fun RoomWallpaperSheet(
     }
 }
 
+private val videoWallpaperThumbCache = ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun RoomVideoWallpaperBackdrop(
+    videoUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val cleanUrl = videoUrl.trim()
+    var isVideoReady by remember(cleanUrl) { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        if (!isVideoReady) {
+            RoomNightCastleBackdrop(modifier = Modifier.fillMaxSize())
+        }
+
+        key(cleanUrl) {
+            var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+
+            DisposableEffect(cleanUrl) {
+                onDispose {
+                    try {
+                        playerRef?.stop()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        playerRef?.release()
+                    } catch (_: Throwable) {
+                    }
+                    playerRef = null
+                }
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        var videoWidth = 0
+                        var videoHeight = 0
+
+                        fun applyCenterCrop(viewW: Int, viewH: Int) {
+                            if (viewW <= 0 || viewH <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+                            val scaleX = viewW.toFloat() / videoWidth.toFloat()
+                            val scaleY = viewH.toFloat() / videoHeight.toFloat()
+                            val maxScale = maxOf(scaleX, scaleY)
+                            val scaledW = videoWidth * maxScale
+                            val scaledH = videoHeight * maxScale
+                            val matrix = Matrix().apply {
+                                setScale(scaledW / viewW.toFloat(), scaledH / viewH.toFloat(), viewW / 2f, viewH / 2f)
+                            }
+                            setTransform(matrix)
+                        }
+
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                try {
+                                    val mp = MediaPlayer()
+                                    playerRef = mp
+                                    mp.setSurface(Surface(st))
+                                    mp.isLooping = true
+                                    mp.setDataSource(ctx, Uri.parse(cleanUrl))
+                                    mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                        videoWidth = vw
+                                        videoHeight = vh
+                                        applyCenterCrop(width, height)
+                                    }
+                                    mp.setOnPreparedListener { readyMp ->
+                                        readyMp.setVolume(0f, 0f)
+                                        videoWidth = readyMp.videoWidth
+                                        videoHeight = readyMp.videoHeight
+                                        applyCenterCrop(width, height)
+                                        isVideoReady = true
+                                        readyMp.start()
+                                    }
+                                    mp.setOnErrorListener { _, _, _ ->
+                                        isVideoReady = false
+                                        true
+                                    }
+                                    mp.prepareAsync()
+                                } catch (_: Throwable) {
+                                    isVideoReady = false
+                                }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                                applyCenterCrop(w, h)
+                            }
+
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                try {
+                                    playerRef?.stop()
+                                } catch (_: Throwable) {
+                                }
+                                try {
+                                    playerRef?.release()
+                                } catch (_: Throwable) {
+                                }
+                                playerRef = null
+                                return true
+                            }
+
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun VideoWallpaperThumbPreview(
+    videoUrl: String,
+    modifier: Modifier = Modifier
+) {
+    val cleanUrl = videoUrl.trim()
+    var thumbBitmap by remember(cleanUrl) {
+        mutableStateOf(videoWallpaperThumbCache[cleanUrl])
+    }
+
+    LaunchedEffect(cleanUrl) {
+        if (thumbBitmap == null && cleanUrl.isNotEmpty()) {
+            val loaded = withContext(Dispatchers.IO) {
+                var retriever: MediaMetadataRetriever? = null
+                try {
+                    retriever = MediaMetadataRetriever()
+                    retriever.setDataSource(cleanUrl, emptyMap())
+                    retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?.asImageBitmap()
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    try {
+                        retriever?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            if (loaded != null) {
+                videoWallpaperThumbCache[cleanUrl] = loaded
+                thumbBitmap = loaded
+            }
+        }
+    }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        val readyThumb = thumbBitmap
+        if (readyThumb != null) {
+            Image(
+                bitmap = readyThumb,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF1E1B4B), Color(0xFF581C87), Color(0xFF0F172A))
+                        )
+                    )
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.65f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = "Video Wallpaper",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
 @Composable
 private fun WallpaperOptionCard(
     title: String,
     isSelected: Boolean,
+    isVideo: Boolean = false,
     onClick: () -> Unit,
     previewContent: @Composable () -> Unit
 ) {
@@ -2763,6 +2973,24 @@ private fun WallpaperOptionCard(
             .clickable(onClick = onClick)
     ) {
         previewContent()
+
+        if (isVideo) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.68f), RoundedCornerShape(50))
+                    .border(0.8.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(50))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = "VIDEO",
+                    color = Color.White,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
 
         Box(
             modifier = Modifier

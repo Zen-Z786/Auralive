@@ -225,9 +225,7 @@ fun ProfileSetupScreen(
                     size = 104.dp,
                     avatarUrl = avatarUrl,
                     onClick = {
-                        if (avatarUrl.isBlank()) {
-                            avatarIndex = (avatarIndex + 1) % 6
-                        } else {
+                        if (!isUploadingPhoto) {
                             avatarPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
@@ -240,11 +238,13 @@ fun ProfileSetupScreen(
                         .clip(CircleShape)
                         .background(AuraHorizontalBrush)
                         .border(2.dp, colors.background, CircleShape)
-                        .clickable {
-                            if (avatarUrl.isNotBlank()) {
-                                avatarUrl = ""
-                            } else {
+                        .clickable(enabled = !isUploadingPhoto) {
+                            if (avatarUrl.isBlank()) {
                                 avatarIndex = (avatarIndex + 1) % 6
+                            } else {
+                                avatarPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
                             }
                         },
                     contentAlignment = Alignment.Center
@@ -257,8 +257,8 @@ fun ProfileSetupScreen(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "Change Avatar Style",
+                            imageVector = if (avatarUrl.isBlank()) Icons.Rounded.AutoAwesome else Icons.Rounded.Edit,
+                            contentDescription = "Change Photo",
                             tint = colors.onGradient,
                             modifier = Modifier.size(18.dp)
                         )
@@ -306,18 +306,21 @@ fun ProfileSetupScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = if (avatarUrl.isBlank()) {
-                    appStr("Tap avatar to switch color style", "अवतार पर टैप करके रंग बदलें")
-                } else {
-                    appStr(
-                        "Tap sparkle icon to switch back to initials",
-                        "इनिशियल पर वापस जाने के लिए स्पार्कल टैप करें"
-                    )
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary
-            )
+            if (avatarUrl.isBlank()) {
+                Text(
+                    text = appStr("Tap photo or sparkle icon to customize", "फोटो या स्पार्कल आइकन पर टैप करें"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+            } else {
+                Text(
+                    text = appStr("Use initials avatar instead", "इनिशियल अवतार लगाएं"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.accentPink,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { avatarUrl = "" }
+                )
+            }
 
             Spacer(modifier = Modifier.height(18.dp))
 

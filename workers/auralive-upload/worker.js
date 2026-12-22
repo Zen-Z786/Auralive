@@ -73,9 +73,12 @@ async function handleUpload(request, env, url) {
   }
 
   const key = buildObjectKey(form, file);
+  const lowerKey = key.toLowerCase();
+  const fallbackContentType = inferContentTypeFromKey(lowerKey) || "image/webp";
+  const resolvedContentType = file.type || fallbackContentType;
   await env.MEDIA_BUCKET.put(key, file.stream(), {
     httpMetadata: {
-      contentType: file.type || "image/webp",
+      contentType: resolvedContentType,
       cacheControl: "public, max-age=31536000, immutable"
     }
   });
@@ -86,9 +89,22 @@ async function handleUpload(request, env, url) {
     bucket: "auralive-media",
     name: key,
     size: file.size || 0,
-    contentType: file.type || "image/webp",
+    contentType: resolvedContentType,
     url: publicUrlFor(url, env, key)
   });
+}
+
+function inferContentTypeFromKey(key) {
+  const lower = String(key || "").toLowerCase();
+  if (lower.endsWith(".mp4")) return "video/mp4";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".m4v")) return "video/x-m4v";
+  if (lower.endsWith(".webp")) return "image/webp";
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".avif")) return "image/avif";
+  return "";
 }
 
 async function handleListWallpapers(env, url) {
@@ -96,6 +112,8 @@ async function handleListWallpapers(env, url) {
     return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
   }
   const imageExtRe = /\.(webp|png|jpe?g|avif)$/i;
+  const videoExtRe = /\.(mp4|webm|mov|m4v)$/i;
+  const mediaExtRe = /\.(webp|png|jpe?g|avif|mp4|webm|mov|m4v)$/i;
   const items = [];
   let cursor;
   let truncated = true;
@@ -108,17 +126,20 @@ async function handleListWallpapers(env, url) {
     });
     for (const obj of (listed.objects || [])) {
       const key = obj.key || "";
-      if (!imageExtRe.test(key)) continue;
-      // Include anything inside wallpapers/ or any non-user-folder image uploaded to bucket root
+      const isImage = imageExtRe.test(key);
+      const isVideo = videoExtRe.test(key);
+      if (!isImage && !isVideo) continue;
+      // Include anything inside wallpapers/ or any non-user-folder media uploaded to bucket root
       if (key.startsWith("wallpapers/") || !key.startsWith("users/")) {
         const baseName = key.split("/").pop() || key;
         const cleanTitle = baseName
-          .replace(imageExtRe, "")
+          .replace(mediaExtRe, "")
           .replace(/[_-]+/g, " ")
           .trim() || "Wallpaper";
         items.push({
           key,
           name: cleanTitle,
+          mediaType: isVideo ? "video" : "image",
           size: obj.size || 0,
           uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
           url: publicUrlFor(url, env, key)
@@ -155,6 +176,10 @@ async function handleServeMedia(request, env, rawKey) {
 
   const headers = new Headers(corsHeaders());
   obj.writeHttpMetadata(headers);
+  if (!headers.has("Content-Type")) {
+    const inferred = inferContentTypeFromKey(key);
+    if (inferred) headers.set("Content-Type", inferred);
+  }
   headers.set("etag", obj.httpEtag);
   headers.set("Accept-Ranges", "bytes");
   if (!headers.has("Cache-Control")) {
