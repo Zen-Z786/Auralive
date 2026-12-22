@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -105,6 +106,8 @@ import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
 import com.auralive.app.ui.components.RoomGiftSheet
+import com.auralive.app.ui.components.VipGiftAnnouncementOverlay
+import com.auralive.app.ui.components.VipGiftBannerEvent
 import com.auralive.app.ui.screens.AccountSecurityScreen
 import com.auralive.app.ui.screens.BackpackScreen
 import com.auralive.app.ui.screens.BlacklistScreen
@@ -290,6 +293,62 @@ fun AuraNavGraph(
     var isFlySettling by remember { mutableStateOf(false) }
     var seatBurstTriggers by remember { mutableStateOf<Map<Int, Pair<RoomGift, Long>>>(emptyMap()) }
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
+    var activeVipBanner by remember { mutableStateOf<VipGiftBannerEvent?>(null) }
+    var vipBannerQueue by remember { mutableStateOf<List<VipGiftBannerEvent>>(emptyList()) }
+
+    LaunchedEffect(vipBannerQueue, activeVipBanner) {
+        if (activeVipBanner == null && vipBannerQueue.isNotEmpty()) {
+            activeVipBanner = vipBannerQueue.first()
+            vipBannerQueue = vipBannerQueue.drop(1)
+        }
+    }
+
+    fun enqueueVipGiftBanner(
+        senderProfile: UserProfile,
+        giftName: String,
+        giftEmoji: String,
+        giftIconUrl: String?,
+        count: Int,
+        recipientName: String,
+        comboGroupId: Long? = null
+    ) {
+        // Only VIP users (VIP 1..7) trigger the global sliding banner; visible to everyone across all screens.
+        if (senderProfile.vipLevel < 1) return
+        val now = System.nanoTime()
+        if (comboGroupId != null) {
+            val currentActive = activeVipBanner
+            if (currentActive != null && currentActive.comboGroupId == comboGroupId) {
+                activeVipBanner = currentActive.copy(
+                    count = count,
+                    revision = now
+                )
+                return
+            }
+            val queuedIdx = vipBannerQueue.indexOfFirst { it.comboGroupId == comboGroupId }
+            if (queuedIdx >= 0) {
+                vipBannerQueue = vipBannerQueue.mapIndexed { idx, item ->
+                    if (idx == queuedIdx) item.copy(count = count, revision = now) else item
+                }
+                return
+            }
+        }
+        val event = VipGiftBannerEvent(
+            id = now,
+            comboGroupId = comboGroupId,
+            revision = now,
+            senderName = senderProfile.name.ifBlank { "Aap" },
+            senderAvatarIndex = senderProfile.avatarIndex,
+            senderFrameSvga = ProfileStoreData.frameSvgaForId(senderProfile.equippedFrameId),
+            vipLevel = senderProfile.vipLevel,
+            wealthLevel = senderProfile.level,
+            giftName = giftName,
+            giftEmoji = giftEmoji,
+            giftIconUrl = giftIconUrl,
+            count = count,
+            recipientName = recipientName
+        )
+        vipBannerQueue = vipBannerQueue + event
+    }
 
     LaunchedEffect(
         flyWaveQueue,
@@ -800,7 +859,19 @@ fun AuraNavGraph(
                         }
                     },
                     onSendGift = { momentId, gift ->
-                        userPreferences.sendMomentGift(momentId = momentId, gift = gift)
+                        val paid = userPreferences.sendMomentGift(momentId = momentId, gift = gift)
+                        if (paid && currentProfile.vipLevel >= 1) {
+                            val authorName = moments.firstOrNull { it.id == momentId }?.authorName ?: "Creator"
+                            enqueueVipGiftBanner(
+                                senderProfile = currentProfile,
+                                giftName = gift.name,
+                                giftEmoji = gift.emoji,
+                                giftIconUrl = null,
+                                count = 1,
+                                recipientName = authorName
+                            )
+                        }
+                        paid
                     },
                     onOpenWallet = {
                         navController.navigate(Screen.Wallet.route)
@@ -1442,6 +1513,17 @@ fun AuraNavGraph(
                                     count = nextCount,
                                     resetToken = System.nanoTime()
                                 )
+                                if (currentProfile.vipLevel >= 1) {
+                                    enqueueVipGiftBanner(
+                                        senderProfile = currentProfile,
+                                        giftName = combo.gift.name,
+                                        giftEmoji = combo.gift.emoji,
+                                        giftIconUrl = if (combo.gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA) combo.gift.mediaUrl else null,
+                                        count = nextCount,
+                                        recipientName = combo.targetLabel,
+                                        comboGroupId = combo.id
+                                    )
+                                }
                                 // Combo tap flies directly from sender profile to target(s) simultaneously per tap wave
                                 flyWaveQueue = flyWaveQueue + PendingFlyWave(
                                     gift = combo.gift,
@@ -1628,6 +1710,22 @@ fun AuraNavGraph(
                 hostAvatarIndex = minimizedSession.room.hostAvatarIndex,
                 onOpenRoom = { reopenMinimizedRoom() },
                 onCloseRoom = { closeActiveRoomCompletely() }
+            )
+        }
+
+        // Global VIP Gift Announcement Sliding Banner (Right -> Pause -> Left across all screens)
+        val vipBanner = activeVipBanner
+        if (vipBanner != null) {
+            VipGiftAnnouncementOverlay(
+                banner = vipBanner,
+                onFinished = { finishedId ->
+                    if (activeVipBanner?.id == finishedId) {
+                        activeVipBanner = null
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .zIndex(60f)
             )
         }
     }
@@ -2071,6 +2169,17 @@ fun AuraNavGraph(
                     )
 
                     val now = System.nanoTime()
+                    if (currentProfile.vipLevel >= 1) {
+                        enqueueVipGiftBanner(
+                            senderProfile = currentProfile,
+                            giftName = gift.name,
+                            giftEmoji = gift.emoji,
+                            giftIconUrl = if (gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA) gift.mediaUrl else null,
+                            count = 1,
+                            recipientName = targetLabel,
+                            comboGroupId = now
+                        )
+                    }
                     // Heavy MP4 gifts do NOT show COMBO
                     if (gift.mediaType != com.auralive.app.data.GiftMediaType.MP4) {
                         activeGiftCombo = ActiveGiftComboState(
