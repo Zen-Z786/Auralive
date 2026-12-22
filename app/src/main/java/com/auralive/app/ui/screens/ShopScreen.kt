@@ -240,7 +240,8 @@ fun ShopScreen(
                                     svgaSource = frame.svgaUrl,
                                     size = 110.dp,
                                     frameColors = frameColors,
-                                    showRadialGlow = true
+                                    showRadialGlow = true,
+                                    avatarUrl = profile.avatarUrl
                                 )
                                 if (frame.vipLevel > 0) {
                                     Surface(

@@ -53,6 +53,7 @@ class RoomController(
             name = myName,
             uid = myUid,
             avatarIndex = currentUser.avatarIndex,
+            avatarUrl = currentUser.avatarUrl,
             role = when {
                 isLocalOwner -> RoomRole.OWNER
                 savedAdmins.contains(LOCAL_USER_ID) -> RoomRole.ADMIN

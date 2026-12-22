@@ -101,6 +101,7 @@ fun ParticipantActionSheet(
                     name = participant.name,
                     avatarIndex = participant.avatarIndex,
                     size = 78.dp,
+                    avatarUrl = participant.avatarUrl,
                     modifier = Modifier.align(Alignment.Center)
                 )
 

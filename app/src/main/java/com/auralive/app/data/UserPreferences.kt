@@ -601,6 +601,7 @@ class UserPreferences(private val context: Context) {
                 authorUid = author.uid.ifBlank { "1001" },
                 authorLevel = author.level,
                 authorAvatarIndex = author.avatarIndex,
+                authorAvatarUrl = author.avatarUrl,
                 authorFrameId = author.equippedFrameId,
                 caption = caption.trim(),
                 photoFilePath = photoFilePath,
@@ -1013,6 +1014,7 @@ class UserPreferences(private val context: Context) {
                         put("name", m.name)
                         put("uid", m.uid)
                         put("avatarIndex", m.avatarIndex)
+                        put("avatarUrl", m.avatarUrl)
                         put("role", m.role.name)
                     }
                 )
@@ -1037,6 +1039,7 @@ class UserPreferences(private val context: Context) {
                     put("gradientIndex", r.gradientIndex)
                     put("badge", r.badge ?: "")
                     put("hostAvatarIndex", r.hostAvatarIndex)
+                    put("hostAvatarUrl", r.hostAvatarUrl)
                     put("isUserCreated", r.isUserCreated)
                     put("seatCount", r.seatCount)
                     put("hasPassword", r.hasPassword)
@@ -1078,6 +1081,7 @@ class UserPreferences(private val context: Context) {
                             gradientIndex = o.optInt("gradientIndex", 0),
                             badge = o.optString("badge", "").ifBlank { null },
                             hostAvatarIndex = o.optInt("hostAvatarIndex", 0),
+                            hostAvatarUrl = o.optString("hostAvatarUrl", ""),
                             isUserCreated = o.optBoolean("isUserCreated", true),
                             seatCount = o.optInt("seatCount", 8).coerceIn(8, 20),
                             hasPassword = o.optBoolean("hasPassword", false),
@@ -1127,6 +1131,7 @@ class UserPreferences(private val context: Context) {
                                 name = bObj.getString("name"),
                                 uid = bObj.optString("uid", "1002"),
                                 avatarIndex = bObj.optInt("avatarIndex", 0),
+                                avatarUrl = bObj.optString("avatarUrl", ""),
                                 role = RoomRole.MEMBER
                             )
                         )
@@ -1149,6 +1154,7 @@ class UserPreferences(private val context: Context) {
                                 name = mObj.optString("name", "Member"),
                                 uid = mObj.optString("uid", "1001"),
                                 avatarIndex = mObj.optInt("avatarIndex", 0),
+                                avatarUrl = mObj.optString("avatarUrl", ""),
                                 role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
                             )
                         )
@@ -1260,6 +1266,7 @@ class UserPreferences(private val context: Context) {
                     put("authorUid", p.authorUid)
                     put("authorLevel", p.authorLevel)
                     put("authorAvatarIndex", p.authorAvatarIndex)
+                    put("authorAvatarUrl", p.authorAvatarUrl)
                     if (p.authorFrameId != null) put("authorFrameId", p.authorFrameId)
                     put("caption", p.caption)
                     if (p.photoFilePath != null) put("photoFilePath", p.photoFilePath)
@@ -1308,6 +1315,7 @@ class UserPreferences(private val context: Context) {
                             authorUid = o.optString("authorUid", "1001"),
                             authorLevel = o.optInt("authorLevel", 1),
                             authorAvatarIndex = o.optInt("authorAvatarIndex", 0),
+                            authorAvatarUrl = o.optString("authorAvatarUrl", ""),
                             authorFrameId = if (o.has("authorFrameId")) o.optString("authorFrameId").ifBlank { null } else null,
                             caption = o.optString("caption", ""),
                             photoFilePath = if (o.has("photoFilePath")) o.optString("photoFilePath").ifBlank { null } else null,

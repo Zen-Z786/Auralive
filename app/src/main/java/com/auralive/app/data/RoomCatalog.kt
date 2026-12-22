@@ -23,6 +23,7 @@ data class LiveRoom(
     val gradientIndex: Int,
     val badge: String? = null,
     val hostAvatarIndex: Int = 0,
+    val hostAvatarUrl: String = "",
     val isUserCreated: Boolean = false,
     val seatCount: Int = 8,
     val hasPassword: Boolean = false,

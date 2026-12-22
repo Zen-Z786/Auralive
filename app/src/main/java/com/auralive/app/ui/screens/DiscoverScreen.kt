@@ -825,6 +825,7 @@ private fun MomentCard(
                     svgaSource = frameAssetName,
                     size = 48.dp,
                     frameColors = frameColors,
+                    avatarUrl = post.authorAvatarUrl,
                     onClick = onAuthorClick
                 )
 

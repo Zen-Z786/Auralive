@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 fun InAppFloatingBubble(
     hostName: String,
     hostAvatarIndex: Int,
+    hostAvatarUrl: String = "",
     onOpenRoom: () -> Unit,
     onCloseRoom: () -> Unit,
     modifier: Modifier = Modifier
@@ -108,7 +109,8 @@ fun InAppFloatingBubble(
             GradientRingAvatar(
                 name = hostName,
                 avatarIndex = hostAvatarIndex,
-                size = 72.dp
+                size = 72.dp,
+                avatarUrl = hostAvatarUrl
             )
 
             // Animated mini sound wave overlay at bottom of avatar

@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -55,7 +56,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
 import com.auralive.app.data.DiscoverCatalog
+import java.io.File
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
 import com.auralive.app.data.LiveRoom
@@ -165,6 +168,7 @@ fun RankingScreen(
                 kind = option.kind,
                 myEntry = leaderboard.myEntry,
                 myFrameAssetName = myEquippedFrameAsset,
+                myAvatarUrl = currentProfile.avatarUrl,
                 onClick = { handleEntryTap(leaderboard.myEntry) }
             )
         }
@@ -280,6 +284,7 @@ fun RankingScreen(
                                 metricUnit = option.metricUnit,
                                 accentGradient = option.gradientColors,
                                 myFrameAssetName = myEquippedFrameAsset,
+                                myAvatarUrl = currentProfile.avatarUrl,
                                 onEntryClick = ::handleEntryTap
                             )
                         }
@@ -291,6 +296,7 @@ fun RankingScreen(
                             kind = option.kind,
                             metricUnit = option.metricUnit,
                             myFrameAssetName = myEquippedFrameAsset,
+                            myAvatarUrl = currentProfile.avatarUrl,
                             onClick = { handleEntryTap(entry) }
                         )
                     }
@@ -307,6 +313,7 @@ private fun TopThreePodium(
     metricUnit: String,
     accentGradient: List<Color>,
     myFrameAssetName: String?,
+    myAvatarUrl: String?,
     onEntryClick: (RankedEntry) -> Unit
 ) {
     val first = entries.getOrNull(0)
@@ -331,6 +338,7 @@ private fun TopThreePodium(
                         showCrown = false,
                         badgeColor = Color(0xFF94A3B8),
                         myFrameAssetName = myFrameAssetName,
+                        myAvatarUrl = myAvatarUrl,
                         onClick = { onEntryClick(second) }
                     )
                 }
@@ -349,6 +357,7 @@ private fun TopThreePodium(
                         badgeColor = Color(0xFFF59E0B),
                         accentGradient = accentGradient,
                         myFrameAssetName = myFrameAssetName,
+                        myAvatarUrl = myAvatarUrl,
                         onClick = { onEntryClick(first) }
                     )
                 }
@@ -366,6 +375,7 @@ private fun TopThreePodium(
                         showCrown = false,
                         badgeColor = Color(0xFFD97706),
                         myFrameAssetName = myFrameAssetName,
+                        myAvatarUrl = myAvatarUrl,
                         onClick = { onEntryClick(third) }
                     )
                 }
@@ -385,6 +395,7 @@ private fun PodiumSpotCard(
     badgeColor: Color,
     accentGradient: List<Color>? = null,
     myFrameAssetName: String? = null,
+    myAvatarUrl: String? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -430,7 +441,8 @@ private fun PodiumSpotCard(
                     avatarIndex = entry.avatarIndex,
                     size = avatarSize,
                     frameColors = entry.frameColors,
-                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null
+                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null,
+                    avatarUrl = if (entry.isCurrentUser) myAvatarUrl else null
                 )
             }
             Box(
@@ -517,6 +529,7 @@ private fun RankingListRow(
     kind: RankingKind,
     metricUnit: String,
     myFrameAssetName: String?,
+    myAvatarUrl: String? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -568,7 +581,8 @@ private fun RankingListRow(
                     avatarIndex = entry.avatarIndex,
                     size = 48.dp,
                     frameColors = entry.frameColors,
-                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null
+                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null,
+                    avatarUrl = if (entry.isCurrentUser) myAvatarUrl else null
                 )
             }
 
@@ -672,6 +686,7 @@ private fun StickyMyRankBar(
     kind: RankingKind,
     myEntry: RankedEntry,
     myFrameAssetName: String?,
+    myAvatarUrl: String? = null,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -722,7 +737,8 @@ private fun StickyMyRankBar(
                     avatarIndex = myEntry.avatarIndex,
                     size = 40.dp,
                     frameColors = myEntry.frameColors,
-                    frameAssetName = myFrameAssetName
+                    frameAssetName = myFrameAssetName,
+                    avatarUrl = myAvatarUrl
                 )
             }
 
@@ -780,11 +796,23 @@ private fun RoomRankThumb(
             .border(2.dp, Brush.linearGradient(frameColors), shape),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = room.emoji,
-            fontSize = (size.value * 0.44f).sp,
-            color = colors.onGradient
-        )
+        val coverModel = room.photoPath?.trim()?.takeIf { it.isNotBlank() }?.let { src ->
+            if (src.startsWith("http://") || src.startsWith("https://")) src else File(src)
+        }
+        if (coverModel != null) {
+            AsyncImage(
+                model = coverModel,
+                contentDescription = room.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = room.emoji,
+                fontSize = (size.value * 0.44f).sp,
+                color = colors.onGradient
+            )
+        }
     }
 }
 

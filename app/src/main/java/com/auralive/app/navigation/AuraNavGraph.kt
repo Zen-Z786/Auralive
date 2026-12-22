@@ -347,6 +347,7 @@ fun AuraNavGraph(
             revision = now,
             senderName = senderProfile.name.ifBlank { "Aap" },
             senderAvatarIndex = senderProfile.avatarIndex,
+            senderAvatarUrl = senderProfile.avatarUrl,
             senderFrameSvga = ProfileStoreData.frameSvgaForId(senderProfile.equippedFrameId),
             vipLevel = senderProfile.vipLevel,
             wealthLevel = senderProfile.level,
@@ -671,7 +672,8 @@ fun AuraNavGraph(
                 roomId = session.room.id,
                 roomName = session.room.name,
                 hostName = session.room.hostName,
-                avatarIndex = session.room.hostAvatarIndex
+                avatarIndex = session.room.hostAvatarIndex,
+                hostAvatarUrl = session.room.hostAvatarUrl
             )
         )
         if (startSystemService) {
@@ -741,7 +743,8 @@ fun AuraNavGraph(
                 roomId = room.id,
                 roomName = room.name,
                 hostName = room.hostName,
-                avatarIndex = room.hostAvatarIndex
+                avatarIndex = room.hostAvatarIndex,
+                hostAvatarUrl = room.hostAvatarUrl
             )
         )
         navController.navigate(Screen.Room.createRoute(room.id))
@@ -773,6 +776,7 @@ fun AuraNavGraph(
                 listenerCount = "1",
                 hostName = currentProfile.name.ifBlank { existing.hostName },
                 hostAvatarIndex = currentProfile.avatarIndex,
+                hostAvatarUrl = currentProfile.avatarUrl.ifBlank { existing.hostAvatarUrl },
                 hostFrameId = currentProfile.equippedFrameId,
                 ownerId = RoomController.LOCAL_USER_ID,
                 ownerUid = myUid,
@@ -971,6 +975,14 @@ fun AuraNavGraph(
                                 name = name,
                                 avatarUrl = avatarUrl
                             )
+                            findMyRoom()?.let { ownedRoom ->
+                                val updatedOwned = ownedRoom.copy(
+                                    hostName = name,
+                                    hostAvatarIndex = avatarIndex,
+                                    hostAvatarUrl = avatarUrl
+                                )
+                                persistRoomChanges(updatedOwned)
+                            }
                             AuthManager.updateFirebaseDisplayName(context, name)
                             if (isEdit) {
                                 navController.popBackStack()
@@ -1951,6 +1963,7 @@ fun AuraNavGraph(
             InAppFloatingBubble(
                 hostName = minimizedSession.room.hostName,
                 hostAvatarIndex = minimizedSession.room.hostAvatarIndex,
+                hostAvatarUrl = minimizedSession.room.hostAvatarUrl,
                 onOpenRoom = { reopenMinimizedRoom() },
                 onCloseRoom = { closeActiveRoomCompletely() }
             )
@@ -2255,7 +2268,8 @@ fun AuraNavGraph(
                                     GradientRingAvatar(
                                         name = user.name,
                                         avatarIndex = user.avatarIndex,
-                                        size = 40.dp
+                                        size = 40.dp,
+                                        avatarUrl = user.avatarUrl
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -2406,6 +2420,7 @@ fun AuraNavGraph(
                     name = currentProfile.name.ifBlank { "Aura Host" },
                     uid = myUid,
                     avatarIndex = currentProfile.avatarIndex,
+                    avatarUrl = currentProfile.avatarUrl,
                     role = RoomRole.OWNER,
                     isMicOn = false
                 )
@@ -2423,6 +2438,7 @@ fun AuraNavGraph(
                     gradientIndex = gradientIndex,
                     badge = "New",
                     hostAvatarIndex = currentProfile.avatarIndex,
+                    hostAvatarUrl = currentProfile.avatarUrl,
                     isUserCreated = true,
                     seatCount = seatCount,
                     hasPassword = hasPassword,

@@ -16,7 +16,8 @@ data class FloatingRoomSnapshot(
     val roomId: String,
     val roomName: String,
     val hostName: String,
-    val avatarIndex: Int
+    val avatarIndex: Int,
+    val hostAvatarUrl: String = ""
 )
 
 object FloatingRoomBridge {

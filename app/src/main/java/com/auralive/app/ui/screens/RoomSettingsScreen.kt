@@ -412,7 +412,8 @@ fun RoomSettingsScreen(
                                     GradientRingAvatar(
                                         name = admin.name,
                                         avatarIndex = admin.avatarIndex,
-                                        size = 40.dp
+                                        size = 40.dp,
+                                        avatarUrl = admin.avatarUrl
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -463,7 +464,8 @@ fun RoomSettingsScreen(
                                     GradientRingAvatar(
                                         name = blocked.name,
                                         avatarIndex = blocked.avatarIndex,
-                                        size = 40.dp
+                                        size = 40.dp,
+                                        avatarUrl = blocked.avatarUrl
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {

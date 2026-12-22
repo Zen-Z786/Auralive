@@ -184,6 +184,7 @@ fun RoomGiftSheet(
                         displayName.trim().split(" ").firstOrNull().orEmpty().ifBlank { displayName }
                     }
                     val displayAvatarIndex = if (isMe) profile.avatarIndex else occupant.avatarIndex
+                    val displayAvatarUrl = if (isMe) profile.avatarUrl else occupant.avatarUrl
                     val displaySvga = if (isMe) myEquippedSvga else null
 
                     Column(
@@ -223,7 +224,8 @@ fun RoomGiftSheet(
                                     name = displayName,
                                     avatarIndex = displayAvatarIndex,
                                     svgaSource = displaySvga,
-                                    size = 44.dp
+                                    size = 44.dp,
+                                    avatarUrl = displayAvatarUrl
                                 )
                             }
 

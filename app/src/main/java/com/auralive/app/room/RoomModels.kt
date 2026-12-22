@@ -13,6 +13,7 @@ data class RoomParticipant(
     val name: String,
     val uid: String,
     val avatarIndex: Int,
+    val avatarUrl: String = "",
     val role: RoomRole,
     val isMicOn: Boolean = false,
     val isMutedByMod: Boolean = false

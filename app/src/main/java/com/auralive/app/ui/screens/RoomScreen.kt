@@ -1220,7 +1220,8 @@ fun RoomScreen(
                                 GradientRingAvatar(
                                     name = listener.name,
                                     avatarIndex = listener.avatarIndex,
-                                    size = 42.dp
+                                    size = 42.dp,
+                                    avatarUrl = listener.avatarUrl
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -1548,7 +1549,8 @@ fun RoomScreen(
                                     GradientRingAvatar(
                                         name = member.name,
                                         avatarIndex = member.avatarIndex,
-                                        size = 42.dp
+                                        size = 42.dp,
+                                        avatarUrl = member.avatarUrl
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
@@ -1696,7 +1698,8 @@ fun RoomScreen(
                                         GradientRingAvatar(
                                             name = blocked.name,
                                             avatarIndex = blocked.avatarIndex,
-                                            size = 38.dp
+                                            size = 38.dp,
+                                            avatarUrl = blocked.avatarUrl
                                         )
                                         Spacer(modifier = Modifier.width(10.dp))
                                         Column(modifier = Modifier.weight(1f)) {
@@ -1996,7 +1999,8 @@ private fun RoomMicSeatItem(
                     size = avatarBoxSize,
                     frameColors = frameColors,
                     photoBorderWidth = 1.5.dp,
-                    photoBorderColor = Color.White.copy(alpha = 0.85f)
+                    photoBorderColor = Color.White.copy(alpha = 0.85f),
+                    avatarUrl = occupant.avatarUrl
                 )
 
                 if (occupant.role != RoomRole.MEMBER) {

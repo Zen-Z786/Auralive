@@ -214,16 +214,24 @@ fun HomeScreen(
                                 items = filteredRooms,
                                 key = { it.id }
                             ) { room ->
-                                val hostFrameId = if (room.ownerId == RoomController.LOCAL_USER_ID) {
+                                val isMyRoom = room.ownerId == RoomController.LOCAL_USER_ID ||
+                                    room.ownerUid == profile.uid
+                                val hostFrameId = if (isMyRoom) {
                                     profile.equippedFrameId
                                 } else {
                                     room.hostFrameId
+                                }
+                                val hostAvatarUrl = if (isMyRoom) {
+                                    profile.avatarUrl.ifBlank { room.hostAvatarUrl }
+                                } else {
+                                    room.hostAvatarUrl
                                 }
                                 val hostFrame = ProfileStoreData.svgaFrameById(hostFrameId)
                                 LiveRoomCard(
                                     room = room,
                                     hostFrameSvgaUrl = hostFrame?.svgaUrl,
                                     hostFrameColors = hostFrame?.colorHexList?.map { Color(it) },
+                                    hostAvatarUrl = hostAvatarUrl,
                                     onClick = { onRoomClick(room) }
                                 )
                             }

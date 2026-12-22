@@ -96,7 +96,8 @@ object FirebaseRoomRepository {
                 "userId" to p.userId,
                 "name" to p.name,
                 "uid" to p.uid,
-                "avatarIndex" to p.avatarIndex
+                "avatarIndex" to p.avatarIndex,
+                "avatarUrl" to p.avatarUrl
             )
         }
 
@@ -111,6 +112,7 @@ object FirebaseRoomRepository {
             "country" to room.country.ifBlank { "India" },
             "hostName" to room.hostName,
             "hostAvatarIndex" to room.hostAvatarIndex,
+            "hostAvatarUrl" to room.hostAvatarUrl,
             "hostFrameId" to room.hostFrameId.orEmpty(),
             "category" to room.category,
             "language" to room.language,
@@ -200,7 +202,8 @@ object FirebaseRoomRepository {
                     "userId" to p.userId,
                     "name" to p.name,
                     "uid" to p.uid,
-                    "avatarIndex" to p.avatarIndex
+                    "avatarIndex" to p.avatarIndex,
+                    "avatarUrl" to p.avatarUrl
                 )
             }
             val updates = mapOf<String, Any?>(
@@ -325,6 +328,7 @@ object FirebaseRoomRepository {
                 "name" to member.name,
                 "uid" to member.uid,
                 "avatarIndex" to member.avatarIndex,
+                "avatarUrl" to member.avatarUrl,
                 "role" to roleName
             )
         }
@@ -375,6 +379,7 @@ object FirebaseRoomRepository {
                 gradientIndex = child.child("gradientIndex").getValue(Int::class.java) ?: 0,
                 badge = badgeRaw.ifBlank { null },
                 hostAvatarIndex = child.child("hostAvatarIndex").getValue(Int::class.java) ?: 0,
+                hostAvatarUrl = child.child("hostAvatarUrl").getValue(String::class.java).orEmpty(),
                 isUserCreated = isMine,
                 seatCount = (child.child("seatCount").getValue(Int::class.java) ?: 8).coerceIn(8, 20),
                 hasPassword = child.child("hasPassword").getValue(Boolean::class.java) ?: false,
@@ -410,6 +415,7 @@ object FirebaseRoomRepository {
                 val mName = mSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "Member" }
                 val mUid = mSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
                 val mAvatar = mSnap.child("avatarIndex").getValue(Int::class.java) ?: 0
+                val mAvatarUrl = mSnap.child("avatarUrl").getValue(String::class.java).orEmpty()
                 val mRoleStr = mSnap.child("role").getValue(String::class.java).orEmpty()
                 val mRole = RoomRole.entries.firstOrNull { it.name == mRoleStr } ?: RoomRole.MEMBER
                 RoomParticipant(
@@ -417,6 +423,7 @@ object FirebaseRoomRepository {
                     name = mName,
                     uid = mUid,
                     avatarIndex = mAvatar,
+                    avatarUrl = mAvatarUrl,
                     role = mRole,
                     isMicOn = false
                 )
@@ -428,6 +435,7 @@ object FirebaseRoomRepository {
                     name = bSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
                     uid = bSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1002" },
                     avatarIndex = bSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
+                    avatarUrl = bSnap.child("avatarUrl").getValue(String::class.java).orEmpty(),
                     role = RoomRole.MEMBER
                 )
             }

@@ -73,6 +73,7 @@ data class MomentPost(
     val authorUid: String,
     val authorLevel: Int,
     val authorAvatarIndex: Int,
+    val authorAvatarUrl: String = "",
     val authorFrameId: String? = null,
     val caption: String,
     val photoFilePath: String? = null,

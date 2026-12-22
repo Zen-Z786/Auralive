@@ -234,7 +234,8 @@ fun VipScreen(
                             avatarIndex = profile.avatarIndex,
                             svgaSource = vipFrameItem?.frameAssetName,
                             size = 76.dp,
-                            frameColors = vipFrameColors
+                            frameColors = vipFrameColors,
+                            avatarUrl = profile.avatarUrl
                         )
                     }
                 }
@@ -252,7 +253,8 @@ fun VipScreen(
                                 avatarIndex = profile.avatarIndex,
                                 svgaSource = vipFrameItem.frameAssetName,
                                 size = 72.dp,
-                                frameColors = vipFrameColors
+                                frameColors = vipFrameColors,
+                                avatarUrl = profile.avatarUrl
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

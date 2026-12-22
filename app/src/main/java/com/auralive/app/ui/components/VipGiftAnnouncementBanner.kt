@@ -47,6 +47,7 @@ data class VipGiftBannerEvent(
     val revision: Long,
     val senderName: String,
     val senderAvatarIndex: Int,
+    val senderAvatarUrl: String = "",
     val senderFrameSvga: String? = null,
     val vipLevel: Int,
     val wealthLevel: Int,
@@ -151,7 +152,8 @@ fun VipGiftAnnouncementOverlay(
                     size = 44.dp,
                     frameColors = listOf(Color(0xFFFFD700), Color(0xFFF59E0B)),
                     photoBorderWidth = 1.5.dp,
-                    photoBorderColor = Color(0xFFFFEB3B)
+                    photoBorderColor = Color(0xFFFFEB3B),
+                    avatarUrl = banner.senderAvatarUrl
                 )
 
                 Spacer(modifier = Modifier.width(8.dp))
