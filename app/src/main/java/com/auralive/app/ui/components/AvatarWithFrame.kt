@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,8 @@ fun AvatarWithFrame(
     showOnlineDot: Boolean = false,
     frameColors: List<Color>? = null,
     showRadialGlow: Boolean = false,
+    photoBorderWidth: Dp = 0.dp,
+    photoBorderColor: Color? = null,
     onClick: (() -> Unit)? = null
 ) {
     val colors = AuraTheme.colors
@@ -101,6 +104,13 @@ fun AvatarWithFrame(
                     .size(photoSize)
                     .zIndex(1f)
                     .clip(CircleShape)
+                    .then(
+                        if (photoBorderWidth > 0.dp && photoBorderColor != null) {
+                            Modifier.border(photoBorderWidth, photoBorderColor, CircleShape)
+                        } else {
+                            Modifier
+                        }
+                    )
                     .background(Brush.linearGradient(palette)),
                 contentAlignment = Alignment.Center
             ) {
@@ -120,13 +130,22 @@ fun AvatarWithFrame(
                     .zIndex(2f)
             )
         } else {
-            val ringBorderWidth = (size.value * 0.045f).coerceIn(1.5f, 3.5f).dp
+            val ringBorderWidth = if (photoBorderWidth > 0.dp) {
+                photoBorderWidth
+            } else {
+                (size.value * 0.045f).coerceIn(1.5f, 3.5f).dp
+            }
+            val borderBrush = if (photoBorderColor != null) {
+                SolidColor(photoBorderColor)
+            } else {
+                Brush.linearGradient(glowPalette)
+            }
             Box(
                 modifier = Modifier
                     .size(photoSize)
                     .zIndex(1f)
                     .clip(CircleShape)
-                    .border(ringBorderWidth, Brush.linearGradient(glowPalette), CircleShape)
+                    .border(ringBorderWidth, borderBrush, CircleShape)
                     .clip(CircleShape)
                     .background(Brush.linearGradient(palette)),
                 contentAlignment = Alignment.Center
