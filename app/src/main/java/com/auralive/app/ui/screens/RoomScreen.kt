@@ -17,23 +17,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -101,6 +106,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -114,6 +121,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -223,6 +231,8 @@ fun RoomScreen(
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val chatFocusRequester = remember { FocusRequester() }
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf("") }
@@ -235,7 +245,12 @@ fun RoomScreen(
     val seatCentersInRoot = remember { mutableStateMapOf<Int, Offset>() }
 
     BackHandler {
-        onMinimizeRoom()
+        if (showChatInput) {
+            showChatInput = false
+            keyboardController?.hide()
+        } else {
+            onMinimizeRoom()
+        }
     }
 
     val room = session.room
@@ -321,13 +336,28 @@ fun RoomScreen(
             }
     ) {
         // Starry night sky + subtle castle silhouette matching reference wallpaper
-        RoomNightCastleBackdrop(modifier = Modifier.fillMaxSize())
+        RoomNightCastleBackdrop(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (showChatInput) {
+                        Modifier.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            showChatInput = false
+                            keyboardController?.hide()
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+        )
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding()
-                .imePadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
             // Compact Floating Pill Header (no full-width header slab or divider line)
             Column(
@@ -626,65 +656,79 @@ fun RoomScreen(
                 }
             }
 
-            // Expandable Inline Room Chat Input
+            // Keyboard-docked Inline Room Chat Input (auto-focuses above keyboard on bar tap)
             AnimatedVisibility(visible = showChatInput) {
+                LaunchedEffect(Unit) {
+                    delay(60L)
+                    chatFocusRequester.requestFocus()
+                    keyboardController?.show()
+                }
+                fun submitChatAndClose() {
+                    if (chatInput.isNotBlank()) {
+                        onSendChat(chatInput)
+                        chatInput = ""
+                    }
+                    showChatInput = false
+                    keyboardController?.hide()
+                }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    color = colors.navBarBackground,
-                    border = BorderStroke(0.5.dp, colors.cardBorder)
+                    color = NightSkyMid.copy(alpha = 0.96f),
+                    border = BorderStroke(0.6.dp, GlassBorderSubtle)
                 ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         OutlinedTextField(
                             value = chatInput,
                             onValueChange = { chatInput = it },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .focusRequester(chatFocusRequester),
                             placeholder = {
-                                Text("Room me message likho...", color = colors.textMuted)
+                                Text(
+                                    text = "Room me message likho...",
+                                    color = Color.White.copy(alpha = 0.55f),
+                                    fontSize = 13.sp
+                                )
                             },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                             keyboardActions = KeyboardActions(
-                                onSend = {
-                                    if (chatInput.isNotBlank()) {
-                                        onSendChat(chatInput)
-                                        chatInput = ""
-                                    }
-                                }
+                                onSend = { submitChatAndClose() }
                             ),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(22.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = colors.inputBackground,
-                                unfocusedContainerColor = colors.inputBackground,
-                                focusedBorderColor = colors.accentPink,
-                                unfocusedBorderColor = colors.cardBorder,
-                                focusedTextColor = colors.textPrimary,
-                                unfocusedTextColor = colors.textPrimary
+                                focusedContainerColor = NightSkyTop,
+                                unfocusedContainerColor = NightSkyTop,
+                                focusedBorderColor = SeatGreenRing,
+                                unfocusedBorderColor = GlassBorderSubtle,
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White,
+                                cursorColor = SeatGreenRing
                             )
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Box(
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .background(AuraPrimaryBrush)
-                                .clickable {
-                                    if (chatInput.isNotBlank()) {
-                                        onSendChat(chatInput)
-                                        chatInput = ""
-                                    }
-                                },
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(SeatGreenGlow, Color(0xFF06B6D4))
+                                    )
+                                )
+                                .clickable { submitChatAndClose() },
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Send,
                                 contentDescription = "Send",
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(19.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -804,56 +848,93 @@ fun RoomScreen(
                 }
             }
 
-            // Floating Dark Translucent Circular Footer Icons (matching reference screenshot)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoomControlIconButton(
-                    icon = Icons.Rounded.ChatBubbleOutline,
-                    label = "Chat",
-                    isActive = showChatInput,
-                    onClick = { showChatInput = !showChatInput }
-                )
-                RoomControlIconButton(
-                    icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
-                    label = "Mic",
-                    isActive = isMyMicOn,
-                    isDestructive = !isMyMicOn,
-                    onClick = onToggleMic
-                )
-                RoomControlIconButton(
-                    icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
-                    label = "Speaker",
-                    isActive = isSpeakerOn,
-                    onClick = onToggleSpeaker
-                )
-                Box(
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        val pos = coords.positionInRoot()
-                        giftButtonCenterInRoot = Offset(
-                            x = pos.x + coords.size.width / 2f,
-                            y = pos.y + coords.size.height / 2f
+            // Footer: Compact Message Bar on Left + Smaller Circular Action Icons on Right
+            if (!showChatInput) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Compact Message Pill Bar (tap opens keyboard & typing bar directly above keyboard)
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(50))
+                            .clickable { showChatInput = true },
+                        shape = RoundedCornerShape(50),
+                        color = GlassPillDark,
+                        border = BorderStroke(0.7.dp, GlassBorderSubtle)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                contentDescription = "Chat",
+                                tint = Color.White.copy(alpha = 0.72f),
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (chatInput.isBlank()) "Say hi..." else chatInput,
+                                color = Color.White.copy(alpha = if (chatInput.isBlank()) 0.68f else 0.94f),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    // Smaller circular icons on right
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RoomControlIconButton(
+                            icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
+                            label = "Mic",
+                            isActive = isMyMicOn,
+                            isDestructive = !isMyMicOn,
+                            onClick = onToggleMic
+                        )
+                        RoomControlIconButton(
+                            icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
+                            label = "Speaker",
+                            isActive = isSpeakerOn,
+                            onClick = onToggleSpeaker
+                        )
+                        Box(
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val pos = coords.positionInRoot()
+                                giftButtonCenterInRoot = Offset(
+                                    x = pos.x + coords.size.width / 2f,
+                                    y = pos.y + coords.size.height / 2f
+                                )
+                            }
+                        ) {
+                            RoomControlIconButton(
+                                icon = Icons.Rounded.CardGiftcard,
+                                label = "Gift",
+                                isActive = false,
+                                isHighlightedCenter = true,
+                                onClick = onOpenGift
+                            )
+                        }
+                        // 4-square (2x2) Menu button
+                        RoomGridMenuButton(
+                            label = "Menu",
+                            isActive = showBottomMenuSheet,
+                            onClick = { showBottomMenuSheet = true }
                         )
                     }
-                ) {
-                    RoomControlIconButton(
-                        icon = Icons.Rounded.CardGiftcard,
-                        label = "Gift",
-                        isActive = false,
-                        isHighlightedCenter = true,
-                        onClick = onOpenGift
-                    )
                 }
-                // 4-square (2x2) Menu button
-                RoomGridMenuButton(
-                    label = "Menu",
-                    isActive = showBottomMenuSheet,
-                    onClick = { showBottomMenuSheet = true }
-                )
             }
         }
 
@@ -2151,7 +2232,7 @@ private fun RoomGridMenuButton(
 
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .background(GlassPillDark)
             .border(0.7.dp, if (isActive) SeatGreenRing else GlassBorderSubtle, CircleShape)
@@ -2159,7 +2240,7 @@ private fun RoomGridMenuButton(
         contentAlignment = Alignment.Center
     ) {
         // 4 small squares: 2 on top, 2 on bottom
-        Canvas(modifier = Modifier.size(20.dp)) {
+        Canvas(modifier = Modifier.size(16.dp)) {
             val boxSize = size.width * 0.40f
             val gap = size.width * 0.20f
             val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
@@ -2231,7 +2312,7 @@ private fun RoomControlIconButton(
 
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(36.dp)
             .clip(CircleShape)
             .then(
                 if (isHighlightedCenter) {
@@ -2262,7 +2343,7 @@ private fun RoomControlIconButton(
             imageVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
