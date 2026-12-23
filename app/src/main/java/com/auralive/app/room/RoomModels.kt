@@ -38,6 +38,17 @@ data class RoomChatMessage(
     val giftSuffixText: String? = null
 )
 
+data class RoomEntryBannerEvent(
+    val id: Long,
+    val userId: String,
+    val userName: String,
+    val avatarIndex: Int,
+    val avatarUrl: String = "",
+    val frameId: String? = null,
+    val entryEffectId: String? = null,
+    val vipLevel: Int = 0
+)
+
 data class RoomSessionState(
     val room: LiveRoom,
     val seats: List<RoomSeat>,
@@ -47,6 +58,7 @@ data class RoomSessionState(
     val blockedUsers: List<RoomParticipant> = emptyList(),
     val joinedMemberIds: Set<String> = emptySet(),
     val savedMembers: List<RoomParticipant> = emptyList(),
+    val entryBannerQueue: List<RoomEntryBannerEvent> = emptyList(),
     val isMinimized: Boolean = false
 ) {
     val totalPeopleCount: Int

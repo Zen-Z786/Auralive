@@ -184,6 +184,7 @@ import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
+import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -249,6 +250,7 @@ fun RoomScreen(
     onLeaveRoom: () -> Unit,
     onClearRoomChat: () -> Unit = {},
     onSelectWallpaper: (String) -> Unit = {},
+    onConsumeEntryBanner: (Long) -> Unit = {},
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
@@ -777,17 +779,33 @@ fun RoomScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Transparent Room Chat below seats and above footer icons
-                LazyColumn(
-                    state = chatListState,
+                // Transparent Room Chat below seats and above footer icons (with sliding Entry Show banner)
+                Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                    contentPadding = PaddingValues(vertical = 4.dp)
+                        .fillMaxWidth()
                 ) {
-                    items(session.messages, key = { it.id }) { msg ->
-                        RoomChatRow(message = msg)
+                    LazyColumn(
+                        state = chatListState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        contentPadding = PaddingValues(vertical = 4.dp)
+                    ) {
+                        items(session.messages, key = { it.id }) { msg ->
+                            RoomChatRow(message = msg)
+                        }
+                    }
+
+                    val activeEntryBanner = session.entryBannerQueue.firstOrNull()
+                    if (activeEntryBanner != null) {
+                        RoomEntryBanner(
+                            event = activeEntryBanner,
+                            onFinished = onConsumeEntryBanner,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(top = 2.dp)
+                                .zIndex(5f)
+                        )
                     }
                 }
             }

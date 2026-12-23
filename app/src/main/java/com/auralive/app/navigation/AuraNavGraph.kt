@@ -1899,6 +1899,9 @@ fun AuraNavGraph(
                             Toast.LENGTH_SHORT
                         ).show()
                     },
+                    onConsumeEntryBanner = { bannerId ->
+                        roomController.consumeEntryBanner(bannerId)
+                    },
                     onSelectWallpaper = { wallpaperUrl ->
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
                             val updated = roomController.updateRoomWallpaper(wallpaperUrl)

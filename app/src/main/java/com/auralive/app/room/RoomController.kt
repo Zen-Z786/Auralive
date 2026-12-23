@@ -81,29 +81,41 @@ class RoomController(
                 "${room.name} में स्वागत है! माइक जोड़ने के लिए खाली सीट पर टैप करें।"
             )
         }
-        val initialMessages = buildList {
-            add(
-                RoomChatMessage(
-                    id = "sys_welcome_${room.id}",
-                    senderName = runtimeStr("Notice", "घोषणा"),
-                    text = welcomeMsgText,
-                    isSystem = true
-                )
+        val entryChatText = if (equippedEntry != null) {
+            runtimeStr(
+                "${equippedEntry.emoji} $myName entered the room (${equippedEntry.name})",
+                "${equippedEntry.emoji} $myName रूम में आए (${equippedEntry.name})"
             )
-            if (equippedEntry != null) {
-                add(
-                    RoomChatMessage(
-                        id = "sys_entry_${room.id}",
-                        senderName = "System",
-                        text = runtimeStr(
-                            "${equippedEntry.emoji} $myName entered with ${equippedEntry.name}!",
-                            "${equippedEntry.emoji} $myName (${equippedEntry.name}) के साथ रूम में आए!"
-                        ),
-                        isSystem = true
-                    )
-                )
-            }
+        } else {
+            runtimeStr(
+                "$myName entered the room",
+                "$myName रूम में आए"
+            )
         }
+        val initialMessages = listOf(
+            RoomChatMessage(
+                id = "sys_welcome_${room.id}",
+                senderName = runtimeStr("Notice", "घोषणा"),
+                text = welcomeMsgText,
+                isSystem = true
+            ),
+            RoomChatMessage(
+                id = "sys_entry_${room.id}_${System.nanoTime()}",
+                senderName = myName,
+                text = entryChatText,
+                isSystem = true
+            )
+        )
+        val entryBanner = RoomEntryBannerEvent(
+            id = System.nanoTime(),
+            userId = LOCAL_USER_ID,
+            userName = myName,
+            avatarIndex = currentUser.avatarIndex,
+            avatarUrl = currentUser.avatarUrl,
+            frameId = currentUser.equippedFrameId,
+            entryEffectId = currentUser.equippedEntryId,
+            vipLevel = currentUser.vipLevel
+        )
 
         val initialJoinedMembers = buildSet {
             if (isLocalOwner) add(LOCAL_USER_ID)
@@ -123,6 +135,7 @@ class RoomController(
             blockedUsers = savedBlocked,
             joinedMemberIds = initialJoinedMembers,
             savedMembers = mergedSavedMembers,
+            entryBannerQueue = listOf(entryBanner),
             isMinimized = false
         )
 
@@ -843,6 +856,56 @@ class RoomController(
     fun clearRoomChat() {
         val current = _session.value ?: return
         _session.value = current.copy(messages = emptyList())
+    }
+
+    fun consumeEntryBanner(bannerId: Long) {
+        val current = _session.value ?: return
+        if (current.entryBannerQueue.none { it.id == bannerId }) return
+        _session.value = current.copy(
+            entryBannerQueue = current.entryBannerQueue.filterNot { it.id == bannerId }
+        )
+    }
+
+    fun announceParticipantEntry(
+        participant: RoomParticipant,
+        entryEffectId: String? = null,
+        vipLevel: Int = 0
+    ) {
+        val current = _session.value ?: return
+        val cleanName = participant.name.ifBlank { "User" }
+        val equippedEntry = entryEffectId?.let { eid ->
+            ProfileStoreData.shopItems.firstOrNull { it.id == eid }
+        }
+        val entryMsgText = if (equippedEntry != null) {
+            runtimeStr(
+                "${equippedEntry.emoji} $cleanName entered the room (${equippedEntry.name})",
+                "${equippedEntry.emoji} $cleanName रूम में आए (${equippedEntry.name})"
+            )
+        } else {
+            runtimeStr(
+                "$cleanName entered the room",
+                "$cleanName रूम में आए"
+            )
+        }
+        val banner = RoomEntryBannerEvent(
+            id = System.nanoTime(),
+            userId = participant.userId,
+            userName = cleanName,
+            avatarIndex = participant.avatarIndex,
+            avatarUrl = participant.avatarUrl,
+            frameId = participant.frameId,
+            entryEffectId = entryEffectId,
+            vipLevel = vipLevel
+        )
+        _session.value = current.copy(
+            messages = current.messages + RoomChatMessage(
+                id = "sys_entry_${participant.userId}_${System.nanoTime()}",
+                senderName = cleanName,
+                text = entryMsgText,
+                isSystem = true
+            ),
+            entryBannerQueue = current.entryBannerQueue + banner
+        )
     }
 
     private fun canModerate(state: RoomSessionState, targetUserId: String): Boolean {
