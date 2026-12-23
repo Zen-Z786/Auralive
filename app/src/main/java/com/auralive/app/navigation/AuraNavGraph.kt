@@ -253,10 +253,13 @@ fun AuraNavGraph(
     }
 
     val voiceEngine = remember { AgoraVoiceEngine(context.applicationContext) }
+    var onForcedRoomExit by remember { mutableStateOf<(String) -> Unit>({}) }
     val roomController = remember {
         RoomController(
             scope = coroutineScope,
             voiceEngine = voiceEngine,
+            appContext = context.applicationContext,
+            onForcedExit = { reason -> onForcedRoomExit(reason) },
             onPersistModeration = { roomId, state ->
                 coroutineScope.launch {
                     userPreferences.saveRoomModeration(roomId, state)
@@ -641,6 +644,7 @@ fun AuraNavGraph(
         coroutineScope.launch {
             userPreferences.saveRoomModeration(offlineRoom.id, updatedMod)
             userPreferences.upsertSavedRoom(offlineRoom)
+            FirebaseRoomRepository.clearLiveSessionData(context, offlineRoom.id)
             FirebaseRoomRepository.setRoomLiveState(
                 context = context,
                 roomId = offlineRoom.id,
@@ -758,6 +762,11 @@ fun AuraNavGraph(
         if (wasInRoom) {
             navController.popBackStack(Screen.Home.route, inclusive = false)
         }
+    }
+
+    onForcedRoomExit = { reason ->
+        closeActiveRoomCompletely()
+        Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
     }
 
     fun reopenMinimizedRoom() {
@@ -899,6 +908,7 @@ fun AuraNavGraph(
                 hostFrameId = currentProfile.equippedFrameId,
                 ownerId = RoomController.LOCAL_USER_ID,
                 ownerUid = myUid,
+                uid = myUid,
                 isUserCreated = true
             )
             rooms = listOf(reopened) + rooms.filterNot { it.id == reopened.id }

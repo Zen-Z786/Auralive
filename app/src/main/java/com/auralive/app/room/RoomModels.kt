@@ -67,8 +67,9 @@ data class RoomSessionState(
         get() = seats.count { it.occupant != null } + audience.size
 
     fun roleOf(userId: String): RoomRole {
+        val rawOwner = room.ownerId.removePrefix("owner_")
         return when {
-            userId == room.ownerId -> RoomRole.OWNER
+            userId == room.ownerId || (room.ownerId.startsWith("owner_") && userId == rawOwner) -> RoomRole.OWNER
             adminIds.contains(userId) -> RoomRole.ADMIN
             else -> RoomRole.MEMBER
         }
@@ -86,9 +87,11 @@ data class RoomSessionState(
 
     fun allMembers(): List<RoomParticipant> {
         val allKnown = (seats.mapNotNull { it.occupant } + audience + savedMembers).distinctBy { it.userId }
+        val rawOwner = room.ownerId.removePrefix("owner_")
         return allKnown
             .filter { p ->
                 p.userId == room.ownerId ||
+                    (room.ownerId.startsWith("owner_") && p.userId == rawOwner) ||
                     adminIds.contains(p.userId) ||
                     joinedMemberIds.contains(p.userId)
             }

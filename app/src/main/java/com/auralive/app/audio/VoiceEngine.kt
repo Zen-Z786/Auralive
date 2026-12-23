@@ -99,7 +99,7 @@ class AgoraVoiceEngine(
                     if (isLocalSpeaking) {
                         levels[localParticipantId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
                     }
-                } else if (info.volume > 12) {
+                } else if (info.volume > 8) {
                     val mappedId = currentMap[info.uid] ?: info.uid.toString()
                     levels[mappedId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
                 }
@@ -128,6 +128,7 @@ class AgoraVoiceEngine(
                 mEventHandler = rtcEventHandler
             }
             RtcEngine.create(config).apply {
+                enableAudio()
                 disableVideo()
                 setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
                 enableAudioVolumeIndication(200, 3, true)
@@ -235,6 +236,7 @@ class AgoraVoiceEngine(
         }
         val engine = rtcEngine ?: return
         runCatching {
+            engine.enableLocalAudio(effectiveEnabled)
             engine.muteLocalAudioStream(!effectiveEnabled)
             val options = ChannelMediaOptions().apply {
                 publishMicrophoneTrack = effectiveEnabled
