@@ -635,61 +635,131 @@ fun ShopItemVisualPreview(
                 )
             }
             com.auralive.app.data.ShopCategory.ENTRY -> {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp)
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(50))
-                        .background(brush)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "$emoji $previewLabel",
-                        color = colors.onGradient,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.ExtraBold
+                val asset = frameAssetName?.trim().orEmpty()
+                if (asset.isNotEmpty() && asset.endsWith(".svga", ignoreCase = true)) {
+                    SvgaFrameView(svgaSource = asset, modifier = Modifier.size(92.dp))
+                } else if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
+                    AsyncImage(
+                        model = asset,
+                        contentDescription = previewLabel,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(92.dp)
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 10.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(brush)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$emoji $previewLabel",
+                            color = colors.onGradient,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             com.auralive.app.data.ShopCategory.CHAT_BUBBLE -> {
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 14.dp)
-                        .clip(
-                            RoundedCornerShape(
-                                topStart = 14.dp,
-                                topEnd = 14.dp,
-                                bottomStart = 14.dp,
-                                bottomEnd = 4.dp
-                            )
-                        )
-                        .background(brush)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Hello! $emoji",
-                        color = colors.onGradient,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                val asset = frameAssetName?.trim().orEmpty()
+                if (asset.isNotEmpty() && asset.endsWith(".svga", ignoreCase = true)) {
+                    SvgaFrameView(svgaSource = asset, modifier = Modifier.size(92.dp))
+                } else if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
+                    AsyncImage(
+                        model = asset,
+                        contentDescription = previewLabel,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(92.dp)
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 14.dp)
+                            .clip(
+                                RoundedCornerShape(
+                                    topStart = 14.dp,
+                                    topEnd = 14.dp,
+                                    bottomStart = 14.dp,
+                                    bottomEnd = 4.dp
+                                )
+                            )
+                            .background(brush)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Hello! $emoji",
+                            color = colors.onGradient,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
             com.auralive.app.data.ShopCategory.SPECIAL_UID -> {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(brush)
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "UID: $previewLabel",
-                        color = colors.onGradient,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
+                val asset = frameAssetName?.trim().orEmpty()
+                if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
+                    Box(contentAlignment = Alignment.Center) {
+                        AsyncImage(
+                            model = asset,
+                            contentDescription = previewLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(86.dp)
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(brush)
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "UID: $previewLabel",
+                            color = colors.onGradient,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+            com.auralive.app.data.ShopCategory.GIFT_PATTI -> {
+                val asset = frameAssetName?.trim().orEmpty()
+                if (asset.isNotEmpty() && asset.endsWith(".svga", ignoreCase = true)) {
+                    SvgaFrameView(svgaSource = asset, modifier = Modifier.fillMaxSize())
+                } else if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
+                    AsyncImage(
+                        model = asset,
+                        contentDescription = previewLabel,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize().padding(6.dp)
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .padding(horizontal = 8.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(50))
+                            .background(brush)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "$emoji $previewLabel",
+                            color = colors.onGradient,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
             com.auralive.app.data.ShopCategory.PROP -> {

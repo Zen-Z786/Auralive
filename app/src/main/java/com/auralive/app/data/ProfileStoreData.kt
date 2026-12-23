@@ -1,5 +1,9 @@
 package com.auralive.app.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+
 data class WealthLevelTier(
     val level: Int,
     val title: String,
@@ -34,6 +38,7 @@ enum class ShopCategory(val label: String) {
     ENTRY("Entry"),
     CHAT_BUBBLE("Chat Bubble"),
     SPECIAL_UID("Special UID"),
+    GIFT_PATTI("Gift Patti"),
     PROP("Prop")
 }
 
@@ -45,7 +50,8 @@ data class ShopItem(
     val previewLabel: String,
     val emoji: String,
     val colorHexList: List<Long>,
-    val frameAssetName: String? = null
+    val frameAssetName: String? = null,
+    val isHidden: Boolean = false
 )
 
 object ProfileStoreData {
@@ -159,7 +165,7 @@ object ProfileStoreData {
         )
     )
 
-    val frames: List<FrameItem> = listOf(
+    private val builtInFrames: List<FrameItem> = listOf(
         FrameItem(
             id = "frame_sample_aura",
             name = "Gift Star Halo",
@@ -252,20 +258,7 @@ object ProfileStoreData {
         )
     )
 
-    val shopItems: List<ShopItem> = frames
-        .filter { !it.isHidden }
-        .map { frame ->
-            ShopItem(
-                id = frame.id,
-                name = frame.name,
-                category = ShopCategory.FRAME,
-                priceDiamonds = frame.priceDiamonds,
-                previewLabel = if (frame.vipLevel > 0) "VIP ${frame.vipLevel} Frame" else "Aura Frame",
-                emoji = "✨",
-                colorHexList = frame.colorHexList,
-                frameAssetName = frame.svgaUrl
-            )
-        } + listOf(
+    private val builtInNonFrameItems: List<ShopItem> = listOf(
 
         // Entry Effects (6)
         ShopItem("entry_meteor", "Meteor Entry", ShopCategory.ENTRY, 80, "Star Trail", "☄️", listOf(0xFF6366F1, 0xFFEC4899)),
@@ -300,7 +293,89 @@ object ProfileStoreData {
         ShopItem("prop_castle", "Dream Castle", ShopCategory.PROP, 300, "Grand Gift", "🏰", listOf(0xFF7C3AED, 0xFFF97316))
     )
 
+    @Volatile
+    private var dynamicFrames: List<FrameItem> = emptyList()
+
+    @Volatile
+    private var dynamicNonFrameItems: List<ShopItem> = emptyList()
+
+    var catalogRevision by mutableIntStateOf(0)
+        private set
+
+    val frames: List<FrameItem>
+        get() = (builtInFrames + dynamicFrames).distinctBy { it.id }
+
+    val shopItems: List<ShopItem>
+        get() = frames.map { frame ->
+            ShopItem(
+                id = frame.id,
+                name = frame.name,
+                category = ShopCategory.FRAME,
+                priceDiamonds = frame.priceDiamonds,
+                previewLabel = if (frame.vipLevel > 0) "VIP ${frame.vipLevel} Frame" else "Aura Frame",
+                emoji = "✨",
+                colorHexList = frame.colorHexList,
+                frameAssetName = frame.svgaUrl,
+                isHidden = frame.isHidden
+            )
+        } + (builtInNonFrameItems + dynamicNonFrameItems).distinctBy { it.id }
+
+    fun mergeRemoteCatalog(result: R2CatalogResult) {
+        val allRemote = result.publicItems + result.hiddenItems
+        dynamicFrames = allRemote
+            .filter { it.category == "frame" }
+            .map { item ->
+                FrameItem(
+                    id = item.id,
+                    name = item.name,
+                    svgaUrl = item.url,
+                    previewImageUrl = item.url,
+                    vipLevel = 0,
+                    priceDiamonds = item.priceDiamonds,
+                    isHidden = item.isHidden,
+                    colorHexList = if (item.isHidden) listOf(0xFFF59E0B, 0xFFEC4899) else listOf(0xFF9333EA, 0xFFEC4899)
+                )
+            }
+
+        dynamicNonFrameItems = allRemote.mapNotNull { item ->
+            val cat = when (item.category) {
+                "entry" -> ShopCategory.ENTRY
+                "chat_bubble" -> ShopCategory.CHAT_BUBBLE
+                "special_uid" -> ShopCategory.SPECIAL_UID
+                "gift_patti" -> ShopCategory.GIFT_PATTI
+                else -> return@mapNotNull null
+            }
+            val (emoji, colors, label) = when (cat) {
+                ShopCategory.ENTRY -> Triple("✨", listOf(0xFF6366F1, 0xFFEC4899), item.name)
+                ShopCategory.CHAT_BUBBLE -> Triple("💬", listOf(0xFF6D28D9, 0xFFA855F7), item.name)
+                ShopCategory.SPECIAL_UID -> Triple("👑", listOf(0xFFF59E0B, 0xFFEF4444), item.name.removePrefix("UID").removePrefix("SID").trim(':',' ').ifBlank { item.name })
+                ShopCategory.GIFT_PATTI -> Triple("🎀", listOf(0xFFD97706, 0xFFFACC15), item.name)
+                else -> Triple("✨", listOf(0xFF9333EA, 0xFFEC4899), item.name)
+            }
+            ShopItem(
+                id = item.id,
+                name = item.name,
+                category = cat,
+                priceDiamonds = item.priceDiamonds,
+                previewLabel = label,
+                emoji = emoji,
+                colorHexList = colors,
+                frameAssetName = item.url,
+                isHidden = item.isHidden
+            )
+        }
+        catalogRevision++
+    }
+
     fun shopVisibleFrames(): List<FrameItem> = frames.filter { !it.isHidden }
+
+    fun shopVisibleItems(category: ShopCategory): List<ShopItem> =
+        shopItems.filter { it.category == category && !it.isHidden }
+
+    fun shopItemById(id: String?): ShopItem? {
+        if (id.isNullOrBlank()) return null
+        return shopItems.firstOrNull { it.id == id }
+    }
 
     fun svgaFrameById(id: String?): FrameItem? {
         if (id.isNullOrBlank()) return null

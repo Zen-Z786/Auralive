@@ -2542,6 +2542,9 @@ private fun RoomGridMenuButton(
 
 @Composable
 private fun RoomChatRow(message: RoomChatMessage) {
+    val bubbleItem = remember(message.bubbleId, ProfileStoreData.catalogRevision) {
+        ProfileStoreData.shopItemById(message.bubbleId)
+    }
     if (message.isSystem) {
         Surface(
             shape = RoundedCornerShape(12.dp),
@@ -2557,26 +2560,54 @@ private fun RoomChatRow(message: RoomChatMessage) {
             )
         }
     } else {
+        val bubbleColors = bubbleItem?.colorHexList?.map { Color(it) }
+        val bubbleAsset = bubbleItem?.frameAssetName?.trim().orEmpty()
+        val hasRemoteBubble = bubbleAsset.startsWith("http://", true) || bubbleAsset.startsWith("https://", true)
+        val borderBrush = if (!bubbleColors.isNullOrEmpty()) {
+            Brush.horizontalGradient(bubbleColors)
+        } else {
+            Brush.linearGradient(listOf(GlassBorderSubtle, GlassBorderSubtle))
+        }
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = GlassPillDark,
-            border = BorderStroke(0.5.dp, GlassBorderSubtle)
+            color = if (bubbleColors != null) Color.Transparent else GlassPillDark,
+            border = BorderStroke(0.8.dp, borderBrush)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Text(
-                    text = "${message.senderName}: ",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
-                )
-                Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Color.White
-                )
+            Box {
+                if (hasRemoteBubble) {
+                    AsyncImage(
+                        model = bubbleAsset,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                } else if (bubbleColors != null && bubbleColors.size >= 2) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    bubbleColors.map { it.copy(alpha = 0.45f) }
+                                )
+                            )
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "${message.senderName}: ",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
+                    )
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White
+                    )
+                }
             }
         }
     }

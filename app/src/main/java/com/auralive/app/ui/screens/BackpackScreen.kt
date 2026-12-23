@@ -75,15 +75,16 @@ fun BackpackScreen(
     val colors = AuraTheme.colors
     val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf(ShopCategory.FRAME) }
+    val catalogRev = ProfileStoreData.catalogRevision
 
-    val ownedFrames = remember(ownedItemIds, selectedCategory) {
+    val ownedFrames = remember(ownedItemIds, selectedCategory, catalogRev) {
         if (selectedCategory == ShopCategory.FRAME) {
             ProfileStoreData.frames.filter { ownedItemIds.contains(it.id) }
         } else {
             emptyList()
         }
     }
-    val ownedInCategory = remember(ownedItemIds, selectedCategory) {
+    val ownedInCategory = remember(ownedItemIds, selectedCategory, catalogRev) {
         ProfileStoreData.shopItems.filter {
             it.category == selectedCategory && ownedItemIds.contains(it.id)
         }
@@ -314,6 +315,7 @@ fun BackpackScreen(
                             ShopCategory.ENTRY -> profile.equippedEntryId == item.id
                             ShopCategory.CHAT_BUBBLE -> profile.equippedBubbleId == item.id
                             ShopCategory.SPECIAL_UID -> profile.uid == item.previewLabel
+                            ShopCategory.GIFT_PATTI -> profile.equippedGiftPattiId == item.id
                             ShopCategory.PROP -> false
                         }
                         val itemColors = item.colorHexList.map { Color(it) }

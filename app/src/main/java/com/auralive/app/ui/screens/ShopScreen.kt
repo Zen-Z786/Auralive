@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,8 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.FrameItem
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.ShopCategory
 import com.auralive.app.data.ShopItem
 import com.auralive.app.data.UserProfile
@@ -81,16 +84,24 @@ fun ShopScreen(
     var selectedCategory by remember { mutableStateOf(ShopCategory.FRAME) }
     var pendingItem by remember { mutableStateOf<ShopItem?>(null) }
     var pendingFrame by remember { mutableStateOf<FrameItem?>(null) }
+    val catalogRev = ProfileStoreData.catalogRevision
 
-    val shopFrames = remember(selectedCategory) {
+    LaunchedEffect(Unit) {
+        CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
+            ProfileStoreData.mergeRemoteCatalog(catalog)
+            RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
+        }
+    }
+
+    val shopFrames = remember(selectedCategory, catalogRev) {
         if (selectedCategory == ShopCategory.FRAME) {
             ProfileStoreData.shopVisibleFrames()
         } else {
             emptyList()
         }
     }
-    val categoryItems = remember(selectedCategory) {
-        ProfileStoreData.shopItems.filter { it.category == selectedCategory }
+    val categoryItems = remember(selectedCategory, catalogRev) {
+        ProfileStoreData.shopVisibleItems(selectedCategory)
     }
 
     AuraBackground {

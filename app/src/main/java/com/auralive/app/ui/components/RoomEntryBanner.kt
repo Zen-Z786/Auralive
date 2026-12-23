@@ -27,11 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomEntryBannerEvent
@@ -55,7 +57,7 @@ fun RoomEntryBanner(
     }
     val entryEffect = remember(event.entryEffectId) {
         event.entryEffectId?.let { id ->
-            ProfileStoreData.shopItems.firstOrNull { it.id == id }
+            ProfileStoreData.shopItemById(id)
         }
     }
 
@@ -185,11 +187,26 @@ fun RoomEntryBanner(
 
                 Spacer(modifier = Modifier.width(6.dp))
 
-                Text(
-                    text = entryEffect?.emoji ?: "✨",
-                    fontSize = 16.sp,
-                    modifier = Modifier.padding(end = 4.dp)
-                )
+                val entryAsset = entryEffect?.frameAssetName?.trim().orEmpty()
+                if (entryAsset.endsWith(".svga", ignoreCase = true)) {
+                    SvgaFrameView(
+                        svgaSource = entryAsset,
+                        modifier = Modifier.size(34.dp)
+                    )
+                } else if (entryAsset.startsWith("http://", true) || entryAsset.startsWith("https://", true)) {
+                    AsyncImage(
+                        model = entryAsset,
+                        contentDescription = entryEffect?.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(34.dp)
+                    )
+                } else {
+                    Text(
+                        text = entryEffect?.emoji ?: "✨",
+                        fontSize = 16.sp,
+                        modifier = Modifier.padding(end = 4.dp)
+                    )
+                }
             }
         }
     }

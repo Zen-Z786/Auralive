@@ -15,6 +15,7 @@ data class RoomParticipant(
     val avatarIndex: Int,
     val avatarUrl: String = "",
     val frameId: String? = null,
+    val bubbleId: String? = null,
     val role: RoomRole,
     val isMicOn: Boolean = false,
     val isMutedByMod: Boolean = false
@@ -35,7 +36,8 @@ data class RoomChatMessage(
     val giftIconUrl: String? = null,
     val giftFallbackEmoji: String? = null,
     val giftPrefixText: String? = null,
-    val giftSuffixText: String? = null
+    val giftSuffixText: String? = null,
+    val bubbleId: String? = null
 )
 
 data class RoomEntryBannerEvent(

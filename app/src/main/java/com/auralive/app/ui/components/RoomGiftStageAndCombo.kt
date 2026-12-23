@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import coil.compose.AsyncImage
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.appStr
@@ -134,6 +136,13 @@ fun GiftLaunchToStageOverlay(
             SvgaStaticIcon(
                 svgaSource = launchGift.gift.mediaUrl,
                 fallbackEmoji = launchGift.gift.emoji,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (launchGift.gift.mediaType == GiftMediaType.IMAGE && !launchGift.gift.mediaUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = launchGift.gift.mediaUrl,
+                contentDescription = launchGift.gift.name,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -262,6 +271,22 @@ fun GiftStageCenterPlayer(
                     fallbackEmoji = gift.emoji,
                     modifier = Modifier.fillMaxSize()
                 )
+            }
+
+            GiftMediaType.IMAGE -> {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(svgaBoxSize),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AsyncImage(
+                        model = gift.mediaUrl,
+                        contentDescription = gift.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
 
             GiftMediaType.NONE -> {
@@ -462,6 +487,13 @@ fun GiftFlyOverlay(
                     fallbackEmoji = flyGift.gift.emoji,
                     modifier = Modifier.fillMaxSize()
                 )
+            } else if (flyGift.gift.mediaType == GiftMediaType.IMAGE && !flyGift.gift.mediaUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = flyGift.gift.mediaUrl,
+                    contentDescription = flyGift.gift.name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
             } else {
                 Text(
                     text = flyGift.gift.emoji,
@@ -505,6 +537,15 @@ fun SeatGiftArrivalBurst(
             SvgaStaticIcon(
                 svgaSource = gift.mediaUrl,
                 fallbackEmoji = gift.emoji,
+                modifier = Modifier
+                    .size(34.dp)
+                    .scale(scale)
+            )
+        } else if (gift.mediaType == GiftMediaType.IMAGE && !gift.mediaUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = gift.mediaUrl,
+                contentDescription = gift.name,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(34.dp)
                     .scale(scale)

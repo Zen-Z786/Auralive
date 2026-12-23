@@ -24,7 +24,13 @@ data class FirebaseUserProfile(
     val name: String = "",
     val avatarUrl: String = "",
     val myRoomId: String = "",
-    val equippedFrameId: String? = null
+    val equippedFrameId: String? = null,
+    val equippedEntryId: String? = null,
+    val equippedBubbleId: String? = null,
+    val equippedGiftPattiId: String? = null,
+    val grantedItemIds: Set<String> = emptySet(),
+    val grantedSpecialUid: String? = null,
+    val grantedVipLevel: Int? = null
 )
 
 object FirebaseRoomRepository {
@@ -69,7 +75,10 @@ object FirebaseRoomRepository {
         ownerUid: String,
         name: String,
         avatarUrl: String,
-        equippedFrameId: String? = null
+        equippedFrameId: String? = null,
+        equippedEntryId: String? = null,
+        equippedBubbleId: String? = null,
+        equippedGiftPattiId: String? = null
     ) {
         val db = getDatabase(context) ?: return
         val cleanUid = ownerUid.ifBlank { "1001" }
@@ -86,7 +95,76 @@ object FirebaseRoomRepository {
                 updates["$NODE_USERS/$userKey/equippedFrameId"] = equippedFrameId
                 updates["$NODE_USERS_BY_UID/$cleanUid/equippedFrameId"] = equippedFrameId
             }
+            if (equippedEntryId != null) {
+                updates["$NODE_USERS/$userKey/equippedEntryId"] = equippedEntryId
+                updates["$NODE_USERS_BY_UID/$cleanUid/equippedEntryId"] = equippedEntryId
+            }
+            if (equippedBubbleId != null) {
+                updates["$NODE_USERS/$userKey/equippedBubbleId"] = equippedBubbleId
+                updates["$NODE_USERS_BY_UID/$cleanUid/equippedBubbleId"] = equippedBubbleId
+            }
+            if (equippedGiftPattiId != null) {
+                updates["$NODE_USERS/$userKey/equippedGiftPattiId"] = equippedGiftPattiId
+                updates["$NODE_USERS_BY_UID/$cleanUid/equippedGiftPattiId"] = equippedGiftPattiId
+            }
             db.reference.updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun parseGrantedIds(snap: DataSnapshot): Set<String> {
+        val idsNode = snap.child("grantedItemIds")
+        if (!idsNode.exists()) return emptySet()
+        return buildSet {
+            for (child in idsNode.children) {
+                val asStr = child.getValue(String::class.java)?.trim().orEmpty()
+                if (asStr.isNotBlank()) {
+                    add(asStr)
+                } else {
+                    val asBool = child.getValue(Boolean::class.java)
+                    val keyId = child.key?.trim().orEmpty()
+                    if (asBool == true && keyId.isNotBlank()) {
+                        add(keyId)
+                    }
+                }
+            }
+        }
+    }
+
+    fun observeUserGrants(
+        context: Context,
+        ownerUid: String,
+        onGrantsChanged: (grantedIds: Set<String>, specialUid: String?, vipLevel: Int?) -> Unit
+    ): ValueEventListener? {
+        val db = getDatabase(context) ?: return null
+        val cleanUid = ownerUid.ifBlank { "1001" }
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                if (!snapshot.exists()) return
+                val grantedIds = parseGrantedIds(snapshot)
+                val specialUid = snapshot.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
+                val vipLevel = snapshot.child("vipLevel").getValue(Int::class.java)
+                if (grantedIds.isNotEmpty() || specialUid != null || vipLevel != null) {
+                    onGrantsChanged(grantedIds, specialUid, vipLevel)
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+        return try {
+            db.reference.child(NODE_USERS_BY_UID).child(cleanUid).addValueEventListener(listener)
+            listener
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun removeUserGrantsObserver(context: Context, ownerUid: String, listener: ValueEventListener?) {
+        if (listener == null) return
+        val db = getDatabase(context) ?: return
+        val cleanUid = ownerUid.ifBlank { "1001" }
+        try {
+            db.reference.child(NODE_USERS_BY_UID).child(cleanUid).removeEventListener(listener)
         } catch (_: Exception) {
         }
     }
@@ -102,6 +180,24 @@ object FirebaseRoomRepository {
             var avatarUrl = if (snap.exists()) snap.child("avatarUrl").getValue(String::class.java).orEmpty() else ""
             var myRoomId = if (snap.exists()) snap.child("myRoomId").getValue(String::class.java).orEmpty() else ""
             val frameId = if (snap.exists()) snap.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null } else null
+            val entryId = if (snap.exists()) snap.child("equippedEntryId").getValue(String::class.java).orEmpty().ifBlank { null } else null
+            val bubbleId = if (snap.exists()) snap.child("equippedBubbleId").getValue(String::class.java).orEmpty().ifBlank { null } else null
+            val pattiId = if (snap.exists()) snap.child("equippedGiftPattiId").getValue(String::class.java).orEmpty().ifBlank { null } else null
+            var grantedIds = if (snap.exists()) parseGrantedIds(snap) else emptySet()
+            var grantedSpecialUid = if (snap.exists()) snap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null } else null
+            var grantedVip = if (snap.exists()) snap.child("vipLevel").getValue(Int::class.java) else null
+
+            val uidToCheck = ownerUid.ifBlank { "1001" }
+            val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(uidToCheck).get().await()
+            if (byUidSnap.exists()) {
+                grantedIds = grantedIds + parseGrantedIds(byUidSnap)
+                if (grantedSpecialUid.isNullOrBlank()) {
+                    grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
+                }
+                if (grantedVip == null) {
+                    grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
+                }
+            }
 
             // Fallback: check rooms node in case room was saved with hostAvatarUrl/hostFrameId
             var fallbackName = name
@@ -134,7 +230,13 @@ object FirebaseRoomRepository {
                 name = fallbackName,
                 avatarUrl = avatarUrl,
                 myRoomId = myRoomId,
-                equippedFrameId = fallbackFrameId
+                equippedFrameId = fallbackFrameId,
+                equippedEntryId = entryId,
+                equippedBubbleId = bubbleId,
+                equippedGiftPattiId = pattiId,
+                grantedItemIds = grantedIds,
+                grantedSpecialUid = grantedSpecialUid,
+                grantedVipLevel = grantedVip
             )
         } catch (_: Exception) {
             null

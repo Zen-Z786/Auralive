@@ -50,6 +50,7 @@ data class UserProfile(
     val equippedFrameId: String? = null,
     val equippedEntryId: String? = null,
     val equippedBubbleId: String? = null,
+    val equippedGiftPattiId: String? = null,
     val followers: Int = 0,
     val following: Int = 0,
     val friends: Int = 0,
@@ -108,7 +109,8 @@ data class CachedAccountProfile(
     val avatarIndex: Int = 0,
     val avatarUrl: String = "",
     val myRoomId: String = "",
-    val equippedFrameId: String? = null
+    val equippedFrameId: String? = null,
+    val equippedGiftPattiId: String? = null
 )
 
 class UserPreferences(private val context: Context) {
@@ -132,6 +134,7 @@ class UserPreferences(private val context: Context) {
         val EQUIPPED_FRAME_ID = stringPreferencesKey("equipped_frame_id")
         val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
         val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
+        val EQUIPPED_PATTI_ID = stringPreferencesKey("equipped_patti_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
         val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
@@ -270,6 +273,7 @@ class UserPreferences(private val context: Context) {
             equippedFrameId = resolvedEquippedFrame,
             equippedEntryId = prefs[Keys.EQUIPPED_ENTRY_ID],
             equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
+            equippedGiftPattiId = prefs[Keys.EQUIPPED_PATTI_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
             following = prefs[Keys.FOLLOWING] ?: 0,
             friends = prefs[Keys.FRIENDS] ?: 0,
@@ -432,6 +436,14 @@ class UserPreferences(private val context: Context) {
                 }
                 ShopCategory.SPECIAL_UID -> {
                     prefs[Keys.UID] = item.previewLabel
+                }
+                ShopCategory.GIFT_PATTI -> {
+                    val current = prefs[Keys.EQUIPPED_PATTI_ID]
+                    if (current == item.id) {
+                        prefs.remove(Keys.EQUIPPED_PATTI_ID)
+                    } else {
+                        prefs[Keys.EQUIPPED_PATTI_ID] = item.id
+                    }
                 }
                 ShopCategory.PROP -> Unit
             }
@@ -873,6 +885,32 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun mergeAdminGrantedItems(
+        grantedIds: Set<String>,
+        grantedSpecialUid: String? = null,
+        grantedVipLevel: Int? = null
+    ) {
+        if (grantedIds.isEmpty() && grantedSpecialUid.isNullOrBlank() && (grantedVipLevel == null || grantedVipLevel <= 0)) {
+            return
+        }
+        context.auraDataStore.edit { prefs ->
+            if (grantedIds.isNotEmpty()) {
+                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                owned.addAll(grantedIds)
+                prefs[Keys.BACKPACK_ITEM_IDS] = owned
+            }
+            if (!grantedSpecialUid.isNullOrBlank()) {
+                prefs[Keys.UID] = grantedSpecialUid.trim()
+            }
+            if (grantedVipLevel != null && grantedVipLevel > 0) {
+                val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
+                ownedVips.add(grantedVipLevel.toString())
+                prefs[Keys.OWNED_VIP_LEVELS] = ownedVips
+                prefs[Keys.VIP_LEVEL] = maxOf(prefs[Keys.VIP_LEVEL] ?: 0, grantedVipLevel)
+            }
+        }
+    }
+
     suspend fun clearSession() {
         context.auraDataStore.edit { prefs ->
             prefs.remove(Keys.IS_LOGGED_IN)
@@ -893,6 +931,7 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.EQUIPPED_FRAME_ID)
             prefs.remove(Keys.EQUIPPED_ENTRY_ID)
             prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
+            prefs.remove(Keys.EQUIPPED_PATTI_ID)
             prefs.remove(Keys.BACKPACK_ITEM_IDS)
             prefs.remove(Keys.WALLET_HISTORY_JSON)
             prefs.remove(Keys.FOLLOWERS)

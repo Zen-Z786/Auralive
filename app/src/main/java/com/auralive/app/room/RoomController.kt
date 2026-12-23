@@ -58,6 +58,7 @@ class RoomController(
             avatarIndex = currentUser.avatarIndex,
             avatarUrl = currentUser.avatarUrl,
             frameId = currentUser.equippedFrameId,
+            bubbleId = currentUser.equippedBubbleId,
             role = when {
                 isLocalOwner -> RoomRole.OWNER
                 savedAdmins.contains(LOCAL_USER_ID) -> RoomRole.ADMIN
@@ -780,7 +781,8 @@ class RoomController(
                     uid = profile.uid.ifBlank { p.uid },
                     avatarIndex = profile.avatarIndex,
                     avatarUrl = profile.avatarUrl,
-                    frameId = profile.equippedFrameId
+                    frameId = profile.equippedFrameId,
+                    bubbleId = profile.equippedBubbleId
                 )
             } else {
                 p
@@ -839,16 +841,18 @@ class RoomController(
         _session.value = current.copy(messages = current.messages + giftMsg)
     }
 
-    fun sendRoomChat(text: String, senderName: String) {
+    fun sendRoomChat(text: String, senderName: String, bubbleId: String? = null) {
         val current = _session.value ?: return
         val clean = text.trim()
         if (clean.isEmpty()) return
 
+        val resolvedBubble = bubbleId ?: current.findParticipant(LOCAL_USER_ID)?.bubbleId
         val myMsg = RoomChatMessage(
             id = "rc_${System.currentTimeMillis()}",
             senderName = senderName,
             text = clean,
-            isFromMe = true
+            isFromMe = true,
+            bubbleId = resolvedBubble
         )
         _session.value = current.copy(messages = current.messages + myMsg)
     }

@@ -33,11 +33,13 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -55,7 +57,8 @@ data class VipGiftBannerEvent(
     val giftEmoji: String,
     val giftIconUrl: String? = null,
     val count: Int,
-    val recipientName: String
+    val recipientName: String,
+    val giftPattiUrl: String? = null
 )
 
 private val VipBannerGoldBorder = Brush.horizontalGradient(
@@ -138,13 +141,32 @@ fun VipGiftAnnouncementOverlay(
             shadowElevation = 8.dp,
             border = BorderStroke(1.5.dp, VipBannerGoldBorder)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(VipBannerBgBrush)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Box {
+                val customPatti = banner.giftPattiUrl?.trim().orEmpty()
+                if (customPatti.endsWith(".svga", ignoreCase = true)) {
+                    SvgaFrameView(
+                        svgaSource = customPatti,
+                        modifier = Modifier.matchParentSize()
+                    )
+                } else if (customPatti.startsWith("http://", true) || customPatti.startsWith("https://", true)) {
+                    AsyncImage(
+                        model = customPatti,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (customPatti.isNotBlank()) Brush.horizontalGradient(
+                                listOf(Color(0x991A0D02), Color(0x66421803), Color(0x991A0D02))
+                            ) else VipBannerBgBrush
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 AvatarWithFrame(
                     name = banner.senderName,
                     avatarIndex = banner.senderAvatarIndex,
@@ -214,11 +236,19 @@ fun VipGiftAnnouncementOverlay(
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
-                        if (!banner.giftIconUrl.isNullOrBlank()) {
+                        val giftUrl = banner.giftIconUrl?.trim().orEmpty()
+                        if (giftUrl.endsWith(".svga", ignoreCase = true)) {
                             SvgaStaticIcon(
-                                svgaSource = banner.giftIconUrl,
+                                svgaSource = giftUrl,
                                 fallbackEmoji = banner.giftEmoji,
                                 fallbackFontSize = 12.sp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        } else if (giftUrl.startsWith("http://", true) || giftUrl.startsWith("https://", true)) {
+                            AsyncImage(
+                                model = giftUrl,
+                                contentDescription = banner.giftName,
+                                contentScale = ContentScale.Fit,
                                 modifier = Modifier.size(16.dp)
                             )
                         } else {
@@ -278,6 +308,7 @@ fun VipGiftAnnouncementOverlay(
                             maxLines = 1
                         )
                     }
+                }
                 }
             }
         }

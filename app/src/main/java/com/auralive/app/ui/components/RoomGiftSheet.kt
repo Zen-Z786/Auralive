@@ -49,6 +49,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -56,8 +57,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGift
@@ -79,6 +82,7 @@ import com.auralive.app.ui.theme.AuraTheme
 fun RoomGiftSheet(
     session: RoomSessionState,
     profile: UserProfile,
+    ownedItemIds: Set<String> = emptySet(),
     onDismiss: () -> Unit,
     onOpenWallet: () -> Unit,
     onSendGift: (gift: RoomGift, recipients: List<RoomParticipant>, isAll: Boolean, isSelf: Boolean) -> Unit
@@ -89,8 +93,12 @@ fun RoomGiftSheet(
     val maxSheetHeight = (screenHeight * 0.68f).coerceIn(480.dp, 580.dp)
 
     LaunchedEffect(Unit) {
+        CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
+            ProfileStoreData.mergeRemoteCatalog(catalog)
+            RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
+        }
         withContext(Dispatchers.IO) {
-            RoomGiftCatalog.gifts
+            RoomGiftCatalog.allGifts
                 .filter { it.mediaType == GiftMediaType.SVGA }
                 .forEach { gift ->
                     AuraSvgaParser.getOrLoadIconBitmap(context, gift.mediaUrl)
@@ -420,6 +428,9 @@ fun RoomGiftSheet(
             }
 
             // Gifts Grid (taller sheet so 2 full rows display clearly without clipping, scrolls vertically for more)
+            val giftList = remember(ownedItemIds, RoomGiftCatalog.catalogRevision) {
+                RoomGiftCatalog.visibleGifts(ownedItemIds)
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
                 modifier = Modifier
@@ -430,7 +441,7 @@ fun RoomGiftSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(top = 4.dp, bottom = 12.dp)
             ) {
-                items(RoomGiftCatalog.gifts, key = { it.id }) { gift ->
+                items(giftList, key = { it.id }) { gift ->
                     val isSelected = selectedGift?.id == gift.id
                     val giftColors = gift.accentColors.map { Color(it) }
                     Surface(
@@ -468,6 +479,13 @@ fun RoomGiftSheet(
                                         modifier = Modifier.size(48.dp)
                                     )
                                 }
+                            } else if (gift.mediaType == GiftMediaType.IMAGE && !gift.mediaUrl.isNullOrBlank()) {
+                                AsyncImage(
+                                    model = gift.mediaUrl,
+                                    contentDescription = gift.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.size(48.dp)
+                                )
                             } else {
                                 Box(
                                     modifier = Modifier

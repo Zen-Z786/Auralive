@@ -100,11 +100,160 @@ function inferContentTypeFromKey(key) {
   if (lower.endsWith(".webm")) return "video/webm";
   if (lower.endsWith(".mov")) return "video/quicktime";
   if (lower.endsWith(".m4v")) return "video/x-m4v";
+  if (lower.endsWith(".svga")) return "application/octet-stream";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  if (lower.endsWith(".gif")) return "image/gif";
   if (lower.endsWith(".avif")) return "image/avif";
   return "";
+}
+
+function inferMediaKindFromKey(key) {
+  const lower = String(key || "").toLowerCase();
+  if (lower.endsWith(".svga")) return "svga";
+  if (/\.(mp4|webm|mov|m4v)$/.test(lower)) return "video";
+  if (/\.(webp|png|jpe?g|avif|gif)$/.test(lower)) return "image";
+  return "";
+}
+
+function classifyCatalogPrefix(key) {
+  const clean = String(key || "").replace(/^\/+/, "");
+  const slashIdx = clean.indexOf("/");
+  if (slashIdx <= 0) return null;
+  const folderRaw = clean.slice(0, slashIdx).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  switch (folderRaw) {
+    case "frames":
+    case "frame":
+      return { category: "frame", hidden: false, defaultPrice: 150 };
+    case "entry":
+    case "entries":
+      return { category: "entry", hidden: false, defaultPrice: 120 };
+    case "chat_bubble":
+    case "chat_bubbles":
+    case "chat_buble":
+    case "chat_bubles":
+    case "bubble":
+    case "bubbles":
+      return { category: "chat_bubble", hidden: false, defaultPrice: 80 };
+    case "special_uid":
+    case "special_uids":
+    case "special_sid":
+    case "special_sids":
+    case "sid":
+      return { category: "special_uid", hidden: false, defaultPrice: 400 };
+    case "gift_patti":
+    case "gift_pattis":
+    case "patti":
+      return { category: "gift_patti", hidden: false, defaultPrice: 200 };
+    case "gifts":
+    case "gift":
+      return { category: "gift", hidden: false, defaultPrice: 100 };
+    case "hidden_frames":
+    case "hidden_frame":
+      return { category: "frame", hidden: true, defaultPrice: 0 };
+    case "hidden_entry":
+    case "hidden_entries":
+      return { category: "entry", hidden: true, defaultPrice: 0 };
+    case "hidden_chat_bubble":
+    case "hidden_chat_bubbles":
+    case "hidden_bubble":
+    case "hidden_bubbles":
+      return { category: "chat_bubble", hidden: true, defaultPrice: 0 };
+    case "hidden_uid":
+    case "hidden_uids":
+    case "hidden_sid":
+    case "hidden_sids":
+      return { category: "special_uid", hidden: true, defaultPrice: 0 };
+    case "hidden_gift":
+    case "hidden_gifts":
+      return { category: "gift", hidden: true, defaultPrice: 0 };
+    case "hidden_gift_patti":
+    case "hidden_gift_pattis":
+    case "hidden_patti":
+      return { category: "gift_patti", hidden: true, defaultPrice: 0 };
+    default:
+      return null;
+  }
+}
+
+function parseCatalogFilename(baseName, defaultPrice) {
+  const withoutExt = baseName.replace(/\.[^.]+$/, "");
+  const priceMatch = withoutExt.match(/^(.*?)[_-](\d+)$/);
+  const rawName = (priceMatch ? priceMatch[1] : withoutExt)
+    .replace(/[_-]+/g, " ")
+    .trim();
+  const parsedPrice = priceMatch ? parseInt(priceMatch[2], 10) : defaultPrice;
+  const slug = withoutExt.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") || "item";
+  return {
+    name: rawName || "Special Item",
+    priceDiamonds: Number.isFinite(parsedPrice) && parsedPrice >= 0 ? parsedPrice : defaultPrice,
+    slug
+  };
+}
+
+async function handleListCatalog(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const publicItems = [];
+  const hiddenItems = [];
+  let cursor;
+  let truncated = true;
+  let safety = 0;
+
+  while (truncated && safety < 10) {
+    safety += 1;
+    const listed = await env.MEDIA_BUCKET.list({
+      ...(cursor ? { cursor } : {}),
+      limit: 500
+    });
+    for (const obj of (listed.objects || [])) {
+      const key = obj.key || "";
+      const baseName = key.split("/").pop() || "";
+      if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+        continue;
+      }
+      const meta = classifyCatalogPrefix(key);
+      if (!meta) continue;
+      const mediaType = inferMediaKindFromKey(key);
+      if (!mediaType) continue;
+
+      const parsed = parseCatalogFilename(baseName, meta.defaultPrice);
+      const idPrefix = meta.hidden ? `r2_hidden_${meta.category}` : `r2_${meta.category}`;
+      const entry = {
+        id: `${idPrefix}_${parsed.slug}`,
+        key,
+        name: parsed.name,
+        category: meta.category,
+        priceDiamonds: meta.hidden ? 0 : parsed.priceDiamonds,
+        mediaType,
+        hidden: meta.hidden,
+        size: obj.size || 0,
+        uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+        url: publicUrlFor(url, env, key)
+      };
+      if (meta.hidden) {
+        hiddenItems.push(entry);
+      } else {
+        publicItems.push(entry);
+      }
+    }
+    truncated = !!listed.truncated;
+    cursor = listed.cursor;
+  }
+
+  publicItems.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
+  hiddenItems.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
+
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    count: publicItems.length,
+    hiddenCount: hiddenItems.length,
+    items: publicItems,
+    hiddenItems
+  });
 }
 
 async function handleListWallpapers(env, url) {
@@ -226,6 +375,10 @@ export default {
       return handleListWallpapers(env, url);
     }
 
+    if (url.pathname === "/catalog" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListCatalog(env, url);
+    }
+
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return jsonResponse({
         ok: true,
@@ -233,7 +386,8 @@ export default {
         bucket: "auralive-media",
         endpoints: {
           upload: "POST / or POST /upload (multipart file + name/uid/userName/folder)",
-          wallpapers: "GET /wallpapers (lists uploaded wallpapers in auralive-media)",
+          wallpapers: "GET /wallpapers (lists uploaded image & video wallpapers in auralive-media)",
+          catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
           media: "GET /media/<key>",
           health: "GET /health"
         }

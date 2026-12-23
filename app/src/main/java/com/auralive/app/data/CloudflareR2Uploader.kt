@@ -33,6 +33,22 @@ data class RoomWallpaper(
             CloudflareR2Uploader.isVideoWallpaperUrl(url)
 }
 
+data class R2CatalogItem(
+    val id: String,
+    val key: String,
+    val name: String,
+    val category: String,
+    val priceDiamonds: Int,
+    val url: String,
+    val mediaType: String,
+    val isHidden: Boolean
+)
+
+data class R2CatalogResult(
+    val publicItems: List<R2CatalogItem>,
+    val hiddenItems: List<R2CatalogItem>
+)
+
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
@@ -188,6 +204,55 @@ object CloudflareR2Uploader {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    suspend fun fetchR2Catalog(
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): R2CatalogResult? = withContext(Dispatchers.IO) {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/catalog"
+        return@withContext try {
+            val request = Request.Builder()
+                .url(cleanEndpoint)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val raw = resp.body?.string().orEmpty()
+                val json = JSONObject(raw)
+
+                fun parseArray(key: String, forceHidden: Boolean): List<R2CatalogItem> {
+                    val arr = json.optJSONArray(key) ?: return emptyList()
+                    return buildList {
+                        for (i in 0 until arr.length()) {
+                            val o = arr.optJSONObject(i) ?: continue
+                            val id = o.optString("id").trim()
+                            val url = o.optString("url").trim()
+                            if (id.isNotBlank() && url.isNotBlank()) {
+                                add(
+                                    R2CatalogItem(
+                                        id = id,
+                                        key = o.optString("key"),
+                                        name = o.optString("name", "Item"),
+                                        category = o.optString("category"),
+                                        priceDiamonds = o.optInt("priceDiamonds", 100),
+                                        url = url,
+                                        mediaType = o.optString("mediaType", "image"),
+                                        isHidden = forceHidden || o.optBoolean("hidden", false)
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+
+                R2CatalogResult(
+                    publicItems = parseArray("items", forceHidden = false),
+                    hiddenItems = parseArray("hiddenItems", forceHidden = true)
+                )
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }
