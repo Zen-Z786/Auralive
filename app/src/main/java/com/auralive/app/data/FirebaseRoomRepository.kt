@@ -272,12 +272,16 @@ object FirebaseRoomRepository {
                     .ifBlank { computeRoomIdForUid(numericUid) }
                 val storedCountry = existingSnap.getString("country").orEmpty()
                     .ifBlank { detectDeviceCountry(context) }
+                val resolvedUsername = existingSnap.getString("username").orEmpty()
+                    .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) }
+                if (existingSnap.getString("username").isNullOrBlank()) {
+                    runCatching { userRef.update(mapOf("username" to resolvedUsername)).await() }
+                }
                 return FirebaseUserProfile(
                     googleUid = authUid,
                     ownerUid = uidStr,
                     name = existingSnap.getString("name").orEmpty(),
-                    username = existingSnap.getString("username").orEmpty()
-                        .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) },
+                    username = resolvedUsername,
                     avatarUrl = existingSnap.getString("photo").orEmpty(),
                     country = storedCountry,
                     coin = existingSnap.getLong("coin") ?: 0L,
@@ -301,7 +305,7 @@ object FirebaseRoomRepository {
             val resolvedName = fallbackName.trim()
                 .ifBlank { resolvedEmail.substringBefore("@").ifBlank { "Aura User" } }
             val resolvedPhoto = fallbackPhotoUrl.trim()
-            val resolvedUsername = deriveUsername(resolvedEmail, resolvedName, START_USER_UID.toString())
+            val resolvedUsername = deriveUsername(email, resolvedName, START_USER_UID.toString())
 
             fs.runTransaction { tx ->
                 val userInsideTx = tx.get(userRef)
