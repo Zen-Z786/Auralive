@@ -90,6 +90,7 @@ import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.RoomEmojiCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.RoomModerationState
@@ -536,6 +537,7 @@ fun AuraNavGraph(
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
         }
+        RoomEmojiCatalog.mergeRemote(CloudflareR2Uploader.fetchEmojiCatalog())
     }
 
     LaunchedEffect(currentProfile.isLoggedIn) {
@@ -2125,6 +2127,12 @@ fun AuraNavGraph(
                     },
                     onOpenGift = {
                         showGiftSheet = true
+                    },
+                    onPlayEmoji = { emoji ->
+                        val feedback = roomController.playEmoji(emoji)
+                        if (feedback != null) {
+                            Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onOpenMusic = {
                         val granted = ContextCompat.checkSelfPermission(

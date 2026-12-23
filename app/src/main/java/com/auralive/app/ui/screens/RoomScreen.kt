@@ -79,6 +79,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
@@ -169,6 +170,8 @@ import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.RoomEmoji
+import com.auralive.app.data.RoomEmojiCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.RoomWallpaper
@@ -184,12 +187,14 @@ import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraSvgaParser
 import com.auralive.app.ui.components.AvatarWithFrame
+import com.auralive.app.ui.components.EmojiProfileOverlay
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GiftFlyOverlay
 import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
+import com.auralive.app.ui.components.RoomEmojiSheet
 import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
 import com.auralive.app.ui.theme.AuraCyan
@@ -244,6 +249,7 @@ fun RoomScreen(
     onToggleSpeaker: () -> Unit,
     onSendChat: (String) -> Unit,
     onOpenGift: () -> Unit,
+    onPlayEmoji: (RoomEmoji) -> Unit = {},
     onOpenMusic: () -> Unit,
     onPreviousMusic: () -> Unit = {},
     onToggleMusicPlayPause: () -> Unit,
@@ -283,6 +289,7 @@ fun RoomScreen(
     var showChatInput by remember { mutableStateOf(false) }
     var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
+    var showEmojiSheet by remember { mutableStateOf(false) }
     var showWallpaperSheet by remember { mutableStateOf(false) }
     var showAudienceSheet by remember { mutableStateOf(false) }
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
@@ -306,6 +313,8 @@ fun RoomScreen(
     val myParticipant = session.findParticipant(RoomController.LOCAL_USER_ID)
     val isMyMicOn = myParticipant?.isMicOn == true && !myParticipant.isMutedByMod
     val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
+    val isSeated = session.seats.any { it.occupant?.userId == RoomController.LOCAL_USER_ID }
+    val emojiCatalogRevision = RoomEmojiCatalog.catalogRevision
     val isJoinedMember = session.joinedMemberIds.contains(RoomController.LOCAL_USER_ID)
 
     LaunchedEffect(Unit) {
@@ -1034,48 +1043,48 @@ fun RoomScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Compact Message Pill Bar (tap opens keyboard & typing bar directly above keyboard)
+                    // Extra-compact Message Pill Bar (tap opens keyboard & typing bar directly above keyboard)
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(36.dp)
+                            .height(27.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable { showChatInput = true },
                         shape = RoundedCornerShape(50),
                         color = GlassPillDark,
-                        border = BorderStroke(0.7.dp, GlassBorderSubtle)
+                        border = BorderStroke(0.6.dp, GlassBorderSubtle)
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = 12.dp),
+                                .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ChatBubbleOutline,
                                 contentDescription = "Chat",
                                 tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(11.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (chatInput.text.isBlank()) "Say hi..." else chatInput.text,
                                 color = Color.White.copy(alpha = if (chatInput.text.isBlank()) 0.68f else 0.94f),
-                                fontSize = 12.sp,
+                                fontSize = 10.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     // Smaller circular icons on right
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RoomControlIconButton(
@@ -1091,6 +1100,15 @@ fun RoomScreen(
                             isActive = isSpeakerOn,
                             onClick = onToggleSpeaker
                         )
+                        // Emoji appears only for seated users; audience never sees it.
+                        if (isSeated) {
+                            RoomControlIconButton(
+                                icon = Icons.Rounded.EmojiEmotions,
+                                label = "Emoji",
+                                isActive = showEmojiSheet,
+                                onClick = { showEmojiSheet = true }
+                            )
+                        }
                         Box(
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val pos = coords.positionInRoot()
@@ -1217,6 +1235,17 @@ fun RoomScreen(
                     .zIndex(18f)
             )
         }
+    }
+
+    if (showEmojiSheet) {
+        RoomEmojiSheet(
+            emojis = remember(emojiCatalogRevision) { RoomEmojiCatalog.emojis },
+            onDismiss = { showEmojiSheet = false },
+            onSelect = { emoji ->
+                showEmojiSheet = false
+                onPlayEmoji(emoji)
+            }
+        )
     }
 
     // Bottom Menu Sheet (less than half screen height, 4-per-row grid)
@@ -2125,9 +2154,9 @@ private fun RoomMicSeatItem(
 ) {
     val colors = AuraTheme.colors
     val occupant = seat.occupant
-    val itemWidth = if (compactMode) 58.dp else 74.dp
-    val avatarBoxSize = if (compactMode) 52.dp else 64.dp
-    val emptyCircleSize = avatarBoxSize * 0.88f
+    val itemWidth = if (compactMode) 60.dp else 78.dp
+    val avatarBoxSize = if (compactMode) 56.dp else 72.dp
+    val emptyCircleSize = avatarBoxSize * 0.9f
     val micBadgeSize = if (compactMode) 20.dp else 24.dp
     val micIconSize = if (compactMode) 13.dp else 16.dp
 
@@ -2176,7 +2205,8 @@ private fun RoomMicSeatItem(
                     frameColors = frameColors,
                     photoBorderWidth = 1.5.dp,
                     photoBorderColor = Color.White.copy(alpha = 0.85f),
-                    avatarUrl = occupant.avatarUrl
+                    avatarUrl = occupant.avatarUrl,
+                    photoScale = 0.9f
                 )
 
                 if (occupant.role == RoomRole.ADMIN) {
@@ -2227,6 +2257,16 @@ private fun RoomMicSeatItem(
                             .zIndex(4f)
                     )
                 }
+
+                // Animated profile emoji (SVGA or MP4) played from the emoji picker
+                EmojiProfileOverlay(
+                    emojiUrl = occupant.activeEmojiUrl,
+                    emojiType = occupant.activeEmojiType,
+                    triggerAt = occupant.activeEmojiAt,
+                    modifier = Modifier
+                        .size(avatarBoxSize)
+                        .zIndex(2.5f)
+                )
             } else {
                 // Empty seat: exact same circle diameter as seated user photo, dark translucent fill + glowing green ring + golden sofa centered
                 Box(

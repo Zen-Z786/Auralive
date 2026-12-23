@@ -10,12 +10,16 @@ import com.auralive.app.data.LiveRoomObserverHandle
 import com.auralive.app.data.LiveRoomRealtimeSnapshot
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
+import com.auralive.app.data.RoomEmoji
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
 import com.auralive.app.data.SeatTransactionOutcome
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.runtimeStr
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +55,7 @@ class RoomController(
     private var lastLocalSeatEditAtMs: Long = 0L
     private var knownRemotePresenceIds: Set<String>? = null
     private var lastChatClearedAt: Long = 0L
+    private var presenceHeartbeatJob: Job? = null
 
     fun enterRoom(
         room: LiveRoom,
@@ -228,6 +233,27 @@ class RoomController(
                     message = entryChatMsg
                 )
             }
+            startPresenceHeartbeat(room.id)
+        }
+    }
+
+    /** Keeps this user's presence fresh so brief net drops never eject them, but dead apps age out. */
+    private fun startPresenceHeartbeat(roomId: String) {
+        presenceHeartbeatJob?.cancel()
+        val context = appContext ?: return
+        presenceHeartbeatJob = scope.launch {
+            while (isActive) {
+                delay(30_000L)
+                val current = _session.value ?: break
+                if (current.room.id != roomId || observingRoomId != roomId) break
+                if (myNetworkId.isBlank()) break
+                FirebaseRoomRepository.touchRoomPresence(
+                    context = context,
+                    roomId = roomId,
+                    networkId = myNetworkId,
+                    seatedNumber = current.seatNumberOf(LOCAL_USER_ID)
+                )
+            }
         }
     }
 
@@ -252,6 +278,8 @@ class RoomController(
         liveRoomListener = null
         observingRoomId = null
         knownRemotePresenceIds = null
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = null
         voiceEngine.leaveChannel()
         _session.value = null
     }
@@ -1176,6 +1204,42 @@ class RoomController(
                 )
             }
         }
+    }
+
+    /**
+     * Plays a profile emoji for seated users only. The emoji is written on the seat document so
+     * every participant sees it once on that user's profile; audience members have no seat and
+     * therefore never get the emoji button.
+     */
+    fun playEmoji(emoji: RoomEmoji): String? {
+        val current = _session.value ?: return null
+        val mySeat = current.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
+            ?: return runtimeStr("Only seated users can play emoji", "सिर्फ सीट पर बैठे यूज़र ही इमोजी चला सकते हैं")
+        val me = mySeat.occupant ?: return null
+        val playedAt = System.currentTimeMillis()
+        val updatedMe = me.copy(
+            activeEmojiUrl = emoji.url,
+            activeEmojiType = emoji.mediaType.name.lowercase(),
+            activeEmojiAt = playedAt
+        )
+        _session.value = current.copy(
+            seats = current.seats.map { seat ->
+                if (seat.seatNumber == mySeat.seatNumber) seat.copy(occupant = updatedMe) else seat
+            }
+        )
+        if (appContext != null && myNetworkId.isNotBlank()) {
+            scope.launch {
+                FirebaseRoomRepository.writeSeatEmoji(
+                    context = appContext,
+                    roomId = current.room.id,
+                    seatNumber = mySeat.seatNumber,
+                    emojiUrl = emoji.url,
+                    emojiType = emoji.mediaType.name.lowercase(),
+                    playedAt = playedAt
+                )
+            }
+        }
+        return null
     }
 
     fun sendRoomChat(text: String, senderName: String, bubbleId: String? = null) {

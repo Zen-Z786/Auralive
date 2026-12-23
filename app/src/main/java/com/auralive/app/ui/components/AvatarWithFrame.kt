@@ -57,6 +57,7 @@ fun AvatarWithFrame(
     photoBorderWidth: Dp = 0.dp,
     photoBorderColor: Color? = null,
     avatarUrl: String? = null,
+    photoScale: Float? = null,
     onClick: (() -> Unit)? = null
 ) {
     val colors = AuraTheme.colors
@@ -72,7 +73,8 @@ fun AvatarWithFrame(
 
     // Circular photo is 62% of the outer frame container (100%) so animated WebP/SVGA wings/rings
     // sit cleanly around and outside the photo without cutting off.
-    val photoSize = if (hasFrame) size * 0.62f else size * 0.88f
+    val photoSize = photoScale?.let { size * it.coerceIn(0.4f, 1f) }
+        ?: if (hasFrame) size * 0.62f else size * 0.88f
 
     Box(
         modifier = modifier

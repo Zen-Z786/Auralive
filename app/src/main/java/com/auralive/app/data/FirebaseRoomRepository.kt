@@ -55,7 +55,8 @@ data class RoomPresenceParticipant(
     val participant: RoomParticipant,
     val entryEffectId: String? = null,
     val vipLevel: Int = 0,
-    val joinedAt: Long = 0L
+    val joinedAt: Long = 0L,
+    val lastSeenAt: Long = 0L
 )
 
 data class LiveRoomRealtimeSnapshot(
@@ -150,6 +151,7 @@ object FirebaseRoomRepository {
     private const val RTDB_GRANTS = "usersByUid"
     private const val START_USER_UID = 1001L
     private const val BASE_ROOM_ID = 100000L
+    private const val PRESENCE_STALE_MS = 120_000L
 
     private fun getFirestore(context: Context): FirebaseFirestore? {
         if (!AuthManager.isFirebaseConfigured(context)) return null
@@ -694,15 +696,18 @@ object FirebaseRoomRepository {
     suspend fun clearLiveSessionData(context: Context, roomId: String) {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
-        try {
+        // Mark OFF first while the leaver's own audience doc still authorizes the update.
+        runCatching {
             roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
-            val batch = fs.batch()
-            listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
-                val docs = runCatching { roomRef.collection(sub).get().await().documents }.getOrDefault(emptyList())
-                docs.forEach { d -> batch.delete(d.reference) }
+        }
+        // Best-effort cleanup: a guest can delete their own audience/seat docs;
+        // chat/kicks deletes are silently skipped for non-owner (rules), which is fine.
+        listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
+            val docs = runCatching { roomRef.collection(sub).get().await().documents }
+                .getOrDefault(emptyList())
+            docs.forEach { d ->
+                runCatching { d.reference.delete().await() }
             }
-            batch.commit().await()
-        } catch (_: Exception) {
         }
         try {
             val db = getDatabase(context) ?: return
@@ -873,11 +878,14 @@ object FirebaseRoomRepository {
                 }
                 val savedMembers = memberDocs.map { m ->
                     val roleStr = m.getString("role").orEmpty()
+                    val memberName = m.getString("name").orEmpty().ifBlank { "Member" }
+                    val memberUid = m.getString("uid").orEmpty()
                     RoomParticipant(
                         userId = fromNetworkParticipantId(m.getString("userId") ?: m.id, authUid),
-                        name = m.getString("name").orEmpty().ifBlank { "Member" },
-                        username = m.getString("username").orEmpty(),
-                        uid = m.getString("uid").orEmpty(),
+                        name = memberName,
+                        username = m.getString("username").orEmpty()
+                            .ifBlank { deriveUsername("", memberName, memberUid) },
+                        uid = memberUid,
                         avatarIndex = (m.getLong("avatarIndex") ?: 0L).toInt(),
                         avatarUrl = m.getString("avatarUrl").orEmpty(),
                         frameId = m.getString("frameId")?.ifBlank { null },
@@ -1124,7 +1132,8 @@ object FirebaseRoomRepository {
                     "entryEffectId" to entryEffectId.orEmpty(),
                     "vipLevel" to vipLevel,
                     "role" to participant.role.name,
-                    "joinedAt" to System.currentTimeMillis()
+                    "joinedAt" to System.currentTimeMillis(),
+                    "lastSeenAt" to System.currentTimeMillis()
                 )
             ).await()
         } catch (_: Exception) {
@@ -1185,15 +1194,22 @@ object FirebaseRoomRepository {
                     doc.getString("googleUid") == networkId ||
                     doc.getString("userId") == networkId
             }
+            val now = System.currentTimeMillis()
+            fun isFresh(doc: com.google.firebase.firestore.DocumentSnapshot): Boolean {
+                val lastSeen = doc.getLong("lastSeenAt") ?: 0L
+                return lastSeen <= 0L || now - lastSeen < PRESENCE_STALE_MS
+            }
             val audienceDocs = runCatching { roomRef.collection(SUB_AUDIENCE).get().await().documents }
                 .getOrDefault(emptyList())
             val seatDocs = runCatching { roomRef.collection(SUB_SEATS).get().await().documents }
                 .getOrDefault(emptyList())
             val remainingIds = buildSet {
                 audienceDocs.filterNot { isSelfAudience(it.id, it) }
+                    .filter { isFresh(it) }
                     .mapNotNull { it.getString("googleUid") ?: it.id }
                     .forEach { add(it) }
-                seatDocs.mapNotNull { it.getString("occupantUid") }
+                seatDocs.filter { isFresh(it) }
+                    .mapNotNull { it.getString("occupantUid") }
                     .filter { it.isNotBlank() && it != networkId }
                     .forEach { add(it) }
             }
@@ -1217,7 +1233,10 @@ object FirebaseRoomRepository {
                                     mapOf(
                                         "occupantUid" to null,
                                         "isMicOn" to false,
-                                        "isMutedByMod" to false
+                                        "isMutedByMod" to false,
+                                        "activeEmojiUrl" to null,
+                                        "activeEmojiType" to null,
+                                        "activeEmojiAt" to 0L
                                     )
                                 )
                             }
@@ -1230,7 +1249,14 @@ object FirebaseRoomRepository {
                             .get().await()
                         occupied.documents.forEach { d ->
                             d.reference.update(
-                                mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false)
+                                mapOf(
+                                    "occupantUid" to null,
+                                    "isMicOn" to false,
+                                    "isMutedByMod" to false,
+                                    "activeEmojiUrl" to null,
+                                    "activeEmojiType" to null,
+                                    "activeEmojiAt" to 0L
+                                )
                             ).await()
                         }
                     }
@@ -1284,7 +1310,10 @@ object FirebaseRoomRepository {
                             mapOf(
                                 "occupantUid" to null,
                                 "isMicOn" to false,
-                                "isMutedByMod" to false
+                                "isMutedByMod" to false,
+                                "activeEmojiUrl" to null,
+                                "activeEmojiType" to null,
+                                "activeEmojiAt" to 0L
                             )
                         )
                     }
@@ -1305,7 +1334,11 @@ object FirebaseRoomRepository {
                         "occupantRole" to occupant.role.name,
                         "isMicOn" to occupant.isMicOn,
                         "isMutedByMod" to occupant.isMutedByMod,
+                        "activeEmojiUrl" to occupant.activeEmojiUrl,
+                        "activeEmojiType" to occupant.activeEmojiType,
+                        "activeEmojiAt" to occupant.activeEmojiAt,
                         "isLocked" to false,
+                        "lastSeenAt" to System.currentTimeMillis(),
                         "updatedAt" to System.currentTimeMillis()
                     ),
                     SetOptions.merge()
@@ -1348,6 +1381,10 @@ object FirebaseRoomRepository {
                     "occupantRole" to occupant.role.name,
                     "isMicOn" to occupant.isMicOn,
                     "isMutedByMod" to occupant.isMutedByMod,
+                    "activeEmojiUrl" to occupant.activeEmojiUrl,
+                    "activeEmojiType" to occupant.activeEmojiType,
+                    "activeEmojiAt" to occupant.activeEmojiAt,
+                    "lastSeenAt" to System.currentTimeMillis(),
                     "updatedAt" to System.currentTimeMillis()
                 ),
                 SetOptions.merge()
@@ -1370,11 +1407,59 @@ object FirebaseRoomRepository {
                         "seatNumber" to seatNumber,
                         "occupantUid" to null,
                         "isMicOn" to false,
-                        "isMutedByMod" to false
+                        "isMutedByMod" to false,
+                        "activeEmojiUrl" to null,
+                        "activeEmojiType" to null,
+                        "activeEmojiAt" to 0L
                     ),
                     SetOptions.merge()
                 ).await()
         } catch (_: Exception) {
+        }
+    }
+
+    /** Heartbeat: keeps this user's audience/seat docs fresh while the app is alive. */
+    suspend fun touchRoomPresence(
+        context: Context,
+        roomId: String,
+        networkId: String,
+        seatedNumber: Int?
+    ) {
+        val fs = getFirestore(context) ?: return
+        val now = System.currentTimeMillis()
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
+        runCatching {
+            roomRef.collection(SUB_AUDIENCE).document(networkId)
+                .update(mapOf("lastSeenAt" to now)).await()
+        }
+        if (seatedNumber != null && seatedNumber > 0) {
+            runCatching {
+                roomRef.collection(SUB_SEATS).document(seatedNumber.toString())
+                    .update(mapOf("lastSeenAt" to now)).await()
+            }
+        }
+    }
+
+    /** Plays an animated emoji on the occupant's profile; every phone in the room sees it once. */
+    suspend fun writeSeatEmoji(
+        context: Context,
+        roomId: String,
+        seatNumber: Int,
+        emojiUrl: String,
+        emojiType: String,
+        playedAt: Long
+    ) {
+        val fs = getFirestore(context) ?: return
+        runCatching {
+            fs.collection(COL_ROOMS).document(roomId)
+                .collection(SUB_SEATS).document(seatNumber.toString())
+                .update(
+                    mapOf(
+                        "activeEmojiUrl" to emojiUrl,
+                        "activeEmojiType" to emojiType,
+                        "activeEmojiAt" to playedAt
+                    )
+                ).await()
         }
     }
 
@@ -1542,7 +1627,16 @@ object FirebaseRoomRepository {
             if (seatNumber != null && seatNumber > 0) {
                 runCatching {
                     roomRef.collection(SUB_SEATS).document(seatNumber.toString())
-                        .update(mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false))
+                        .update(
+                            mapOf(
+                                "occupantUid" to null,
+                                "isMicOn" to false,
+                                "isMutedByMod" to false,
+                                "activeEmojiUrl" to null,
+                                "activeEmojiType" to null,
+                                "activeEmojiAt" to 0L
+                            )
+                        )
                         .await()
                 }
             }
@@ -1574,14 +1668,23 @@ object FirebaseRoomRepository {
 
         fun emit() {
             // Audience & seat documents in Firestore are the single source of truth.
-            // Network blips or app backgrounding must never eject a seated user.
+            // A 2-minute heartbeat grace keeps brief network blips / backgrounding from
+            // ejecting anyone, while truly dead clients eventually disappear.
+            val now = System.currentTimeMillis()
+            fun isFresh(lastSeen: Long): Boolean = lastSeen <= 0L || now - lastSeen < PRESENCE_STALE_MS
+            val freshPresence = presenceList.filter {
+                it.participant.userId == localNetworkId || isFresh(it.lastSeenAt)
+            }
+            val freshSeats = seatOccupants.filterValues {
+                it.userId == localNetworkId || isFresh(it.lastSeenAt)
+            }
             onChanged(
                 LiveRoomRealtimeSnapshot(
                     roomId = roomId,
                     isLive = isLive,
                     seatCount = seatCount,
-                    presence = presenceList,
-                    seatOccupants = seatOccupants,
+                    presence = freshPresence,
+                    seatOccupants = freshSeats,
                     seatLocks = seatLocks,
                     messages = messages,
                     adminIds = adminIds,
@@ -1612,10 +1715,12 @@ object FirebaseRoomRepository {
                         val rawUid = d.getString("googleUid") ?: d.getString("userId") ?: d.id
                         val roleStr = d.getString("role").orEmpty()
                         val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                        val displayName = d.getString("name").orEmpty().ifBlank { "User" }
                         val p = RoomParticipant(
                             userId = rawUid,
-                            name = d.getString("name").orEmpty().ifBlank { "User" },
-                            username = d.getString("username").orEmpty(),
+                            name = displayName,
+                            username = d.getString("username").orEmpty()
+                                .ifBlank { deriveUsername("", displayName, d.getString("uid").orEmpty()) },
                             uid = d.getString("uid").orEmpty(),
                             avatarIndex = (d.getLong("avatarIndex") ?: 0L).toInt(),
                             avatarUrl = d.getString("avatarUrl").orEmpty(),
@@ -1628,7 +1733,8 @@ object FirebaseRoomRepository {
                             participant = p,
                             entryEffectId = d.getString("entryEffectId")?.ifBlank { null },
                             vipLevel = (d.getLong("vipLevel") ?: 0L).toInt(),
-                            joinedAt = d.getLong("joinedAt") ?: 0L
+                            joinedAt = d.getLong("joinedAt") ?: 0L,
+                            lastSeenAt = d.getLong("lastSeenAt") ?: 0L
                         )
                     }
                     emit()
@@ -1648,18 +1754,25 @@ object FirebaseRoomRepository {
                         if (!occUid.isNullOrBlank()) {
                             val roleStr = d.getString("occupantRole").orEmpty()
                             val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                            val occName = d.getString("occupantName").orEmpty().ifBlank { "User" }
+                            val occNumericUid = d.getString("occupantNumericUid").orEmpty()
                             occMap[seatNum] = RoomParticipant(
                                 userId = occUid,
-                                name = d.getString("occupantName").orEmpty().ifBlank { "User" },
-                                username = d.getString("occupantUsername").orEmpty(),
-                                uid = d.getString("occupantNumericUid").orEmpty(),
+                                name = occName,
+                                username = d.getString("occupantUsername").orEmpty()
+                                    .ifBlank { deriveUsername("", occName, occNumericUid) },
+                                uid = occNumericUid,
                                 avatarIndex = (d.getLong("occupantAvatarIndex") ?: 0L).toInt(),
                                 avatarUrl = d.getString("occupantPhoto").orEmpty(),
                                 frameId = d.getString("occupantFrameId")?.ifBlank { null },
                                 bubbleId = d.getString("occupantBubbleId")?.ifBlank { null },
                                 role = role,
                                 isMicOn = d.getBoolean("isMicOn") ?: false,
-                                isMutedByMod = d.getBoolean("isMutedByMod") ?: false
+                                isMutedByMod = d.getBoolean("isMutedByMod") ?: false,
+                                activeEmojiUrl = d.getString("activeEmojiUrl")?.ifBlank { null },
+                                activeEmojiType = d.getString("activeEmojiType")?.ifBlank { null },
+                                activeEmojiAt = d.getLong("activeEmojiAt") ?: 0L,
+                                lastSeenAt = d.getLong("lastSeenAt") ?: 0L
                             )
                         }
                     }

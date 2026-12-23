@@ -302,7 +302,7 @@ fun GiftStageCenterPlayer(
 }
 
 @Composable
-private fun Mp4GiftTexturePlayer(
+fun Mp4GiftTexturePlayer(
     mp4Source: String?,
     fallbackEmoji: String,
     modifier: Modifier = Modifier

@@ -207,6 +207,45 @@ object CloudflareR2Uploader {
         }
     }
 
+    suspend fun fetchEmojiCatalog(
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<RoomEmoji> = withContext(Dispatchers.IO) {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/emojis"
+        return@withContext try {
+            val request = Request.Builder()
+                .url(cleanEndpoint)
+                .get()
+                .build()
+            httpClient.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext emptyList()
+                val json = JSONObject(resp.body?.string().orEmpty())
+                val arr = json.optJSONArray("emojis") ?: return@withContext emptyList()
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val url = o.optString("url").trim()
+                        if (url.isBlank()) continue
+                        val typeRaw = o.optString("mediaType").lowercase()
+                        add(
+                            RoomEmoji(
+                                id = o.optString("id").ifBlank { o.optString("key") },
+                                name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
+                                mediaType = if (typeRaw == "mp4" || typeRaw == "video") {
+                                    EmojiMediaType.MP4
+                                } else {
+                                    EmojiMediaType.SVGA
+                                },
+                                url = url
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     suspend fun fetchR2Catalog(
         workerUrl: String = DEFAULT_WORKER_URL
     ): R2CatalogResult? = withContext(Dispatchers.IO) {

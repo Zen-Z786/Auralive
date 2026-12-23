@@ -307,6 +307,59 @@ async function handleListWallpapers(env, url) {
   });
 }
 
+async function handleListEmojis(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const items = [];
+  let cursor;
+  let truncated = true;
+  let safety = 0;
+  while (truncated && safety < 10) {
+    safety += 1;
+    const listed = await env.MEDIA_BUCKET.list({
+      prefix: "emoji/",
+      ...(cursor ? { cursor } : {}),
+      limit: 500
+    });
+    for (const obj of (listed.objects || [])) {
+      const key = obj.key || "";
+      const baseName = key.split("/").pop() || "";
+      if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+        continue;
+      }
+      const lower = key.toLowerCase();
+      let mediaType = "";
+      if (lower.endsWith(".svga")) mediaType = "svga";
+      else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
+      if (!mediaType) continue;
+      const cleanTitle = baseName
+        .replace(/\.[^.]+$/, "")
+        .replace(/[_-]+/g, " ")
+        .trim() || "Emoji";
+      items.push({
+        id: `r2_emoji_${baseName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+        key,
+        name: cleanTitle,
+        mediaType,
+        size: obj.size || 0,
+        uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+        url: publicUrlFor(url, env, key)
+      });
+    }
+    truncated = !!listed.truncated;
+    cursor = listed.cursor;
+  }
+  items.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "emoji/",
+    count: items.length,
+    emojis: items
+  });
+}
+
 async function handleServeMedia(request, env, rawKey) {
   if (!env.MEDIA_BUCKET) {
     return new Response("MEDIA_BUCKET not bound", { status: 500, headers: corsHeaders() });
@@ -571,6 +624,10 @@ export default {
       return handleListWallpapers(env, url);
     }
 
+    if (url.pathname === "/emojis" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListEmojis(env, url);
+    }
+
     if (url.pathname === "/catalog" && (request.method === "GET" || request.method === "HEAD")) {
       return handleListCatalog(env, url);
     }
@@ -583,6 +640,7 @@ export default {
         endpoints: {
           upload: "POST / or POST /upload (multipart file + name/uid/userName/folder)",
           wallpapers: "GET /wallpapers (lists uploaded image & video wallpapers in auralive-media)",
+          emojis: "GET /emojis (lists emoji/*.svga and emoji/*.mp4 profile emojis in auralive-media)",
           catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           media: "GET /media/<key>",

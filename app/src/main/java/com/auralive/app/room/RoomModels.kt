@@ -19,7 +19,11 @@ data class RoomParticipant(
     val bubbleId: String? = null,
     val role: RoomRole,
     val isMicOn: Boolean = false,
-    val isMutedByMod: Boolean = false
+    val isMutedByMod: Boolean = false,
+    val activeEmojiUrl: String? = null,
+    val activeEmojiType: String? = null,
+    val activeEmojiAt: Long = 0L,
+    val lastSeenAt: Long = 0L
 )
 
 data class RoomSeat(
