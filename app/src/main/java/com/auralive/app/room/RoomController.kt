@@ -6,14 +6,15 @@ import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.LiveRoom
+import com.auralive.app.data.LiveRoomObserverHandle
 import com.auralive.app.data.LiveRoomRealtimeSnapshot
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomModerationState
+import com.auralive.app.data.SeatTransactionOutcome
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.runtimeStr
-import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ class RoomController(
     val voiceEngine: VoiceEngine,
     private val appContext: Context? = null,
     private val onForcedExit: (reason: String) -> Unit = {},
+    private val onSeatAlert: (message: String) -> Unit = {},
     private val onPersistModeration: (roomId: String, state: RoomModerationState) -> Unit = { _, _ -> }
 ) {
     companion object {
@@ -38,9 +40,11 @@ class RoomController(
     val activeSpeakers: StateFlow<Set<String>> = voiceEngine.activeSpeakers
     val speakerLevels: StateFlow<Map<String, Float>> = voiceEngine.speakerLevels
 
-    private var liveRoomListener: ValueEventListener? = null
+    private var liveRoomListener: LiveRoomObserverHandle? = null
     private var observingRoomId: String? = null
     private var myNetworkId: String = ""
+    private var myNumericUid: String = ""
+    private var myPhotoUrl: String = ""
     private var myEntryEffectId: String? = null
     private var myVipLevel: Int = 0
     private var enteredRoomAtMs: Long = 0L
@@ -62,11 +66,12 @@ class RoomController(
             return
         }
 
-        val myName = currentUser.name.ifBlank { runtimeStr("You", "आप") }
-        val myUid = currentUser.uid.ifBlank { "1001" }
+        val myName = currentUser.name.trim().ifBlank { "Aura User" }
+        val myUid = currentUser.uid.trim()
+        val authUid = AuthManager.currentAuthUid()
         val isLocalOwner = room.ownerId == LOCAL_USER_ID ||
             room.isUserCreated ||
-            (!room.ownerId.startsWith("owner_") && myUid.isNotBlank() && room.ownerUid == myUid)
+            (authUid.isNotBlank() && room.ownerId.removePrefix("owner_") == authUid)
 
         // User enters every room as Audience with Mic OFF and all seats empty.
         val meParticipant = RoomParticipant(
@@ -159,14 +164,14 @@ class RoomController(
             isMinimized = false
         )
 
-        observingRoomId?.let { prevId ->
-            if (appContext != null) {
-                FirebaseRoomRepository.removeLiveRoomObserver(appContext, prevId, liveRoomListener)
-            }
+        if (appContext != null) {
+            FirebaseRoomRepository.removeLiveRoomObserver(appContext, liveRoomListener)
         }
         liveRoomListener = null
         observingRoomId = room.id
-        myNetworkId = AuthManager.currentAuthUid().ifBlank { "uid_$myUid" }
+        myNetworkId = authUid.ifBlank { "uid_$myUid" }
+        myNumericUid = myUid
+        myPhotoUrl = currentUser.avatarUrl
         myEntryEffectId = currentUser.equippedEntryId
         myVipLevel = currentUser.vipLevel
         enteredRoomAtMs = System.currentTimeMillis()
@@ -177,7 +182,7 @@ class RoomController(
         _session.value = newState
         persistModeration(newState)
         val channelUid = myUid.toIntOrNull() ?: 0
-        val roomChannelName = room.uid.trim().ifBlank { room.id }
+        val roomChannelName = room.id.ifBlank { room.uid.trim() }
         voiceEngine.joinChannel(
             channelName = roomChannelName,
             localUid = channelUid,
@@ -208,6 +213,8 @@ class RoomController(
                     context = appContext,
                     roomId = room.id,
                     senderNetworkId = myNetworkId,
+                    senderNumericUid = myNumericUid,
+                    senderPhotoUrl = myPhotoUrl,
                     message = entryChatMsg
                 )
             }
@@ -220,7 +227,7 @@ class RoomController(
         val mySeatedNum = currentSession?.seatNumberOf(LOCAL_USER_ID)
         val netId = myNetworkId
         if (appContext != null && closingRoomId != null) {
-            FirebaseRoomRepository.removeLiveRoomObserver(appContext, closingRoomId, liveRoomListener)
+            FirebaseRoomRepository.removeLiveRoomObserver(appContext, liveRoomListener)
             if (netId.isNotBlank()) {
                 scope.launch {
                     FirebaseRoomRepository.leaveRoomPresence(
@@ -307,16 +314,39 @@ class RoomController(
         voiceEngine.setMicEnabled(keepMicOn)
         syncVoiceSpeakers(next)
         if (appContext != null && myNetworkId.isNotBlank()) {
+            val isModOrOwner = myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN
             scope.launch {
-                FirebaseRoomRepository.writeSeatOccupant(
+                val outcome = FirebaseRoomRepository.sitOnSeatTransaction(
                     context = appContext,
                     roomId = current.room.id,
                     seatNumber = seatNumber,
                     occupant = updatedOccupant,
                     networkUserId = myNetworkId,
-                    attachDisconnect = true,
+                    isOwnerOrAdmin = isModOrOwner,
                     previousSeatNumber = prevSeatNumber
                 )
+                if (outcome !is SeatTransactionOutcome.Success) {
+                    val latest = _session.value ?: return@launch
+                    if (latest.room.id == current.room.id) {
+                        val revertedSeats = latest.seats.map { s ->
+                            if (s.occupant?.userId == LOCAL_USER_ID) s.copy(occupant = null) else s
+                        }
+                        val revertedAudience = (listOf(me.copy(isMicOn = false)) +
+                            latest.audience.filterNot { it.userId == LOCAL_USER_ID })
+                        _session.value = latest.copy(seats = revertedSeats, audience = revertedAudience)
+                        voiceEngine.setMicEnabled(false)
+                        voiceEngine.setBroadcasterRole(false)
+                    }
+                    when (outcome) {
+                        SeatTransactionOutcome.SeatFull ->
+                            onSeatAlert(runtimeStr("Seat bhar gayi", "सीट भर गई है"))
+                        SeatTransactionOutcome.SeatLocked ->
+                            onSeatAlert(runtimeStr("This seat is locked", "यह सीट लॉक है"))
+                        is SeatTransactionOutcome.Failed ->
+                            onSeatAlert(outcome.message)
+                        SeatTransactionOutcome.Success -> Unit
+                    }
+                }
             }
         }
         return null
@@ -352,8 +382,7 @@ class RoomController(
                 FirebaseRoomRepository.clearSeatOccupant(
                     context = appContext,
                     roomId = current.room.id,
-                    seatNumber = seat.seatNumber,
-                    cancelDisconnect = true
+                    seatNumber = seat.seatNumber
                 )
             }
         }
@@ -400,18 +429,42 @@ class RoomController(
         }
         syncVoiceSpeakers(next)
         if (appContext != null) {
-            val targetNetId = if (targetUserId == LOCAL_USER_ID) myNetworkId else targetUserId
-            scope.launch {
-                FirebaseRoomRepository.updateSeatLock(appContext, current.room.id, seatNumber, false)
-                FirebaseRoomRepository.writeSeatOccupant(
-                    context = appContext,
-                    roomId = current.room.id,
-                    seatNumber = seatNumber,
-                    occupant = seatedOccupant,
-                    networkUserId = targetNetId,
-                    attachDisconnect = (targetUserId == LOCAL_USER_ID),
-                    previousSeatNumber = prevSeatNumber
+            if (targetUserId == LOCAL_USER_ID) {
+                scope.launch {
+                    FirebaseRoomRepository.updateSeatLock(appContext, current.room.id, seatNumber, false)
+                    FirebaseRoomRepository.sitOnSeatTransaction(
+                        context = appContext,
+                        roomId = current.room.id,
+                        seatNumber = seatNumber,
+                        occupant = seatedOccupant,
+                        networkUserId = myNetworkId,
+                        isOwnerOrAdmin = true,
+                        previousSeatNumber = prevSeatNumber
+                    )
+                }
+            } else {
+                // Respect rule: only user seats themselves; send chat invite notice
+                val myMe = current.findParticipant(LOCAL_USER_ID)
+                val inviteNotice = RoomChatMessage(
+                    id = "inv_${myNetworkId}_${System.currentTimeMillis()}",
+                    senderName = myMe?.name ?: "Host",
+                    text = runtimeStr(
+                        "Invited ${user.name} to Seat $seatNumber",
+                        "${user.name} को सीट $seatNumber पर बुलाया"
+                    ),
+                    isSystem = true
                 )
+                scope.launch {
+                    FirebaseRoomRepository.updateSeatLock(appContext, current.room.id, seatNumber, false)
+                    FirebaseRoomRepository.pushRoomChatMessage(
+                        context = appContext,
+                        roomId = current.room.id,
+                        senderNetworkId = myNetworkId,
+                        senderNumericUid = myNumericUid,
+                        senderPhotoUrl = myPhotoUrl,
+                        message = inviteNotice
+                    )
+                }
             }
         }
         return runtimeStr("${user.name} joined Seat $seatNumber", "${user.name} सीट $seatNumber पर आ गए")
@@ -455,8 +508,7 @@ class RoomController(
                     roomId = current.room.id,
                     seatNumber = mySeat.seatNumber,
                     occupant = updatedMe,
-                    networkUserId = myNetworkId,
-                    attachDisconnect = true
+                    networkUserId = myNetworkId
                 )
             }
         }
@@ -502,8 +554,7 @@ class RoomController(
                 FirebaseRoomRepository.clearSeatOccupant(
                     context = appContext,
                     roomId = current.room.id,
-                    seatNumber = seat.seatNumber,
-                    cancelDisconnect = (targetUserId == LOCAL_USER_ID)
+                    seatNumber = seat.seatNumber
                 )
             }
         }
@@ -544,17 +595,18 @@ class RoomController(
         }
         syncVoiceSpeakers(next)
         if (appContext != null) {
-            val targetNetId = if (userId == LOCAL_USER_ID) myNetworkId else userId
-            scope.launch {
-                FirebaseRoomRepository.writeSeatOccupant(
-                    context = appContext,
-                    roomId = current.room.id,
-                    seatNumber = seatNumber,
-                    occupant = seatedUser,
-                    networkUserId = targetNetId,
-                    attachDisconnect = (userId == LOCAL_USER_ID),
-                    previousSeatNumber = prevSeatNumber
-                )
+            if (userId == LOCAL_USER_ID) {
+                scope.launch {
+                    FirebaseRoomRepository.sitOnSeatTransaction(
+                        context = appContext,
+                        roomId = current.room.id,
+                        seatNumber = seatNumber,
+                        occupant = seatedUser,
+                        networkUserId = myNetworkId,
+                        isOwnerOrAdmin = true,
+                        previousSeatNumber = prevSeatNumber
+                    )
+                }
             }
         }
         return runtimeStr("${user.name} placed on Seat $seatNumber", "${user.name} को सीट $seatNumber पर बैठाया")
@@ -611,8 +663,7 @@ class RoomController(
                     roomId = current.room.id,
                     seatNumber = targetSeat.seatNumber,
                     occupant = updatedTarget,
-                    networkUserId = targetNetId,
-                    attachDisconnect = (targetUserId == LOCAL_USER_ID)
+                    networkUserId = targetNetId
                 )
             }
         }
@@ -1049,8 +1100,7 @@ class RoomController(
                             roomId = updatedRoom.id,
                             seatNumber = mySeat.seatNumber,
                             occupant = mySeat.occupant,
-                            networkUserId = myNetworkId,
-                            attachDisconnect = true
+                            networkUserId = myNetworkId
                         )
                     }
                 }
@@ -1083,10 +1133,11 @@ class RoomController(
         recipientName: String
     ) {
         val current = _session.value ?: return
+        val meName = current.findParticipant(LOCAL_USER_ID)?.name?.ifBlank { null } ?: senderName
         val giftMsg = RoomChatMessage(
             id = "gift_${myNetworkId}_${System.currentTimeMillis()}_${System.nanoTime()}",
-            senderName = senderName,
-            text = "$senderName sent ${gift.name} x$count to $recipientName",
+            senderName = meName,
+            text = "$meName sent ${gift.name} x$count to $recipientName",
             isSystem = true
         )
         _session.value = current.copy(messages = current.messages + giftMsg)
@@ -1096,6 +1147,8 @@ class RoomController(
                     context = appContext,
                     roomId = current.room.id,
                     senderNetworkId = myNetworkId,
+                    senderNumericUid = myNumericUid,
+                    senderPhotoUrl = myPhotoUrl,
                     message = giftMsg
                 )
             }
@@ -1107,10 +1160,12 @@ class RoomController(
         val clean = text.trim()
         if (clean.isEmpty()) return
 
-        val resolvedBubble = bubbleId ?: current.findParticipant(LOCAL_USER_ID)?.bubbleId
+        val meParticipant = current.findParticipant(LOCAL_USER_ID)
+        val enforcedSenderName = meParticipant?.name?.ifBlank { null } ?: senderName
+        val resolvedBubble = bubbleId ?: meParticipant?.bubbleId
         val myMsg = RoomChatMessage(
             id = "rc_${myNetworkId}_${System.currentTimeMillis()}_${System.nanoTime()}",
-            senderName = senderName,
+            senderName = enforcedSenderName,
             text = clean,
             isFromMe = true,
             bubbleId = resolvedBubble
@@ -1122,6 +1177,8 @@ class RoomController(
                     context = appContext,
                     roomId = current.room.id,
                     senderNetworkId = myNetworkId,
+                    senderNumericUid = myNumericUid,
+                    senderPhotoUrl = myPhotoUrl,
                     message = myMsg
                 )
             }
@@ -1275,8 +1332,7 @@ class RoomController(
                             roomId = current.room.id,
                             seatNumber = remoteMeSeatEntry.key,
                             occupant = occ,
-                            networkUserId = netId,
-                            attachDisconnect = true
+                            networkUserId = netId
                         )
                     }
                 }
@@ -1288,8 +1344,7 @@ class RoomController(
                         FirebaseRoomRepository.clearSeatOccupant(
                             context = appContext,
                             roomId = current.room.id,
-                            seatNumber = localMeSeat.seatNumber,
-                            cancelDisconnect = true
+                            seatNumber = localMeSeat.seatNumber
                         )
                     }
                 }

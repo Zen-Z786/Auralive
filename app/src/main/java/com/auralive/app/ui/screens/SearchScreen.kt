@@ -53,8 +53,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.DiscoverUser
+import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.UserProfile
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
@@ -80,6 +84,8 @@ fun SearchScreen(
     onJoinRoom: (LiveRoom) -> Unit
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val keyboardController = LocalSoftwareKeyboardController.current
 
     var selectedTabIndex by rememberSaveable { mutableIntStateOf(0) } // 0 = User ID, 1 = Room ID
@@ -97,22 +103,41 @@ fun SearchScreen(
         val cleanId = rawId.trim()
         keyboardController?.hide()
         if (cleanId.isEmpty()) {
-            userErrorText = runtimeStr("No user found with this UID", "इस UID का कोई यूज़र नहीं मिला")
+            userErrorText = runtimeStr("No user found with this UID or name", "इस UID या नाम का कोई यूज़र नहीं मिला")
             return
         }
         onAddRecentSearch(false, cleanId)
-        val myUid = currentProfile.uid.trim().ifBlank { "1001" }
-        if (cleanId == myUid) {
+        val myUid = currentProfile.uid.trim()
+        if (myUid.isNotBlank() && (cleanId == myUid || cleanId.equals(currentProfile.name.trim(), ignoreCase = true))) {
             userErrorText = null
             onOpenOwnProfile()
             return
         }
-        val matchedUser = discoverUsers.firstOrNull { it.uid.trim() == cleanId }
-        if (matchedUser != null) {
+        val matchedLocal = discoverUsers.firstOrNull {
+            it.uid.trim() == cleanId || it.name.contains(cleanId, ignoreCase = true)
+        }
+        if (matchedLocal != null) {
             userErrorText = null
-            onOpenUserProfile(matchedUser)
-        } else {
-            userErrorText = runtimeStr("No user found with this UID", "इस UID का कोई यूज़र नहीं मिला")
+            onOpenUserProfile(matchedLocal)
+            return
+        }
+        coroutineScope.launch {
+            val remoteMatches = FirebaseRoomRepository.searchUsersInFirestore(
+                context = context,
+                query = cleanId,
+                myCountry = currentProfile.country
+            )
+            val remoteFirst = remoteMatches.firstOrNull()
+            if (remoteFirst != null) {
+                userErrorText = null
+                if (myUid.isNotBlank() && remoteFirst.uid == myUid) {
+                    onOpenOwnProfile()
+                } else {
+                    onOpenUserProfile(remoteFirst)
+                }
+            } else {
+                userErrorText = runtimeStr("No user found with this UID or name", "इस UID या नाम का कोई यूज़र नहीं मिला")
+            }
         }
     }
 
@@ -127,26 +152,47 @@ fun SearchScreen(
             return
         }
         onAddRecentSearch(true, cleanId)
-        val matchedRoom = rooms.firstOrNull { room ->
-            room.isLive && (
-                room.uid.trim() == cleanId ||
-                    room.id == cleanId ||
-                    room.id == "room_$cleanId"
-                )
+        val matchedLocal = rooms.firstOrNull { room ->
+            (currentProfile.country.isBlank() || room.country.equals(currentProfile.country, ignoreCase = true)) &&
+                (room.uid.trim() == cleanId || room.id == cleanId || room.name.contains(cleanId, ignoreCase = true))
         }
-        when {
-            matchedRoom == null -> {
-                roomErrorText = runtimeStr(
-                    "Room not found or ID is invalid",
-                    "यह रूम अभी नहीं है या ID गलत है"
-                )
-            }
-            matchedRoom.isFull -> {
+        if (matchedLocal != null) {
+            if (!matchedLocal.isLive) {
+                roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")
+            } else if (matchedLocal.isFull) {
                 roomErrorText = runtimeStr("Room is full", "रूम भरा हुआ है")
-            }
-            else -> {
+            } else {
                 roomErrorText = null
-                onJoinRoom(matchedRoom)
+                onJoinRoom(matchedLocal)
+            }
+            return
+        }
+        coroutineScope.launch {
+            val (remoteRoom, errCode) = FirebaseRoomRepository.searchRoomInFirestore(
+                context = context,
+                query = cleanId,
+                myCountry = currentProfile.country
+            )
+            when {
+                errCode == "country_mismatch" -> {
+                    roomErrorText = runtimeStr(
+                        "Cannot join rooms from another country",
+                        "दूसरे देश के रूम में नहीं जुड़ सकते"
+                    )
+                }
+                remoteRoom == null -> {
+                    roomErrorText = runtimeStr(
+                        "Room not found or ID is invalid",
+                        "यह रूम अभी नहीं है या ID गलत है"
+                    )
+                }
+                !remoteRoom.isLive -> {
+                    roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")
+                }
+                else -> {
+                    roomErrorText = null
+                    onJoinRoom(remoteRoom)
+                }
             }
         }
     }
@@ -222,9 +268,9 @@ fun SearchScreen(
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (isRoomTab) {
-                            appStr("Enter Room ID", "रूम की ID डालें")
+                            appStr("Enter Room ID or Name", "रूम ID या नाम डालें")
                         } else {
-                            appStr("Enter User UID", "यूज़र की UID डालें")
+                            appStr("Enter User UID or Name", "यूज़र की UID या नाम डालें")
                         },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
@@ -236,24 +282,23 @@ fun SearchScreen(
                     AuraInputField(
                         value = activeQuery,
                         onValueChange = { raw ->
-                            val digitsOnly = raw.filter { it.isDigit() }
                             if (isRoomTab) {
-                                roomIdQuery = digitsOnly
+                                roomIdQuery = raw
                                 roomErrorText = null
                             } else {
-                                userUidQuery = digitsOnly
+                                userUidQuery = raw
                                 userErrorText = null
                             }
                         },
                         label = if (isRoomTab) {
-                            appStr("Enter Room ID", "रूम की ID डालें")
+                            appStr("Enter Room ID or Name", "रूम ID या नाम डालें")
                         } else {
-                            appStr("Enter User UID", "यूज़र की UID डालें")
+                            appStr("Enter User UID or Name", "यूज़र की UID या नाम डालें")
                         },
                         placeholder = if (isRoomTab) {
-                            appStr("e.g. 1002 or 2001", "जैसे 1002 या 2001")
+                            appStr("e.g. 100000 or Room name", "जैसे 100000 या रूम का नाम")
                         } else {
-                            appStr("e.g. 1001 or 1002", "जैसे 1001 या 1002")
+                            appStr("e.g. 1001 or User name", "जैसे 1001 या यूज़र का नाम")
                         },
                         isError = activeError != null,
                         errorText = activeError,
@@ -270,7 +315,7 @@ fun SearchScreen(
                             )
                         },
                         keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Search
                         ),
                         keyboardActions = KeyboardActions(

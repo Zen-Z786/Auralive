@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function myUserRef() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userDocExists() {
+      return exists(myUserRef());
+    }
+
+    function myUserData() {
+      return get(myUserRef()).data;
+    }
+
+    function isNotBanned() {
+      return userDocExists() && myUserData().isBanned != true;
+    }
+
+    function roomRef(roomId) {
+      return /databases/$(database)/documents/rooms/$(roomId);
+    }
+
+    function roomExists(roomId) {
+      return exists(roomRef(roomId));
+    }
+
+    function roomData(roomId) {
+      return get(roomRef(roomId)).data;
+    }
+
+    function isRoomOwner(roomId) {
+      return isSignedIn() && roomExists(roomId) && roomData(roomId).ownerUid == request.auth.uid;
+    }
+
+    function isRoomAdmin(roomId) {
+      return isSignedIn()
+        && roomExists(roomId)
+        && ('adminIds' in roomData(roomId))
+        && request.auth.uid in roomData(roomId).adminIds;
+    }
+
+    function isOwnerOrAdmin(roomId) {
+      return isRoomOwner(roomId) || isRoomAdmin(roomId);
+    }
+
+    function isBlockedInRoom(roomId, uid) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId)/blocked/$(uid));
+    }
+
+    function expectedRoomIdForUid(uidNum) {
+      return string(100000 + (uidNum - 1001));
+    }
+
+    // Sequential UID Counter: user cannot manually modify counter once their profile exists,
+    // and during signup transaction it can only increment by +1.
+    match /counters/{counterId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && counterId == 'userCounter'
+        && !userDocExists()
+        && request.resource.data.nextUid == 1002;
+      allow update: if isSignedIn()
+        && counterId == 'userCounter'
+        && !userDocExists()
+        && request.resource.data.nextUid == resource.data.nextUid + 1;
+      allow delete: if false;
+    }
+
+    // Users Collection:
+    // - Only signed-in users can read
+    // - User can only create/update their own document
+    // - User CANNOT change uid, googleUid, country, or isBanned
+    // - User CANNOT increase coin or diamond (can only spend <= existing balance)
+    // - User CANNOT arbitrarily change myRoomId (can only keep it or set to derived formula)
+    match /users/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.googleUid == request.auth.uid
+        && request.resource.data.uid is int
+        && request.resource.data.uid >= 1001
+        && request.resource.data.myRoomId == expectedRoomIdForUid(request.resource.data.uid)
+        && request.resource.data.coin == 0
+        && request.resource.data.diamond <= 100
+        && request.resource.data.diamond >= 0
+        && request.resource.data.isBanned == false;
+
+      allow update: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.googleUid == resource.data.googleUid
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.country == resource.data.country
+        && request.resource.data.isBanned == resource.data.isBanned
+        && (
+          request.resource.data.myRoomId == resource.data.myRoomId
+          || request.resource.data.myRoomId == expectedRoomIdForUid(resource.data.uid)
+        )
+        && request.resource.data.coin <= resource.data.coin
+        && request.resource.data.coin >= 0
+        && request.resource.data.diamond <= resource.data.diamond
+        && request.resource.data.diamond >= 0;
+
+      allow delete: if false;
+    }
+
+    // Rooms Collection:
+    // - Only room owner can create, update, or delete their room
+    // - Room ID must match formula: 100000 + (ownerUidNumber - 1001)
+    // - Room country must match owner's fixed country
+    match /rooms/{roomId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.roomId == roomId
+        && roomId == expectedRoomIdForUid(myUserData().uid)
+        && request.resource.data.ownerNumericUid == myUserData().uid
+        && request.resource.data.country == myUserData().country;
+
+      allow update: if isRoomOwner(roomId)
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.roomId == resource.data.roomId
+        && request.resource.data.ownerNumericUid == resource.data.ownerNumericUid
+        && request.resource.data.country == resource.data.country;
+
+      allow delete: if false;
+
+      // Seats inside room:
+      // - User can ONLY sit/update/vacate themselves (never seat another user)
+      // - Owner/Admin can vacate, mute, or lock/unlock any seat
+      match /seats/{seatId} {
+        allow read: if isSignedIn();
+
+        allow create, update: if isSignedIn() && !isBlockedInRoom(roomId, request.auth.uid) && (
+          (
+            (resource == null || resource.data.occupantUid == null || resource.data.occupantUid == request.auth.uid)
+            && (request.resource.data.occupantUid == request.auth.uid || request.resource.data.occupantUid == null)
+          )
+          ||
+          (
+            isOwnerOrAdmin(roomId)
+            && (
+              request.resource.data.occupantUid == null
+              || (resource != null && request.resource.data.occupantUid == resource.data.occupantUid)
+            )
+          )
+        );
+
+        allow delete: if isSignedIn() && (
+          isOwnerOrAdmin(roomId)
+          || (resource != null && resource.data.occupantUid == request.auth.uid)
+        );
+      }
+
+      // Live Audience inside room: user manages their own entry, or Owner/Admin can remove on kick/block/close
+      match /audience/{audUid} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn()
+          && request.auth.uid == audUid
+          && !isBlockedInRoom(roomId, request.auth.uid)
+          && roomExists(roomId)
+          && roomData(roomId).country == myUserData().country
+          && request.resource.data.googleUid == request.auth.uid;
+        allow delete: if isSignedIn() && (request.auth.uid == audUid || isOwnerOrAdmin(roomId));
+      }
+
+      // Room Chat: user can only send messages under their own auth UID, name, and numeric UID
+      match /chat/{msgId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+          && !isBlockedInRoom(roomId, request.auth.uid)
+          && request.resource.data.senderGoogleUid == request.auth.uid
+          && request.resource.data.senderName == myUserData().name
+          && request.resource.data.senderUid == string(myUserData().uid);
+        allow update: if false;
+        allow delete: if isOwnerOrAdmin(roomId);
+      }
+
+      // Permanent Joined Room Members
+      match /members/{memberUid} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() && (request.auth.uid == memberUid || isOwnerOrAdmin(roomId));
+        allow delete: if isOwnerOrAdmin(roomId);
+      }
+
+      // Blocked Users: only Owner/Admin can block/unblock
+      match /blocked/{blockedUid} {
+        allow read: if isSignedIn();
+        allow write: if isOwnerOrAdmin(roomId);
+      }
+
+      // Kicked Users: only Owner/Admin can kick
+      match /kicks/{kickedUid} {
+        allow read: if isSignedIn();
+        allow write: if isOwnerOrAdmin(roomId);
+      }
+    }
+
+    // Room & User Leaderboard Stats (gifts sent/received & heat)
+    match /roomStats/{roomId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+    }
+
+    match /rankStats/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+    }
+
+    match /families/{familyId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn();
+    }
+
+    match /moments/{momentId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && request.resource.data.authorGoogleUid == request.auth.uid;
+      allow update: if isSignedIn();
+      allow delete: if isSignedIn() && resource.data.authorGoogleUid == request.auth.uid;
+    }
+  }
+}

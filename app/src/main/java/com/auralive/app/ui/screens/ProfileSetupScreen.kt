@@ -117,7 +117,7 @@ fun ProfileSetupScreen(
                 val res = CloudflareR2Uploader.uploadImageUri(
                     context = context,
                     uri = uri,
-                    uid = initialProfile.uid.ifBlank { "1001" },
+                    uid = initialProfile.uid.ifBlank { com.auralive.app.auth.AuthManager.currentAuthUid() },
                     userName = name.ifBlank { initialProfile.name }.ifBlank { "user" },
                     folder = "avatar"
                 )

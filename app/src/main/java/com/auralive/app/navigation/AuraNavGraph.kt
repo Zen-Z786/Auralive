@@ -262,6 +262,9 @@ fun AuraNavGraph(
             voiceEngine = voiceEngine,
             appContext = context.applicationContext,
             onForcedExit = { reason -> onForcedRoomExit(reason) },
+            onSeatAlert = { msg ->
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
             onPersistModeration = { roomId, state ->
                 coroutineScope.launch {
                     userPreferences.saveRoomModeration(roomId, state)
@@ -506,21 +509,6 @@ fun AuraNavGraph(
         chatThreads.count { it.unreadCount > 0 }
     }
 
-    LaunchedEffect(currentProfile.isLoggedIn) {
-        if (!currentProfile.isLoggedIn) {
-            rooms = emptyList()
-        }
-    }
-
-    LaunchedEffect(savedRooms, currentProfile.isLoggedIn) {
-        if (currentProfile.isLoggedIn && savedRooms.isNotEmpty()) {
-            val missing = savedRooms.filter { sr -> rooms.none { it.id == sr.id } }
-            if (missing.isNotEmpty()) {
-                rooms = (rooms + missing).distinctBy { it.id }
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
@@ -528,80 +516,80 @@ fun AuraNavGraph(
         }
     }
 
-    LaunchedEffect(currentProfile.isLoggedIn, currentProfile.uid) {
-        if (!currentProfile.isLoggedIn) return@LaunchedEffect
-        val authUid = AuthManager.currentAuthUid()
-        val verifiedUid = FirebaseRoomRepository.allocateOrFetchUserUid(
+    LaunchedEffect(currentProfile.isLoggedIn) {
+        if (!currentProfile.isLoggedIn) {
+            rooms = emptyList()
+            rankedUsers = emptyList()
+            rankedFamilies = emptyList()
+            return@LaunchedEffect
+        }
+        val fbUser = FirebaseRoomRepository.ensureOrFetchFirestoreUser(
             context = context,
-            email = currentProfile.email,
-            preferredUid = currentProfile.uid
+            fallbackName = currentProfile.name,
+            fallbackPhotoUrl = currentProfile.avatarUrl,
+            email = currentProfile.email
         )
-        if (verifiedUid.isNotBlank() && verifiedUid != currentProfile.uid) {
-            userPreferences.setUserUid(verifiedUid, cacheKeyAuthUid = authUid)
-            FirebaseRoomRepository.saveUserProfile(
-                context = context,
-                ownerUid = verifiedUid,
-                name = currentProfile.name,
-                avatarUrl = currentProfile.avatarUrl,
-                equippedFrameId = currentProfile.equippedFrameId
-            )
-            roomController.updateLocalUserProfile(currentProfile.copy(uid = verifiedUid))
-        }
-        val effectiveUid = verifiedUid.ifBlank { currentProfile.uid }
-        FirebaseRoomRepository.fetchUserProfile(context)?.let { fbProfile ->
-            if (fbProfile.grantedItemIds.isNotEmpty() ||
-                !fbProfile.grantedSpecialUid.isNullOrBlank() ||
-                (fbProfile.grantedVipLevel != null && fbProfile.grantedVipLevel > 0)
-            ) {
-                userPreferences.mergeAdminGrantedItems(
-                    grantedIds = fbProfile.grantedItemIds,
-                    grantedSpecialUid = fbProfile.grantedSpecialUid,
-                    grantedVipLevel = fbProfile.grantedVipLevel
-                )
-            }
-        }
-        val snap = FirebaseRoomRepository.fetchSnapshot(context, effectiveUid)
-        if (snap != null) {
-            val staleOwnedByOther = currentProfile.myRoomId.isNotBlank() &&
-                snap.rooms.any {
-                    it.id == currentProfile.myRoomId &&
-                        it.ownerId != RoomController.LOCAL_USER_ID &&
-                        !it.isUserCreated
+        if (fbUser != null) {
+            if (fbUser.isBanned) {
+                Toast.makeText(
+                    context,
+                    runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है"),
+                    Toast.LENGTH_LONG
+                ).show()
+                AuthManager.signOut(context)
+                userPreferences.clearSession()
+                navController.navigate(Screen.Login.route) {
+                    popUpTo(0) { inclusive = true }
                 }
-            if (snap.myRoomId.isNotBlank() && currentProfile.myRoomId != snap.myRoomId) {
-                userPreferences.setMyRoomId(snap.myRoomId)
-            } else if (staleOwnedByOther && snap.myRoomId.isBlank()) {
-                userPreferences.setMyRoomId("")
+                return@LaunchedEffect
             }
-            if (snap.rooms.isNotEmpty()) {
-                val merged = (snap.rooms + rooms.filter { local -> snap.rooms.none { it.id == local.id } })
-                    .distinctBy { it.id }
-                rooms = merged
-                userPreferences.replaceSavedRooms(merged)
-            }
-            snap.moderationMap.forEach { (rid, mod) ->
-                userPreferences.saveRoomModeration(rid, mod)
+            userPreferences.applyRemoteFirestoreSnapshot(
+                uid = fbUser.ownerUid,
+                country = fbUser.country,
+                name = fbUser.name,
+                avatarUrl = fbUser.avatarUrl,
+                coins = fbUser.coin,
+                diamonds = fbUser.diamond,
+                level = fbUser.level,
+                wealthXp = fbUser.wealthXp.toInt(),
+                isBanned = fbUser.isBanned,
+                myRoomId = fbUser.myRoomId,
+                equippedFrameId = fbUser.equippedFrameId,
+                equippedEntryId = fbUser.equippedEntryId,
+                equippedBubbleId = fbUser.equippedBubbleId,
+                equippedGiftPattiId = fbUser.equippedGiftPattiId
+            )
+            val snap = FirebaseRoomRepository.fetchSnapshot(
+                context = context,
+                ownerUid = fbUser.ownerUid,
+                country = fbUser.country
+            )
+            if (snap != null) {
+                if (snap.myRoomId.isNotBlank() && currentProfile.myRoomId != snap.myRoomId) {
+                    userPreferences.setMyRoomId(snap.myRoomId)
+                }
+                rooms = snap.rooms
+                userPreferences.replaceSavedRooms(snap.rooms)
+                snap.moderationMap.forEach { (rid, mod) ->
+                    userPreferences.saveRoomModeration(rid, mod)
+                }
             }
         }
     }
 
-    DisposableEffect(currentProfile.isLoggedIn, currentProfile.uid) {
-        if (!currentProfile.isLoggedIn) {
+    DisposableEffect(currentProfile.isLoggedIn, currentProfile.country, currentProfile.uid) {
+        if (!currentProfile.isLoggedIn || currentProfile.uid.isBlank()) {
             return@DisposableEffect onDispose {}
         }
-        val listener = FirebaseRoomRepository.observeRooms(context, currentProfile.uid) { remoteRooms, modMap ->
-            if (remoteRooms.isNotEmpty()) {
-                val merged = (remoteRooms + rooms.filter { local -> remoteRooms.none { it.id == local.id } })
-                    .distinctBy { it.id }
-                rooms = merged
-                merged.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
-                    roomController.syncRoomMetadata(latestRoom)
-                }
-                coroutineScope.launch {
-                    userPreferences.replaceSavedRooms(merged)
-                    modMap.forEach { (rid, mod) ->
-                        userPreferences.saveRoomModeration(rid, mod)
-                    }
+        val roomsHandle = FirebaseRoomRepository.observeRooms(context, currentProfile.country) { remoteRooms, modMap ->
+            rooms = remoteRooms
+            remoteRooms.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
+                roomController.syncRoomMetadata(latestRoom)
+            }
+            coroutineScope.launch {
+                userPreferences.replaceSavedRooms(remoteRooms)
+                modMap.forEach { (rid, mod) ->
+                    userPreferences.saveRoomModeration(rid, mod)
                 }
             }
         }
@@ -614,35 +602,40 @@ fun AuraNavGraph(
                 )
             }
         }
-        val leaderboardListeners = FirebaseRoomRepository.observeLeaderboardData(context) { usersList, familiesList ->
+        val leaderboardListeners = FirebaseRoomRepository.observeLeaderboardData(
+            context = context,
+            country = currentProfile.country
+        ) { usersList, familiesList ->
             rankedUsers = usersList
             rankedFamilies = familiesList
         }
         onDispose {
-            FirebaseRoomRepository.removeRoomsObserver(context, listener)
+            FirebaseRoomRepository.removeRoomsObserver(roomsHandle)
             FirebaseRoomRepository.removeUserGrantsObserver(context, currentProfile.uid, grantsListener)
-            FirebaseRoomRepository.removeLeaderboardObserver(context, leaderboardListeners)
+            FirebaseRoomRepository.removeLeaderboardObserver(leaderboardListeners)
         }
     }
 
     LaunchedEffect(
         currentProfile.isLoggedIn,
         currentProfile.uid,
+        currentProfile.country,
         currentProfile.level,
         currentProfile.wealthXp,
         currentProfile.followers,
         currentProfile.equippedFrameId
     ) {
-        if (!currentProfile.isLoggedIn) return@LaunchedEffect
+        if (!currentProfile.isLoggedIn || currentProfile.uid.isBlank()) return@LaunchedEffect
         FirebaseRoomRepository.syncUserEconomyStats(
             context = context,
-            ownerUid = currentProfile.uid.ifBlank { "1001" },
+            ownerUid = currentProfile.uid,
             name = currentProfile.name,
             avatarUrl = currentProfile.avatarUrl,
             equippedFrameId = currentProfile.equippedFrameId,
             level = currentProfile.level,
             wealthXp = currentProfile.wealthXp.toLong(),
-            followersCount = currentProfile.followers
+            followersCount = currentProfile.followers,
+            country = currentProfile.country
         )
     }
 
@@ -911,6 +904,20 @@ fun AuraNavGraph(
     }
 
     fun joinRoomWithChecks(room: LiveRoom) {
+        val myCountry = currentProfile.country.trim()
+        if (myCountry.isNotBlank() && room.country.isNotBlank() &&
+            !room.country.equals(myCountry, ignoreCase = true)
+        ) {
+            Toast.makeText(
+                context,
+                runtimeStr(
+                    "You can only join rooms in your country ($myCountry)",
+                    "आप केवल अपने देश ($myCountry) के रूम में ही जुड़ सकते हैं"
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         if (room.isFull) {
             Toast.makeText(context, runtimeStr("Room is full", "रूम भरा हुआ है"), Toast.LENGTH_SHORT).show()
             return
@@ -932,23 +939,28 @@ fun AuraNavGraph(
     }
 
     fun openOrCreateMyRoom() {
-        val existing = findMyRoom()
-        if (existing != null) {
-            val myUid = currentProfile.uid.ifBlank { existing.ownerUid.ifBlank { "1001" } }
-            val reopened = existing.copy(
-                isLive = true,
-                listenerCount = "1",
-                hostName = currentProfile.name.ifBlank { existing.hostName },
-                hostAvatarIndex = currentProfile.avatarIndex,
-                hostAvatarUrl = currentProfile.avatarUrl.ifBlank { existing.hostAvatarUrl },
-                hostFrameId = currentProfile.equippedFrameId,
-                ownerId = RoomController.LOCAL_USER_ID,
-                ownerUid = myUid,
-                uid = myUid,
-                isUserCreated = true
-            )
-            rooms = listOf(reopened) + rooms.filterNot { it.id == reopened.id }
-            coroutineScope.launch {
+        coroutineScope.launch {
+            val existing = findMyRoom() ?: FirebaseRoomRepository.fetchMyOwnedRoom(context)
+            if (existing != null) {
+                val myUid = currentProfile.uid.ifBlank { existing.ownerUid }
+                val canonicalRoomId = existing.id.ifBlank {
+                    FirebaseRoomRepository.computeRoomIdForUidString(myUid)
+                }
+                val reopened = existing.copy(
+                    id = canonicalRoomId,
+                    isLive = true,
+                    listenerCount = "1",
+                    hostName = currentProfile.name.ifBlank { existing.hostName },
+                    hostAvatarIndex = currentProfile.avatarIndex,
+                    hostAvatarUrl = currentProfile.avatarUrl.ifBlank { existing.hostAvatarUrl },
+                    hostFrameId = currentProfile.equippedFrameId,
+                    ownerId = RoomController.LOCAL_USER_ID,
+                    ownerUid = myUid,
+                    uid = canonicalRoomId,
+                    country = existing.country.ifBlank { currentProfile.country.ifBlank { "India" } },
+                    isUserCreated = true
+                )
+                rooms = listOf(reopened) + rooms.filterNot { it.id == reopened.id }
                 if (currentProfile.myRoomId != reopened.id) {
                     userPreferences.setMyRoomId(reopened.id)
                 }
@@ -961,10 +973,10 @@ fun AuraNavGraph(
                     members = mod.savedMembers,
                     moderation = mod
                 )
+                enterRoomInternal(reopened)
+            } else {
+                showCreateRoomSheet = true
             }
-            enterRoomInternal(reopened)
-        } else {
-            showCreateRoomSheet = true
         }
     }
 
@@ -1055,54 +1067,67 @@ fun AuraNavGraph(
                         coroutineScope.launch {
                             val authUid = AuthManager.currentAuthUid()
                             val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
-                            val remoteUser = FirebaseRoomRepository.fetchUserProfile(context)
-                            val cachedAccount = userPreferences.getCachedAccountProfile(email, authUid)
-
-                            val resolvedName = remoteUser?.name?.ifBlank { null }
+                            val fbUser = FirebaseRoomRepository.ensureOrFetchFirestoreUser(
+                                context = context,
+                                fallbackName = displayName,
+                                fallbackPhotoUrl = authPhotoUrl,
+                                email = email
+                            )
+                            if (fbUser?.isBanned == true) {
+                                AuthManager.signOut(context)
+                                userPreferences.clearSession()
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                return@launch
+                            }
+                            if (fbUser == null) {
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        "Could not connect to Firestore. Enable Firestore & check rules.",
+                                        "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
+                                    ),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                return@launch
+                            }
+                            val resolvedName = fbUser.name.ifBlank { null }
                                 ?: displayName.ifBlank { null }
-                                ?: cachedAccount?.name.orEmpty()
-                            val candidateUid = remoteUser?.ownerUid?.ifBlank { null }
-                                ?: cachedAccount?.uid?.ifBlank { null }
-                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null }
-                                ?: FirebaseRoomRepository.allocateOrFetchUserUid(
-                                    context = context,
-                                    email = email,
-                                    preferredUid = candidateUid
-                                )
-                            val resolvedAvatarUrl = remoteUser?.avatarUrl?.ifBlank { null }
-                                ?: cachedAccount?.avatarUrl?.ifBlank { null }
-                                ?: authPhotoUrl
-                            val resolvedBio = cachedAccount?.bio.orEmpty()
-                            val resolvedAvatarIndex = cachedAccount?.avatarIndex ?: 0
-                            val resolvedMyRoomId = remoteUser?.myRoomId?.ifBlank { null }
-                                ?: cachedAccount?.myRoomId.orEmpty()
-                            val resolvedFrameId = remoteUser?.equippedFrameId
-                                ?: cachedAccount?.equippedFrameId
+                                ?: email.substringBefore("@").ifBlank { "Aura User" }
+                            val resolvedUid = fbUser.ownerUid
+                            val resolvedCountry = fbUser.country.ifBlank {
+                                FirebaseRoomRepository.detectDeviceCountry(context)
+                            }
+                            val resolvedAvatarUrl = fbUser.avatarUrl.ifBlank { null } ?: authPhotoUrl
+                            val resolvedMyRoomId = fbUser.myRoomId.ifBlank {
+                                FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
+                            }
+                            val resolvedFrameId = fbUser.equippedFrameId
 
                             if (!isNewUser && resolvedName.isNotBlank()) {
                                 userPreferences.saveProfile(
                                     email = email,
                                     loginMethod = method,
                                     name = resolvedName,
-                                    bio = resolvedBio,
+                                    bio = "",
                                     interests = emptySet(),
-                                    avatarIndex = resolvedAvatarIndex,
+                                    avatarIndex = 0,
                                     avatarUrl = resolvedAvatarUrl,
                                     existingUid = resolvedUid,
-                                    cacheKeyAuthUid = authUid
+                                    cacheKeyAuthUid = authUid,
+                                    country = resolvedCountry,
+                                    coins = fbUser.coin,
+                                    diamonds = fbUser.diamond,
+                                    level = fbUser.level,
+                                    wealthXp = fbUser.wealthXp.toInt(),
+                                    isBanned = fbUser.isBanned,
+                                    myRoomId = resolvedMyRoomId
                                 )
-                                if (resolvedMyRoomId.isNotBlank()) {
-                                    userPreferences.setMyRoomId(resolvedMyRoomId)
-                                }
                                 if (!resolvedFrameId.isNullOrBlank()) {
                                     userPreferences.equipFrameById(resolvedFrameId)
-                                }
-                                if (remoteUser != null) {
-                                    userPreferences.mergeAdminGrantedItems(
-                                        grantedIds = remoteUser.grantedItemIds,
-                                        grantedSpecialUid = remoteUser.grantedSpecialUid,
-                                        grantedVipLevel = remoteUser.grantedVipLevel
-                                    )
                                 }
                                 FirebaseRoomRepository.saveUserProfile(
                                     context = context,
@@ -1123,8 +1148,8 @@ fun AuraNavGraph(
                                         edit = false,
                                         name = resolvedName,
                                         avatarUrl = resolvedAvatarUrl,
-                                        bio = resolvedBio,
-                                        avatarIndex = resolvedAvatarIndex
+                                        bio = "",
+                                        avatarIndex = 0
                                     )
                                 )
                             }
@@ -1194,17 +1219,38 @@ fun AuraNavGraph(
                     onSaveProfile = { name, bio, interests, avatarIndex, avatarUrl ->
                         coroutineScope.launch {
                             val authUid = AuthManager.currentAuthUid()
-                            val remoteUser = if (isEdit) null else FirebaseRoomRepository.fetchUserProfile(context)
-                            val cachedAccount = if (isEdit) null else userPreferences.getCachedAccountProfile(email, authUid)
+                            val fbUser = if (isEdit) null else FirebaseRoomRepository.ensureOrFetchFirestoreUser(
+                                context = context,
+                                fallbackName = name,
+                                fallbackPhotoUrl = avatarUrl.orEmpty(),
+                                email = email
+                            )
                             val resolvedUid = if (isEdit) {
-                                currentProfile.uid.ifBlank { "1001" }
+                                currentProfile.uid
                             } else {
-                                remoteUser?.ownerUid?.ifBlank { null }
-                                    ?: FirebaseRoomRepository.allocateOrFetchUserUid(
-                                        context = context,
-                                        email = email,
-                                        preferredUid = cachedAccount?.uid?.ifBlank { null }
-                                    )
+                                if (fbUser == null || fbUser.ownerUid.isBlank()) {
+                                    Toast.makeText(
+                                        context,
+                                        runtimeStr(
+                                            "Could not allocate UID from Firestore. Check connection & rules.",
+                                            "फ़ायरस्टोर से UID नहीं मिली। इंटरनेट और Firestore rules जांचें।"
+                                        ),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    return@launch
+                                }
+                                fbUser.ownerUid
+                            }
+                            val resolvedCountry = if (isEdit) {
+                                currentProfile.country.ifBlank { FirebaseRoomRepository.detectDeviceCountry(context) }
+                            } else {
+                                fbUser?.country?.ifBlank { null } ?: FirebaseRoomRepository.detectDeviceCountry(context)
+                            }
+                            val restoredRoomId = if (isEdit) {
+                                currentProfile.myRoomId
+                            } else {
+                                fbUser?.myRoomId?.ifBlank { null }
+                                    ?: FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
                             }
                             userPreferences.saveProfile(
                                 email = if (isEdit) currentProfile.email else email,
@@ -1215,17 +1261,19 @@ fun AuraNavGraph(
                                 avatarIndex = avatarIndex,
                                 avatarUrl = avatarUrl,
                                 existingUid = resolvedUid,
-                                cacheKeyAuthUid = authUid
+                                cacheKeyAuthUid = authUid,
+                                country = resolvedCountry,
+                                coins = if (isEdit) null else (fbUser?.coin ?: 0L),
+                                diamonds = if (isEdit) null else (fbUser?.diamond ?: 100),
+                                level = if (isEdit) null else (fbUser?.level ?: 1),
+                                wealthXp = if (isEdit) null else (fbUser?.wealthXp?.toInt() ?: 0),
+                                isBanned = if (isEdit) null else (fbUser?.isBanned ?: false),
+                                myRoomId = restoredRoomId
                             )
-                            val restoredRoomId = remoteUser?.myRoomId?.ifBlank { null }
-                                ?: cachedAccount?.myRoomId?.ifBlank { null }
-                            if (!isEdit && !restoredRoomId.isNullOrBlank()) {
-                                userPreferences.setMyRoomId(restoredRoomId)
-                            }
                             val restoredFrameId = if (isEdit) {
                                 currentProfile.equippedFrameId
                             } else {
-                                remoteUser?.equippedFrameId ?: cachedAccount?.equippedFrameId
+                                fbUser?.equippedFrameId
                             }
                             if (!isEdit && !restoredFrameId.isNullOrBlank()) {
                                 userPreferences.equipFrameById(restoredFrameId)
@@ -1234,7 +1282,7 @@ fun AuraNavGraph(
                                 context = context,
                                 ownerUid = resolvedUid,
                                 name = name,
-                                avatarUrl = avatarUrl,
+                                avatarUrl = avatarUrl.orEmpty(),
                                 equippedFrameId = restoredFrameId
                             )
                             roomController.updateLocalUserProfile(
@@ -1439,15 +1487,22 @@ fun AuraNavGraph(
                             FirebaseRoomRepository.recordGiftRankingStats(
                                 context = context,
                                 roomId = null,
-                                senderUid = currentProfile.uid.ifBlank { "1001" },
+                                senderUid = currentProfile.uid,
                                 senderName = currentProfile.name.ifBlank { "Aura User" },
                                 senderAvatarUrl = currentProfile.avatarUrl,
                                 senderFrameId = currentProfile.equippedFrameId,
                                 senderLevel = currentProfile.level,
                                 senderWealthXp = (currentProfile.wealthXp + gift.diamondsCost).toLong(),
+                                senderCountry = currentProfile.country.ifBlank { "India" },
                                 recipientNetworkIds = recipientIds,
                                 totalDiamonds = gift.diamondsCost.toLong(),
                                 perRecipientDiamonds = gift.diamondsCost.toLong()
+                            )
+                            FirebaseRoomRepository.spendDiamondsInFirestore(
+                                context = context,
+                                amount = gift.diamondsCost,
+                                newLevel = currentProfile.level,
+                                newWealthXp = currentProfile.wealthXp + gift.diamondsCost
                             )
                             if (currentProfile.vipLevel >= 1) {
                                 enqueueVipGiftBanner(
@@ -1641,6 +1696,12 @@ fun AuraNavGraph(
                         coroutineScope.launch {
                             val bought = userPreferences.purchaseVip(tier)
                             if (bought) {
+                                FirebaseRoomRepository.spendDiamondsInFirestore(
+                                    context = context,
+                                    amount = tier.priceDiamonds,
+                                    newLevel = currentProfile.level,
+                                    newWealthXp = currentProfile.wealthXp + tier.priceDiamonds
+                                )
                                 syncEquippedFrameEverywhere(tier.frameItemId)
                             }
                         }
@@ -1665,12 +1726,26 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onBuyItem = { item ->
                         coroutineScope.launch {
-                            userPreferences.purchaseShopItem(item)
+                            if (userPreferences.purchaseShopItem(item)) {
+                                FirebaseRoomRepository.spendDiamondsInFirestore(
+                                    context = context,
+                                    amount = item.priceDiamonds,
+                                    newLevel = currentProfile.level,
+                                    newWealthXp = currentProfile.wealthXp + item.priceDiamonds
+                                )
+                            }
                         }
                     },
                     onBuyFrame = { frame ->
                         coroutineScope.launch {
-                            userPreferences.purchaseFrameItem(frame)
+                            if (userPreferences.purchaseFrameItem(frame)) {
+                                FirebaseRoomRepository.spendDiamondsInFirestore(
+                                    context = context,
+                                    amount = frame.priceDiamonds,
+                                    newLevel = currentProfile.level,
+                                    newWealthXp = currentProfile.wealthXp + frame.priceDiamonds
+                                )
+                            }
                         }
                     },
                     onOpenWallet = {
@@ -2249,15 +2324,22 @@ fun AuraNavGraph(
                                 FirebaseRoomRepository.recordGiftRankingStats(
                                     context = context,
                                     roomId = session.room.id,
-                                    senderUid = currentProfile.uid.ifBlank { "1001" },
+                                    senderUid = currentProfile.uid,
                                     senderName = combo.senderName,
                                     senderAvatarUrl = currentProfile.avatarUrl,
                                     senderFrameId = currentProfile.equippedFrameId,
                                     senderLevel = currentProfile.level,
                                     senderWealthXp = (currentProfile.wealthXp + unitCost).toLong(),
+                                    senderCountry = currentProfile.country.ifBlank { "India" },
                                     recipientNetworkIds = combo.recipients.map { it.userId },
                                     totalDiamonds = unitCost.toLong(),
                                     perRecipientDiamonds = combo.gift.priceDiamonds.toLong()
+                                )
+                                FirebaseRoomRepository.spendDiamondsInFirestore(
+                                    context = context,
+                                    amount = unitCost,
+                                    newLevel = currentProfile.level,
+                                    newWealthXp = currentProfile.wealthXp + unitCost
                                 )
                                 activeGiftCombo = combo.copy(
                                     count = nextCount,
@@ -2992,10 +3074,21 @@ fun AuraNavGraph(
                     openOrCreateMyRoom()
                     return@CreateRoomSheet
                 }
-                val myUid = currentProfile.uid.ifBlank { "1001" }
-                val authUid = AuthManager.currentAuthUid()
-                    .replace(Regex("[.#$\\[\\]/]"), "_")
-                val newRoomId = if (authUid.isNotBlank()) "room_$authUid" else "room_$myUid"
+                val myUid = currentProfile.uid.trim()
+                if (myUid.isBlank()) {
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Loading your UID from Firebase, please wait...", "Firebase से UID लोड हो रही है, कृपया प्रतीक्षा करें..."),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@CreateRoomSheet
+                }
+                val newRoomId = currentProfile.myRoomId.ifBlank {
+                    FirebaseRoomRepository.computeRoomIdForUidString(myUid)
+                }
+                val ownerCountry = currentProfile.country.ifBlank {
+                    FirebaseRoomRepository.detectDeviceCountry(context)
+                }
                 val ownerMember = RoomParticipant(
                     userId = RoomController.LOCAL_USER_ID,
                     name = currentProfile.name.ifBlank { "Aura Host" },
@@ -3025,12 +3118,14 @@ fun AuraNavGraph(
                     seatCount = seatCount,
                     hasPassword = hasPassword,
                     password = password,
-                    uid = myUid,
+                    uid = newRoomId,
                     ownerId = RoomController.LOCAL_USER_ID,
                     ownerUid = myUid,
-                    country = "India",
+                    country = ownerCountry,
                     isLive = true,
-                    hostFrameId = currentProfile.equippedFrameId
+                    hostFrameId = currentProfile.equippedFrameId,
+                    memberCount = 1,
+                    createdAt = System.currentTimeMillis()
                 )
                 rooms = listOf(createdRoom) + rooms.filterNot { it.id == createdRoom.id }
                 showCreateRoomSheet = false
@@ -3098,15 +3193,22 @@ fun AuraNavGraph(
                     FirebaseRoomRepository.recordGiftRankingStats(
                         context = context,
                         roomId = activeRoomSession?.room?.id,
-                        senderUid = currentProfile.uid.ifBlank { "1001" },
+                        senderUid = currentProfile.uid,
                         senderName = senderName,
                         senderAvatarUrl = currentProfile.avatarUrl,
                         senderFrameId = currentProfile.equippedFrameId,
                         senderLevel = currentProfile.level,
                         senderWealthXp = (currentProfile.wealthXp + totalCost).toLong(),
+                        senderCountry = currentProfile.country.ifBlank { "India" },
                         recipientNetworkIds = recipients.map { it.userId },
                         totalDiamonds = totalCost.toLong(),
                         perRecipientDiamonds = gift.priceDiamonds.toLong()
+                    )
+                    FirebaseRoomRepository.spendDiamondsInFirestore(
+                        context = context,
+                        amount = totalCost,
+                        newLevel = currentProfile.level,
+                        newWealthXp = currentProfile.wealthXp + totalCost
                     )
 
                     val now = System.nanoTime()

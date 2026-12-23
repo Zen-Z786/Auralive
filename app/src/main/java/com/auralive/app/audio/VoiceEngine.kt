@@ -186,7 +186,8 @@ class AgoraVoiceEngine(
         _speakerLevels.value = emptyMap()
         _activeSpeakers.value = emptySet()
 
-        val cleanChannel = channelName.trim().ifBlank { "1001" }
+        val cleanChannel = channelName.trim()
+        if (cleanChannel.isBlank()) return
         val token = AgoraTokenProvider.fetchTokenForChannel(cleanChannel, localUid)
         val role = if (initialBroadcaster) {
             Constants.CLIENT_ROLE_BROADCASTER

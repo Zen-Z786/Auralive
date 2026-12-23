@@ -1,6 +1,7 @@
 package com.auralive.app.data
 
 import android.content.Context
+import android.telephony.TelephonyManager
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
@@ -10,11 +11,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
-import com.google.firebase.database.MutableData
-import com.google.firebase.database.ServerValue
-import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
-import kotlinx.coroutines.CompletableDeferred
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -28,9 +29,16 @@ data class FirebaseRoomsSnapshot(
 )
 
 data class FirebaseUserProfile(
+    val googleUid: String = "",
     val ownerUid: String = "",
     val name: String = "",
     val avatarUrl: String = "",
+    val country: String = "",
+    val coin: Long = 0L,
+    val diamond: Int = 100,
+    val level: Int = 1,
+    val wealthXp: Long = 0L,
+    val isBanned: Boolean = false,
     val myRoomId: String = "",
     val equippedFrameId: String? = null,
     val equippedEntryId: String? = null,
@@ -67,6 +75,7 @@ data class FirebaseUserRankRecord(
     val uid: String,
     val name: String,
     val avatarUrl: String = "",
+    val country: String = "",
     val equippedFrameId: String? = null,
     val level: Int = 1,
     val wealthXp: Long = 0L,
@@ -87,7 +96,8 @@ data class FirebaseUserRankRecord(
 data class FirebaseFamilyRankRecord(
     val id: String,
     val name: String,
-    val leaderUid: String = "1001",
+    val country: String = "",
+    val leaderUid: String = "",
     val leaderName: String = "Leader",
     val leaderAvatarUrl: String = "",
     val leaderFrameId: String? = null,
@@ -98,22 +108,107 @@ data class FirebaseFamilyRankRecord(
     val pointsMonth: Long = 0L
 )
 
+sealed interface SeatTransactionOutcome {
+    data object Success : SeatTransactionOutcome
+    data object SeatFull : SeatTransactionOutcome
+    data object SeatLocked : SeatTransactionOutcome
+    data class Failed(val message: String) : SeatTransactionOutcome
+}
+
+class LiveRoomObserverHandle(
+    val roomId: String,
+    val registrations: List<ListenerRegistration>,
+    val rtdbPresenceListener: ValueEventListener?
+)
+
+class LeaderboardObserverHandle(
+    val registrations: List<ListenerRegistration>
+)
+
 object FirebaseRoomRepository {
 
-    private const val NODE_ROOMS = "rooms"
-    private const val NODE_USERS = "users"
-    private const val NODE_USERS_BY_UID = "usersByUid"
-    private const val NODE_COUNTERS = "counters"
-    private const val KEY_NEXT_USER_UID = "nextUserUid"
+    private const val COL_COUNTERS = "counters"
+    private const val DOC_USER_COUNTER = "userCounter"
+    private const val COL_USERS = "users"
+    private const val COL_ROOMS = "rooms"
+    private const val COL_ROOM_STATS = "roomStats"
+    private const val COL_RANK_STATS = "rankStats"
+    private const val COL_FAMILIES = "families"
+
+    private const val SUB_SEATS = "seats"
+    private const val SUB_AUDIENCE = "audience"
+    private const val SUB_CHAT = "chat"
+    private const val SUB_MEMBERS = "members"
+    private const val SUB_BLOCKED = "blocked"
+    private const val SUB_KICKS = "kicks"
+
+    private const val RTDB_PRESENCE = "roomLivePresence"
+    private const val RTDB_GRANTS = "usersByUid"
     private const val START_USER_UID = 1001L
-    private const val PRIMARY_FOUNDER_EMAIL = "dangerking0d@gmail.com"
-    private const val FOUNDER_UID = "1001"
-    private const val NODE_PRESENCE = "presence"
-    private const val NODE_LIVE_SEATS = "liveSeats"
-    private const val NODE_SEAT_LOCKS = "seatLocks"
-    private const val NODE_LIVE_CHAT = "liveChat"
-    private const val NODE_KICKED_USERS = "kickedUsers"
-    private const val NODE_FAMILIES = "families"
+    private const val BASE_ROOM_ID = 100000L
+    private const val PRESENCE_GRACE_MS = 4500L
+
+    private fun getFirestore(context: Context): FirebaseFirestore? {
+        if (!AuthManager.isFirebaseConfigured(context)) return null
+        return try {
+            FirebaseFirestore.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun getDatabase(context: Context): FirebaseDatabase? {
+        if (!AuthManager.isFirebaseConfigured(context)) return null
+        return try {
+            FirebaseDatabase.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun currentAuthUid(): String {
+        return try {
+            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun currentAuthEmail(): String {
+        return try {
+            FirebaseAuth.getInstance().currentUser?.email.orEmpty().trim().lowercase()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun sanitizeKey(raw: String): String {
+        return raw.replace(Regex("[.#$\\[\\]/]"), "_")
+    }
+
+    fun computeRoomIdForUid(uid: Long): String {
+        val safeUid = uid.coerceAtLeast(START_USER_UID)
+        return (BASE_ROOM_ID + (safeUid - START_USER_UID)).toString()
+    }
+
+    fun computeRoomIdForUidString(uidStr: String): String {
+        val num = uidStr.trim().toLongOrNull() ?: return ""
+        return computeRoomIdForUid(num)
+    }
+
+    fun detectDeviceCountry(context: Context): String {
+        val tm = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+        val iso = listOf(
+            tm?.networkCountryIso.orEmpty(),
+            tm?.simCountryIso.orEmpty(),
+            Locale.getDefault().country
+        ).firstOrNull { it.trim().length == 2 }.orEmpty().uppercase(Locale.US)
+        if (iso.length == 2) {
+            val name = Locale("", iso).getDisplayCountry(Locale.ENGLISH).trim()
+            if (name.isNotBlank()) return name
+        }
+        return "India"
+    }
 
     private fun indiaTimeZone(): TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
 
@@ -135,60 +230,169 @@ object FirebaseRoomRepository {
         return sdf.format(Date())
     }
 
-    private fun readLongField(snap: DataSnapshot, key: String): Long {
-        val v = snap.child(key).value
-        return when (v) {
-            is Number -> v.toLong()
-            is String -> v.toLongOrNull() ?: 0L
-            else -> 0L
-        }
+    private fun fromNetworkParticipantId(rawId: String, authUid: String): String {
+        return if (authUid.isNotBlank() && rawId == authUid) RoomController.LOCAL_USER_ID else rawId
     }
 
-    private fun getDatabase(context: Context): FirebaseDatabase? {
-        if (!AuthManager.isFirebaseConfigured(context)) return null
+    /**
+     * Fetches existing Firestore user for [currentAuthUid], or atomically creates a new user
+     * with sequential UID (1001, 1002, 1003...) via Firestore `counters/userCounter` transaction.
+     * Existing UID, country, coin, diamond, and myRoomId are never overwritten on re-login.
+     */
+    suspend fun ensureOrFetchFirestoreUser(
+        context: Context,
+        fallbackName: String = "",
+        fallbackPhotoUrl: String = "",
+        email: String = ""
+    ): FirebaseUserProfile? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
+
         return try {
-            FirebaseDatabase.getInstance()
+            val userRef = fs.collection(COL_USERS).document(authUid)
+            val existingSnap = userRef.get().await()
+            if (existingSnap.exists()) {
+                val numericUid = (existingSnap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+                val uidStr = numericUid.toString()
+                val storedRoomId = existingSnap.getString("myRoomId").orEmpty()
+                    .ifBlank { computeRoomIdForUid(numericUid) }
+                val storedCountry = existingSnap.getString("country").orEmpty()
+                    .ifBlank { detectDeviceCountry(context) }
+                return FirebaseUserProfile(
+                    googleUid = authUid,
+                    ownerUid = uidStr,
+                    name = existingSnap.getString("name").orEmpty(),
+                    avatarUrl = existingSnap.getString("photo").orEmpty(),
+                    country = storedCountry,
+                    coin = existingSnap.getLong("coin") ?: 0L,
+                    diamond = (existingSnap.getLong("diamond") ?: 100L).toInt(),
+                    level = (existingSnap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                    wealthXp = existingSnap.getLong("wealthXp") ?: 0L,
+                    isBanned = existingSnap.getBoolean("isBanned") ?: false,
+                    myRoomId = storedRoomId,
+                    equippedFrameId = existingSnap.getString("equippedFrameId")?.ifBlank { null },
+                    equippedEntryId = existingSnap.getString("equippedEntryId")?.ifBlank { null },
+                    equippedBubbleId = existingSnap.getString("equippedBubbleId")?.ifBlank { null },
+                    equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
+                    grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
+                    grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt()
+                )
+            }
+
+            val counterRef = fs.collection(COL_COUNTERS).document(DOC_USER_COUNTER)
+            val deviceCountry = detectDeviceCountry(context)
+            val resolvedEmail = email.trim().lowercase().ifBlank { currentAuthEmail() }
+            val resolvedName = fallbackName.trim()
+                .ifBlank { resolvedEmail.substringBefore("@").ifBlank { "Aura User" } }
+            val resolvedPhoto = fallbackPhotoUrl.trim()
+
+            fs.runTransaction { tx ->
+                val userInsideTx = tx.get(userRef)
+                if (userInsideTx.exists()) {
+                    val uid = userInsideTx.getLong("uid") ?: START_USER_UID
+                    return@runTransaction FirebaseUserProfile(
+                        googleUid = authUid,
+                        ownerUid = uid.toString(),
+                        name = userInsideTx.getString("name").orEmpty(),
+                        avatarUrl = userInsideTx.getString("photo").orEmpty(),
+                        country = userInsideTx.getString("country").orEmpty().ifBlank { deviceCountry },
+                        coin = userInsideTx.getLong("coin") ?: 0L,
+                        diamond = (userInsideTx.getLong("diamond") ?: 100L).toInt(),
+                        level = (userInsideTx.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                        wealthXp = userInsideTx.getLong("wealthXp") ?: 0L,
+                        isBanned = userInsideTx.getBoolean("isBanned") ?: false,
+                        myRoomId = userInsideTx.getString("myRoomId").orEmpty()
+                            .ifBlank { computeRoomIdForUid(uid) },
+                        equippedFrameId = userInsideTx.getString("equippedFrameId")?.ifBlank { null },
+                        equippedEntryId = userInsideTx.getString("equippedEntryId")?.ifBlank { null },
+                        equippedBubbleId = userInsideTx.getString("equippedBubbleId")?.ifBlank { null },
+                        equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null }
+                    )
+                }
+
+                val counterSnap = tx.get(counterRef)
+                val nextUid = (counterSnap.getLong("nextUid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+                val derivedRoomId = computeRoomIdForUid(nextUid)
+                val now = System.currentTimeMillis()
+
+                tx.set(counterRef, mapOf("nextUid" to (nextUid + 1L)))
+                tx.set(
+                    userRef,
+                    mapOf(
+                        "googleUid" to authUid,
+                        "uid" to nextUid,
+                        "uidString" to nextUid.toString(),
+                        "email" to resolvedEmail,
+                        "name" to resolvedName,
+                        "photo" to resolvedPhoto,
+                        "country" to deviceCountry,
+                        "coin" to 0L,
+                        "diamond" to 100L,
+                        "level" to 1,
+                        "wealthXp" to 0L,
+                        "isBanned" to false,
+                        "banStatus" to "active",
+                        "myRoomId" to derivedRoomId,
+                        "equippedFrameId" to "",
+                        "equippedEntryId" to "",
+                        "equippedBubbleId" to "",
+                        "equippedGiftPattiId" to "",
+                        "vipLevel" to 0,
+                        "followersCount" to 0L,
+                        "createdAt" to now
+                    )
+                )
+
+                FirebaseUserProfile(
+                    googleUid = authUid,
+                    ownerUid = nextUid.toString(),
+                    name = resolvedName,
+                    avatarUrl = resolvedPhoto,
+                    country = deviceCountry,
+                    coin = 0L,
+                    diamond = 100,
+                    level = 1,
+                    wealthXp = 0L,
+                    isBanned = false,
+                    myRoomId = derivedRoomId
+                )
+            }.await()
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun resolveUserKey(ownerUid: String): String {
-        val authUid = try {
-            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-        val cleanUid = ownerUid.ifBlank { "1001" }
-        return if (authUid.isNotBlank()) authUid else "uid_$cleanUid"
-    }
-
-    private fun currentAuthUid(): String {
+    suspend fun fetchUserProfile(context: Context): FirebaseUserProfile? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
         return try {
-            FirebaseAuth.getInstance().currentUser?.uid.orEmpty()
+            val snap = fs.collection(COL_USERS).document(authUid).get().await()
+            if (!snap.exists()) return null
+            val numUid = (snap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+            FirebaseUserProfile(
+                googleUid = authUid,
+                ownerUid = numUid.toString(),
+                name = snap.getString("name").orEmpty(),
+                avatarUrl = snap.getString("photo").orEmpty(),
+                country = snap.getString("country").orEmpty(),
+                coin = snap.getLong("coin") ?: 0L,
+                diamond = (snap.getLong("diamond") ?: 100L).toInt(),
+                level = (snap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                wealthXp = snap.getLong("wealthXp") ?: 0L,
+                isBanned = snap.getBoolean("isBanned") ?: false,
+                myRoomId = snap.getString("myRoomId").orEmpty().ifBlank { computeRoomIdForUid(numUid) },
+                equippedFrameId = snap.getString("equippedFrameId")?.ifBlank { null },
+                equippedEntryId = snap.getString("equippedEntryId")?.ifBlank { null },
+                equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
+                equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
+                grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
+                grantedVipLevel = snap.getLong("vipLevel")?.toInt()
+            )
         } catch (_: Exception) {
-            ""
+            null
         }
-    }
-
-    private fun currentAuthEmail(): String {
-        return try {
-            FirebaseAuth.getInstance().currentUser?.email.orEmpty().trim().lowercase()
-        } catch (_: Exception) {
-            ""
-        }
-    }
-
-    private fun toNetworkParticipantId(userId: String, authUid: String): String {
-        return if (userId == RoomController.LOCAL_USER_ID && authUid.isNotBlank()) authUid else userId
-    }
-
-    private fun fromNetworkParticipantId(rawId: String, authUid: String): String {
-        return if (authUid.isNotBlank() && rawId == authUid) RoomController.LOCAL_USER_ID else rawId
-    }
-
-    private fun sanitizeKey(raw: String): String {
-        return raw.replace(Regex("[.#$\\[\\]/]"), "_")
     }
 
     suspend fun saveUserProfile(
@@ -199,66 +403,106 @@ object FirebaseRoomRepository {
         equippedFrameId: String? = null,
         equippedEntryId: String? = null,
         equippedBubbleId: String? = null,
-        equippedGiftPattiId: String? = null,
-        email: String = ""
+        equippedGiftPattiId: String? = null
     ) {
-        val db = getDatabase(context) ?: return
-        val cleanUid = ownerUid.ifBlank { "1001" }
-        val userKey = resolveUserKey(cleanUid)
+        val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
-        val resolvedEmail = email.trim().lowercase().ifBlank { currentAuthEmail() }
+        if (authUid.isBlank()) return
         try {
-            val updates = mutableMapOf<String, Any?>(
-                "$NODE_USERS/$userKey/ownerUid" to cleanUid,
-                "$NODE_USERS/$userKey/name" to name.trim(),
-                "$NODE_USERS/$userKey/avatarUrl" to avatarUrl.trim(),
-                "$NODE_USERS_BY_UID/$cleanUid/name" to name.trim(),
-                "$NODE_USERS_BY_UID/$cleanUid/avatarUrl" to avatarUrl.trim()
+            val cleanName = name.trim().ifBlank { "Aura User" }
+            val cleanPhoto = avatarUrl.trim()
+            val updates = mutableMapOf<String, Any>(
+                "name" to cleanName,
+                "photo" to cleanPhoto
             )
-            if (resolvedEmail.isNotBlank()) {
-                updates["$NODE_USERS/$userKey/email"] = resolvedEmail
-                updates["$NODE_USERS_BY_UID/$cleanUid/email"] = resolvedEmail
-            }
-            if (authUid.isNotBlank()) {
-                updates["$NODE_USERS_BY_UID/$cleanUid/authUid"] = authUid
-            }
-            if (equippedFrameId != null) {
-                updates["$NODE_USERS/$userKey/equippedFrameId"] = equippedFrameId
-                updates["$NODE_USERS_BY_UID/$cleanUid/equippedFrameId"] = equippedFrameId
-            }
-            if (equippedEntryId != null) {
-                updates["$NODE_USERS/$userKey/equippedEntryId"] = equippedEntryId
-                updates["$NODE_USERS_BY_UID/$cleanUid/equippedEntryId"] = equippedEntryId
-            }
-            if (equippedBubbleId != null) {
-                updates["$NODE_USERS/$userKey/equippedBubbleId"] = equippedBubbleId
-                updates["$NODE_USERS_BY_UID/$cleanUid/equippedBubbleId"] = equippedBubbleId
-            }
-            if (equippedGiftPattiId != null) {
-                updates["$NODE_USERS/$userKey/equippedGiftPattiId"] = equippedGiftPattiId
-                updates["$NODE_USERS_BY_UID/$cleanUid/equippedGiftPattiId"] = equippedGiftPattiId
-            }
-            db.reference.updateChildren(updates).await()
+            if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
+            if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
+            if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
+            if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
+            fs.collection(COL_USERS).document(authUid).update(updates).await()
+
+            fs.collection(COL_RANK_STATS).document(authUid).set(
+                mapOf(
+                    "userId" to authUid,
+                    "uid" to ownerUid.trim(),
+                    "name" to cleanName,
+                    "photo" to cleanPhoto,
+                    "equippedFrameId" to (equippedFrameId ?: "")
+                ),
+                SetOptions.merge()
+            ).await()
         } catch (_: Exception) {
         }
     }
 
-    private fun parseGrantedIds(snap: DataSnapshot): Set<String> {
-        val idsNode = snap.child("grantedItemIds")
-        if (!idsNode.exists()) return emptySet()
-        return buildSet {
-            for (child in idsNode.children) {
-                val asStr = child.getValue(String::class.java)?.trim().orEmpty()
-                if (asStr.isNotBlank()) {
-                    add(asStr)
-                } else {
-                    val asBool = child.getValue(Boolean::class.java)
-                    val keyId = child.key?.trim().orEmpty()
-                    if (asBool == true && keyId.isNotBlank()) {
-                        add(keyId)
-                    }
+    suspend fun spendDiamondsInFirestore(
+        context: Context,
+        amount: Int,
+        newLevel: Int,
+        newWealthXp: Int
+    ): Boolean {
+        if (amount <= 0) return true
+        val fs = getFirestore(context) ?: return true
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return false
+        return try {
+            val userRef = fs.collection(COL_USERS).document(authUid)
+            fs.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val currentDiamonds = snap.getLong("diamond") ?: 0L
+                if (currentDiamonds < amount.toLong()) {
+                    throw IllegalStateException("LOW_DIAMONDS")
                 }
-            }
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "diamond" to (currentDiamonds - amount.toLong()),
+                        "level" to newLevel.coerceAtLeast(1),
+                        "wealthXp" to newWealthXp.toLong()
+                    )
+                )
+                true
+            }.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun syncUserEconomyStats(
+        context: Context,
+        ownerUid: String,
+        name: String,
+        avatarUrl: String,
+        equippedFrameId: String?,
+        level: Int,
+        wealthXp: Long,
+        followersCount: Int,
+        country: String = ""
+    ) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        try {
+            val updates = mutableMapOf<String, Any>(
+                "level" to level.coerceAtLeast(1),
+                "wealthXp" to wealthXp.coerceAtLeast(0L),
+                "followersCount" to followersCount.toLong()
+            )
+            fs.collection(COL_USERS).document(authUid).update(updates).await()
+
+            val rankMap = mutableMapOf<String, Any>(
+                "userId" to authUid,
+                "uid" to ownerUid,
+                "name" to name.trim().ifBlank { "Aura User" },
+                "photo" to avatarUrl.trim(),
+                "equippedFrameId" to equippedFrameId.orEmpty(),
+                "level" to level.coerceAtLeast(1),
+                "wealthXp" to wealthXp.coerceAtLeast(0L),
+                "followersCount" to followersCount.toLong()
+            )
+            if (country.isNotBlank()) rankMap["country"] = country
+            fs.collection(COL_RANK_STATS).document(authUid).set(rankMap, SetOptions.merge()).await()
+        } catch (_: Exception) {
         }
     }
 
@@ -268,11 +512,20 @@ object FirebaseRoomRepository {
         onGrantsChanged: (grantedIds: Set<String>, specialUid: String?, vipLevel: Int?) -> Unit
     ): ValueEventListener? {
         val db = getDatabase(context) ?: return null
-        val cleanUid = ownerUid.ifBlank { "1001" }
+        if (ownerUid.isBlank()) return null
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 if (!snapshot.exists()) return
-                val grantedIds = parseGrantedIds(snapshot)
+                val idsNode = snapshot.child("grantedItemIds")
+                val grantedIds = buildSet {
+                    for (child in idsNode.children) {
+                        val asStr = child.getValue(String::class.java)?.trim().orEmpty()
+                        if (asStr.isNotBlank()) add(asStr)
+                        else if (child.getValue(Boolean::class.java) == true && !child.key.isNullOrBlank()) {
+                            add(child.key!!.trim())
+                        }
+                    }
+                }
                 val specialUid = snapshot.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
                 val vipLevel = snapshot.child("vipLevel").getValue(Int::class.java)
                 if (grantedIds.isNotEmpty() || specialUid != null || vipLevel != null) {
@@ -283,7 +536,7 @@ object FirebaseRoomRepository {
             override fun onCancelled(error: DatabaseError) {}
         }
         return try {
-            db.reference.child(NODE_USERS_BY_UID).child(cleanUid).addValueEventListener(listener)
+            db.reference.child(RTDB_GRANTS).child(ownerUid.trim()).addValueEventListener(listener)
             listener
         } catch (_: Exception) {
             null
@@ -291,292 +544,11 @@ object FirebaseRoomRepository {
     }
 
     fun removeUserGrantsObserver(context: Context, ownerUid: String, listener: ValueEventListener?) {
-        if (listener == null) return
+        if (listener == null || ownerUid.isBlank()) return
         val db = getDatabase(context) ?: return
-        val cleanUid = ownerUid.ifBlank { "1001" }
         try {
-            db.reference.child(NODE_USERS_BY_UID).child(cleanUid).removeEventListener(listener)
+            db.reference.child(RTDB_GRANTS).child(ownerUid.trim()).removeEventListener(listener)
         } catch (_: Exception) {
-        }
-    }
-
-    suspend fun fetchUserProfile(context: Context): FirebaseUserProfile? {
-        val db = getDatabase(context) ?: return null
-        val authUid = currentAuthUid()
-        if (authUid.isBlank()) return null
-        return try {
-            val snap = db.reference.child(NODE_USERS).child(authUid).get().await()
-            val ownerUid = if (snap.exists()) snap.child("ownerUid").getValue(String::class.java).orEmpty() else ""
-            val name = if (snap.exists()) snap.child("name").getValue(String::class.java).orEmpty() else ""
-            var avatarUrl = if (snap.exists()) snap.child("avatarUrl").getValue(String::class.java).orEmpty() else ""
-            var myRoomId = if (snap.exists()) snap.child("myRoomId").getValue(String::class.java).orEmpty() else ""
-            val frameId = if (snap.exists()) snap.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null } else null
-            val entryId = if (snap.exists()) snap.child("equippedEntryId").getValue(String::class.java).orEmpty().ifBlank { null } else null
-            val bubbleId = if (snap.exists()) snap.child("equippedBubbleId").getValue(String::class.java).orEmpty().ifBlank { null } else null
-            val pattiId = if (snap.exists()) snap.child("equippedGiftPattiId").getValue(String::class.java).orEmpty().ifBlank { null } else null
-            var grantedIds = if (snap.exists()) parseGrantedIds(snap) else emptySet()
-            var grantedSpecialUid = if (snap.exists()) snap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null } else null
-            var grantedVip = if (snap.exists()) snap.child("vipLevel").getValue(Int::class.java) else null
-
-            val uidToCheck = ownerUid.trim()
-            if (uidToCheck.isNotBlank()) {
-                val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(uidToCheck).get().await()
-                val byUidAuth = byUidSnap.child("authUid").getValue(String::class.java).orEmpty()
-                if (byUidSnap.exists() && (byUidAuth.isBlank() || byUidAuth == authUid)) {
-                    grantedIds = grantedIds + parseGrantedIds(byUidSnap)
-                    if (grantedSpecialUid.isNullOrBlank()) {
-                        grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
-                    }
-                    if (grantedVip == null) {
-                        grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
-                    }
-                }
-            }
-
-            // Fallback: check rooms node in case room was saved with hostAvatarUrl/hostFrameId
-            var fallbackName = name
-            var fallbackOwnerUid = ownerUid
-            var fallbackFrameId = frameId
-            if (avatarUrl.isBlank() || myRoomId.isBlank() || fallbackOwnerUid.isBlank()) {
-                val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
-                for (child in roomsSnap.children) {
-                    val rAuth = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
-                    val rUid = child.child("ownerUid").getValue(String::class.java).orEmpty()
-                    val isOwnedRoom = rAuth == authUid ||
-                        (rAuth.isBlank() && ownerUid.isNotBlank() && rUid == ownerUid)
-                    if (isOwnedRoom) {
-                        if (myRoomId.isBlank()) myRoomId = child.child("id").getValue(String::class.java) ?: child.key.orEmpty()
-                        if (fallbackOwnerUid.isBlank()) fallbackOwnerUid = rUid
-                        if (fallbackName.isBlank()) fallbackName = child.child("hostName").getValue(String::class.java).orEmpty()
-                        if (avatarUrl.isBlank()) avatarUrl = child.child("hostAvatarUrl").getValue(String::class.java).orEmpty()
-                        if (fallbackFrameId == null) {
-                            fallbackFrameId = child.child("hostFrameId").getValue(String::class.java).orEmpty().ifBlank { null }
-                        }
-                        break
-                    }
-                }
-            }
-
-            if (fallbackOwnerUid.isNotBlank() && fallbackOwnerUid != ownerUid) {
-                val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(fallbackOwnerUid).get().await()
-                val byUidAuth = byUidSnap.child("authUid").getValue(String::class.java).orEmpty()
-                if (byUidSnap.exists() && (byUidAuth.isBlank() || byUidAuth == authUid)) {
-                    grantedIds = grantedIds + parseGrantedIds(byUidSnap)
-                    if (grantedSpecialUid.isNullOrBlank()) {
-                        grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
-                    }
-                    if (grantedVip == null) {
-                        grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
-                    }
-                }
-            }
-
-            if (fallbackOwnerUid.isBlank() && fallbackName.isBlank() && avatarUrl.isBlank() && myRoomId.isBlank()) {
-                return null
-            }
-
-            FirebaseUserProfile(
-                ownerUid = fallbackOwnerUid,
-                name = fallbackName,
-                avatarUrl = avatarUrl,
-                myRoomId = myRoomId,
-                equippedFrameId = fallbackFrameId,
-                equippedEntryId = entryId,
-                equippedBubbleId = bubbleId,
-                equippedGiftPattiId = pattiId,
-                grantedItemIds = grantedIds,
-                grantedSpecialUid = grantedSpecialUid,
-                grantedVipLevel = grantedVip
-            )
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun fallbackDeterministicUid(seed: String): String {
-        val cleanSeed = seed.trim()
-        if (cleanSeed.isBlank()) return "1001"
-        val positiveHash = cleanSeed.hashCode().toLong() and 0x7FFFFFFFL
-        return ((positiveHash % 899999L) + 100001L).toString()
-    }
-
-    /**
-     * Returns an existing numeric UID for the signed-in Firebase user, or atomically allocates
-     * the next unique sequential numeric UID starting at 1001 so every account gets its own UID.
-     * Reserves 1001 for [PRIMARY_FOUNDER_EMAIL] and migrates any older duplicate 1001 accounts/rooms.
-     */
-    suspend fun allocateOrFetchUserUid(
-        context: Context,
-        email: String = "",
-        preferredUid: String? = null
-    ): String {
-        val authUid = currentAuthUid()
-        val resolvedEmail = email.trim().lowercase().ifBlank { currentAuthEmail() }
-        val isFounder = resolvedEmail == PRIMARY_FOUNDER_EMAIL
-        val seed = authUid.ifBlank { resolvedEmail }
-        val cleanPreferred = preferredUid?.trim().orEmpty()
-        val db = getDatabase(context)
-        if (db == null) {
-            return if (isFounder) {
-                cleanPreferred.ifBlank { FOUNDER_UID }
-            } else {
-                cleanPreferred.takeIf { it.isNotBlank() && it != FOUNDER_UID }
-                    ?: fallbackDeterministicUid(seed)
-            }
-        }
-
-        return try {
-            val usersSnap = db.reference.child(NODE_USERS).get().await()
-            val byUidSnap = db.reference.child(NODE_USERS_BY_UID).get().await()
-            val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
-
-            suspend fun migrateOwnedRoomsUid(targetUid: String) {
-                if (authUid.isBlank()) return
-                val roomUpdates = mutableMapOf<String, Any?>()
-                for (rChild in roomsSnap.children) {
-                    val roomId = rChild.key ?: continue
-                    val rAuth = rChild.child("ownerAuthUid").getValue(String::class.java).orEmpty()
-                    val rUid = rChild.child("uid").getValue(String::class.java).orEmpty()
-                    val rOwnerUid = rChild.child("ownerUid").getValue(String::class.java).orEmpty()
-                    if (rAuth == authUid && (rUid != targetUid || rOwnerUid != targetUid)) {
-                        roomUpdates["$NODE_ROOMS/$roomId/uid"] = targetUid
-                        roomUpdates["$NODE_ROOMS/$roomId/ownerUid"] = targetUid
-                        roomUpdates["$NODE_USERS/$authUid/myRoomUid"] = targetUid
-                    }
-                }
-                if (roomUpdates.isNotEmpty()) {
-                    db.reference.updateChildren(roomUpdates).await()
-                }
-            }
-
-            if (isFounder && authUid.isNotBlank()) {
-                val existingUserUid = usersSnap.child(authUid).child("ownerUid")
-                    .getValue(String::class.java)?.trim().orEmpty()
-                val targetFounderUid = if (existingUserUid.isNotBlank() && existingUserUid != FOUNDER_UID) {
-                    existingUserUid
-                } else {
-                    FOUNDER_UID
-                }
-                db.reference.updateChildren(
-                    mapOf(
-                        "$NODE_USERS/$authUid/ownerUid" to targetFounderUid,
-                        "$NODE_USERS/$authUid/email" to resolvedEmail,
-                        "$NODE_USERS_BY_UID/$targetFounderUid/authUid" to authUid,
-                        "$NODE_USERS_BY_UID/$targetFounderUid/email" to resolvedEmail
-                    )
-                ).await()
-                migrateOwnedRoomsUid(targetFounderUid)
-                return targetFounderUid
-            }
-
-            if (authUid.isNotBlank()) {
-                val existingUid = usersSnap.child(authUid).child("ownerUid")
-                    .getValue(String::class.java)?.trim().orEmpty()
-                if (existingUid.isNotBlank() && existingUid != FOUNDER_UID) {
-                    val byUidOwner = byUidSnap.child(existingUid).child("authUid")
-                        .getValue(String::class.java).orEmpty()
-                    if (byUidOwner.isBlank() || byUidOwner == authUid) {
-                        val updates = mutableMapOf<String, Any?>(
-                            "$NODE_USERS_BY_UID/$existingUid/authUid" to authUid
-                        )
-                        if (resolvedEmail.isNotBlank()) {
-                            updates["$NODE_USERS/$authUid/email"] = resolvedEmail
-                            updates["$NODE_USERS_BY_UID/$existingUid/email"] = resolvedEmail
-                        }
-                        db.reference.updateChildren(updates).await()
-                        migrateOwnedRoomsUid(existingUid)
-                        return existingUid
-                    }
-                }
-            }
-
-            // Collect all numeric UIDs already claimed across users, usersByUid, and rooms.
-            // Always reserve 1001 for PRIMARY_FOUNDER_EMAIL so non-founder accounts never take 1001.
-            val usedUids = mutableSetOf(FOUNDER_UID.toLong())
-            var maxUid = START_USER_UID
-            fun recordUid(raw: String?, ownerAuth: String?) {
-                val num = raw?.trim()?.toLongOrNull() ?: return
-                if (num > maxUid && num < 100000L) maxUid = num
-                if (ownerAuth.isNullOrBlank() || ownerAuth != authUid) {
-                    usedUids.add(num)
-                }
-            }
-
-            for (uChild in usersSnap.children) {
-                recordUid(uChild.child("ownerUid").getValue(String::class.java), uChild.key)
-            }
-            for (bChild in byUidSnap.children) {
-                recordUid(bChild.key, bChild.child("authUid").getValue(String::class.java))
-            }
-            for (rChild in roomsSnap.children) {
-                recordUid(
-                    rChild.child("ownerUid").getValue(String::class.java),
-                    rChild.child("ownerAuthUid").getValue(String::class.java)
-                )
-            }
-
-            val preferredNum = cleanPreferred.toLongOrNull()
-            val chosenUid = if (
-                preferredNum != null &&
-                preferredNum != FOUNDER_UID.toLong() &&
-                !usedUids.contains(preferredNum)
-            ) {
-                preferredNum.toString()
-            } else {
-                val minNext = maxOf(1002L, maxUid + 1L)
-                val allocated = CompletableDeferred<Long>()
-                db.reference.child(NODE_COUNTERS).child(KEY_NEXT_USER_UID)
-                    .runTransaction(object : Transaction.Handler {
-                        override fun doTransaction(currentData: MutableData): Transaction.Result {
-                            val currentVal = (currentData.value as? Number)?.toLong() ?: 1002L
-                            var candidate = maxOf(currentVal, minNext)
-                            while (usedUids.contains(candidate)) {
-                                candidate++
-                            }
-                            currentData.value = candidate + 1L
-                            return Transaction.success(currentData)
-                        }
-
-                        override fun onComplete(
-                            error: DatabaseError?,
-                            committed: Boolean,
-                            currentData: DataSnapshot?
-                        ) {
-                            val after = (currentData?.value as? Number)?.toLong()
-                            if (error == null && committed && after != null) {
-                                allocated.complete(after - 1L)
-                            } else {
-                                var fallbackCandidate = minNext
-                                while (usedUids.contains(fallbackCandidate)) {
-                                    fallbackCandidate++
-                                }
-                                allocated.complete(fallbackCandidate)
-                            }
-                        }
-                    })
-                allocated.await().toString()
-            }
-
-            if (authUid.isNotBlank()) {
-                val updates = mutableMapOf<String, Any?>(
-                    "$NODE_USERS/$authUid/ownerUid" to chosenUid,
-                    "$NODE_USERS_BY_UID/$chosenUid/authUid" to authUid
-                )
-                if (resolvedEmail.isNotBlank()) {
-                    updates["$NODE_USERS/$authUid/email"] = resolvedEmail
-                    updates["$NODE_USERS_BY_UID/$chosenUid/email"] = resolvedEmail
-                }
-                db.reference.updateChildren(updates).await()
-                migrateOwnedRoomsUid(chosenUid)
-            }
-            chosenUid
-        } catch (_: Exception) {
-            if (isFounder) {
-                cleanPreferred.ifBlank { FOUNDER_UID }
-            } else {
-                cleanPreferred.takeIf { it.isNotBlank() && it != FOUNDER_UID }
-                    ?: fallbackDeterministicUid(seed)
-            }
         }
     }
 
@@ -587,37 +559,24 @@ object FirebaseRoomRepository {
         members: List<RoomParticipant>,
         moderation: RoomModerationState
     ) {
-        val db = getDatabase(context) ?: return
-        val cleanOwnerUid = ownerUid.ifBlank { room.ownerUid.ifBlank { "1001" } }
-        val userKey = resolveUserKey(cleanOwnerUid)
+        val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        val ownerNumUid = ownerUid.trim().toLongOrNull() ?: START_USER_UID
+        val canonicalRoomId = room.id.ifBlank { computeRoomIdForUid(ownerNumUid) }
 
-        val translatedMembers = members.map { p ->
-            p.copy(userId = toNetworkParticipantId(p.userId, authUid))
-        }
-        val translatedAdmins = moderation.adminIds.map { toNetworkParticipantId(it, authUid) }.toSet()
-        val translatedJoined = moderation.joinedMemberIds.map { toNetworkParticipantId(it, authUid) }.toSet()
-
-        val membersPayload = buildMembersPayload(translatedMembers, authUid.ifBlank { room.ownerId }, translatedAdmins)
-        val blockedPayload = moderation.blockedUsers.map { p ->
-            mapOf(
-                "userId" to toNetworkParticipantId(p.userId, authUid),
-                "name" to p.name,
-                "uid" to p.uid,
-                "avatarIndex" to p.avatarIndex,
-                "avatarUrl" to p.avatarUrl
-            )
-        }
-
-        val roomMap = mutableMapOf<String, Any?>(
-            "id" to room.id,
-            "uid" to room.uid,
-            "name" to room.name,
-            "photoPath" to room.photoPath.orEmpty(),
-            "ownerUid" to cleanOwnerUid,
-            "ownerId" to authUid.ifBlank { room.ownerId },
-            "ownerAuthUid" to authUid,
-            "country" to room.country.ifBlank { "India" },
+        val roomRef = fs.collection(COL_ROOMS).document(canonicalRoomId)
+        val payload = mapOf<String, Any?>(
+            "roomId" to canonicalRoomId,
+            "name" to room.name.trim(),
+            "photo" to room.photoPath.orEmpty(),
+            "ownerUid" to authUid,
+            "ownerNumericUid" to ownerNumUid,
+            "country" to room.country.ifBlank { detectDeviceCountry(context) },
+            "isLive" to room.isLive,
+            "memberCount" to members.size.coerceAtLeast(1),
+            "liveAudienceCount" to if (room.isLive) room.listenerCount.toIntOrNull()?.coerceAtLeast(1) ?: 1 else 0,
+            "createdAt" to (if (room.createdAt > 0L) room.createdAt else System.currentTimeMillis()),
             "hostName" to room.hostName,
             "hostAvatarIndex" to room.hostAvatarIndex,
             "hostAvatarUrl" to room.hostAvatarUrl,
@@ -627,49 +586,54 @@ object FirebaseRoomRepository {
             "emoji" to room.emoji,
             "gradientIndex" to room.gradientIndex,
             "badge" to room.badge.orEmpty(),
-            "seatCount" to room.seatCount,
+            "seatCount" to room.seatCount.coerceIn(8, 20),
             "hasPassword" to room.hasPassword,
             "password" to room.password,
             "announcement" to room.announcement,
             "seatPermission" to room.seatPermission,
             "micPermission" to room.micPermission,
             "isPrivateRoom" to room.isPrivateRoom,
-            "isLive" to room.isLive,
-            "listenerCount" to if (room.isLive) room.listenerCount else "0",
             "activeMusicTitle" to room.activeMusicTitle,
             "activeMusicArtist" to room.activeMusicArtist,
             "isMusicActive" to room.isMusicActive,
             "musicStartedBy" to room.musicStartedBy,
             "wallpaperUrl" to room.wallpaperUrl,
-            "adminIds" to translatedAdmins.toList(),
-            "joinedMemberIds" to translatedJoined.toList(),
-            "members" to membersPayload,
-            "blockedUsers" to blockedPayload,
-            "updatedAt" to ServerValue.TIMESTAMP
+            "adminIds" to moderation.adminIds.map { if (it == RoomController.LOCAL_USER_ID) authUid else it }.distinct()
         )
-
         try {
-            val updates = mutableMapOf<String, Any?>(
-                "$NODE_USERS/$userKey/myRoomId" to room.id,
-                "$NODE_USERS/$userKey/myRoomUid" to room.uid,
-                "$NODE_USERS/$userKey/ownerUid" to cleanOwnerUid,
-                "$NODE_USERS_BY_UID/$cleanOwnerUid/myRoomId" to room.id
-            )
-            // Update fields individually so live subnodes (presence, liveSeats, liveChat, seatLocks) are preserved
-            roomMap.forEach { (field, value) ->
-                updates["$NODE_ROOMS/${room.id}/$field"] = value
-            }
-            db.reference.updateChildren(updates).await()
-            val roomRef = db.reference.child(NODE_ROOMS).child(room.id)
-            if (room.isLive) {
-                roomRef.child("isLive").onDisconnect().setValue(false)
-                roomRef.child("listenerCount").onDisconnect().setValue("0")
-            } else {
-                roomRef.child("isLive").onDisconnect().cancel()
-                roomRef.child("listenerCount").onDisconnect().cancel()
+            roomRef.set(payload, SetOptions.merge()).await()
+            members.forEach { member ->
+                val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
+                roomRef.collection(SUB_MEMBERS).document(sanitizeKey(netId)).set(
+                    mapOf(
+                        "userId" to netId,
+                        "name" to member.name,
+                        "uid" to member.uid,
+                        "avatarIndex" to member.avatarIndex,
+                        "avatarUrl" to member.avatarUrl,
+                        "frameId" to member.frameId.orEmpty(),
+                        "role" to member.role.name
+                    ),
+                    SetOptions.merge()
+                ).await()
             }
         } catch (_: Exception) {
-            // Local DataStore cache remains updated if Firebase network/rules fail
+        }
+    }
+
+    suspend fun fetchMyOwnedRoom(context: Context): LiveRoom? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
+        return try {
+            val snap = fs.collection(COL_ROOMS)
+                .whereEqualTo("ownerUid", authUid)
+                .get()
+                .await()
+            val doc = snap.documents.firstOrNull() ?: return null
+            parseRoomDocument(doc, emptyMap(), authUid)
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -679,22 +643,34 @@ object FirebaseRoomRepository {
         isLive: Boolean,
         listenerCount: String
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         try {
-            val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
-            val updates = mapOf<String, Any?>(
-                "isLive" to isLive,
-                "listenerCount" to if (isLive) listenerCount else "0",
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-            roomRef.updateChildren(updates).await()
-            if (isLive) {
-                roomRef.child("isLive").onDisconnect().setValue(false)
-                roomRef.child("listenerCount").onDisconnect().setValue("0")
-            } else {
-                roomRef.child("isLive").onDisconnect().cancel()
-                roomRef.child("listenerCount").onDisconnect().cancel()
+            fs.collection(COL_ROOMS).document(roomId).update(
+                mapOf(
+                    "isLive" to isLive,
+                    "liveAudienceCount" to if (isLive) (listenerCount.toIntOrNull() ?: 1) else 0
+                )
+            ).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun clearLiveSessionData(context: Context, roomId: String) {
+        val fs = getFirestore(context) ?: return
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
+        try {
+            roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
+            val batch = fs.batch()
+            listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
+                val docs = roomRef.collection(sub).get().await()
+                docs.documents.forEach { d -> batch.delete(d.reference) }
             }
+            batch.commit().await()
+        } catch (_: Exception) {
+        }
+        try {
+            val db = getDatabase(context) ?: return
+            db.reference.child(RTDB_PRESENCE).child(roomId).removeValue().await()
         } catch (_: Exception) {
         }
     }
@@ -706,34 +682,69 @@ object FirebaseRoomRepository {
         members: List<RoomParticipant>,
         moderation: RoomModerationState
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
-            val translatedMembers = members.map { it.copy(userId = toNetworkParticipantId(it.userId, authUid)) }
-            val translatedAdmins = moderation.adminIds.map { toNetworkParticipantId(it, authUid) }.toSet()
-            val translatedJoined = moderation.joinedMemberIds.map { toNetworkParticipantId(it, authUid) }.toSet()
-            val membersPayload = buildMembersPayload(
-                translatedMembers,
-                toNetworkParticipantId(ownerId, authUid),
-                translatedAdmins
-            )
-            val blockedPayload = moderation.blockedUsers.map { p ->
-                mapOf(
-                    "userId" to toNetworkParticipantId(p.userId, authUid),
-                    "name" to p.name,
-                    "uid" to p.uid,
-                    "avatarIndex" to p.avatarIndex,
-                    "avatarUrl" to p.avatarUrl
-                )
+            val translatedAdmins = moderation.adminIds.map {
+                if (it == RoomController.LOCAL_USER_ID) authUid else it
+            }.distinct()
+
+            // Only owner can update room doc adminIds/memberCount per rules
+            runCatching {
+                roomRef.update(
+                    mapOf(
+                        "adminIds" to translatedAdmins,
+                        "memberCount" to members.size.coerceAtLeast(1)
+                    )
+                ).await()
             }
-            val updates = mapOf<String, Any?>(
-                "members" to membersPayload,
-                "adminIds" to translatedAdmins.toList(),
-                "joinedMemberIds" to translatedJoined.toList(),
-                "blockedUsers" to blockedPayload,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+
+            members.forEach { member ->
+                val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
+                val key = sanitizeKey(netId)
+                if (key == authUid || moderation.adminIds.contains(RoomController.LOCAL_USER_ID)) {
+                    runCatching {
+                        roomRef.collection(SUB_MEMBERS).document(key).set(
+                            mapOf(
+                                "userId" to netId,
+                                "name" to member.name,
+                                "uid" to member.uid,
+                                "avatarIndex" to member.avatarIndex,
+                                "avatarUrl" to member.avatarUrl,
+                                "frameId" to member.frameId.orEmpty(),
+                                "role" to member.role.name
+                            ),
+                            SetOptions.merge()
+                        ).await()
+                    }
+                }
+            }
+
+            val existingBlocked = roomRef.collection(SUB_BLOCKED).get().await()
+            val desiredBlockedIds = moderation.blockedUsers.map {
+                if (it.userId == RoomController.LOCAL_USER_ID) authUid else it.userId
+            }.toSet()
+            existingBlocked.documents.forEach { doc ->
+                if (!desiredBlockedIds.contains(doc.id)) {
+                    runCatching { doc.reference.delete().await() }
+                }
+            }
+            moderation.blockedUsers.forEach { p ->
+                val netId = if (p.userId == RoomController.LOCAL_USER_ID) authUid else p.userId
+                runCatching {
+                    roomRef.collection(SUB_BLOCKED).document(sanitizeKey(netId)).set(
+                        mapOf(
+                            "userId" to netId,
+                            "name" to p.name,
+                            "uid" to p.uid,
+                            "avatarIndex" to p.avatarIndex,
+                            "avatarUrl" to p.avatarUrl
+                        )
+                    ).await()
+                }
+            }
         } catch (_: Exception) {
         }
     }
@@ -746,16 +757,16 @@ object FirebaseRoomRepository {
         isPlaying: Boolean,
         startedBy: String
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         try {
-            val updates = mapOf<String, Any?>(
-                "activeMusicTitle" to title,
-                "activeMusicArtist" to artist,
-                "isMusicActive" to isPlaying,
-                "musicStartedBy" to startedBy,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+            fs.collection(COL_ROOMS).document(roomId).update(
+                mapOf(
+                    "activeMusicTitle" to title,
+                    "activeMusicArtist" to artist,
+                    "isMusicActive" to isPlaying,
+                    "musicStartedBy" to startedBy
+                )
+            ).await()
         } catch (_: Exception) {
         }
     }
@@ -765,60 +776,87 @@ object FirebaseRoomRepository {
         roomId: String,
         wallpaperUrl: String
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         try {
-            val updates = mapOf<String, Any?>(
-                "wallpaperUrl" to wallpaperUrl,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-            db.reference.child(NODE_ROOMS).child(roomId).updateChildren(updates).await()
+            fs.collection(COL_ROOMS).document(roomId).update(
+                mapOf("wallpaperUrl" to wallpaperUrl)
+            ).await()
         } catch (_: Exception) {
         }
     }
 
     suspend fun fetchSnapshot(
         context: Context,
-        ownerUid: String
+        ownerUid: String,
+        country: String = ""
     ): FirebaseRoomsSnapshot? {
-        val db = getDatabase(context) ?: return null
-        val cleanOwnerUid = ownerUid.ifBlank { "1001" }
-        val userKey = resolveUserKey(cleanOwnerUid)
+        val fs = getFirestore(context) ?: return null
         val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
 
         return try {
-            var myRoomId = if (authUid.isNotBlank()) {
-                db.reference.child(NODE_USERS).child(authUid).child("myRoomId")
-                    .get().await().getValue(String::class.java).orEmpty()
+            val statsSnap = fs.collection(COL_ROOM_STATS).get().await()
+            val statsMap = statsSnap.documents.associateBy { it.id }
+
+            val userSnap = fs.collection(COL_USERS).document(authUid).get().await()
+            var myRoomId = userSnap.getString("myRoomId").orEmpty()
+            val effectiveCountry = country.ifBlank { userSnap.getString("country").orEmpty() }
+
+            val roomsDocs = if (effectiveCountry.isNotBlank()) {
+                fs.collection(COL_ROOMS).whereEqualTo("country", effectiveCountry).get().await().documents
             } else {
-                db.reference.child(NODE_USERS).child(userKey).child("myRoomId")
-                    .get().await().getValue(String::class.java).orEmpty()
+                fs.collection(COL_ROOMS).get().await().documents
             }
 
-            if (myRoomId.isBlank() && authUid.isBlank()) {
-                myRoomId = db.reference.child(NODE_USERS_BY_UID).child(cleanOwnerUid).child("myRoomId")
-                    .get().await().getValue(String::class.java).orEmpty()
+            val parsedRooms = roomsDocs.mapNotNull { doc ->
+                parseRoomDocument(doc, statsMap, authUid)
             }
-
-            val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
-            val (rooms, modMap) = parseRoomsSnapshot(roomsSnap, cleanOwnerUid, authUid)
-
-            // Ensure myRoomId is not pointing at a room owned by a different user
-            val matchedStored = myRoomId.takeIf { it.isNotBlank() }?.let { id ->
-                rooms.firstOrNull { it.id == id }
-            }
-            if (matchedStored != null && matchedStored.ownerId != RoomController.LOCAL_USER_ID && !matchedStored.isUserCreated) {
-                myRoomId = ""
-            }
-
             if (myRoomId.isBlank()) {
-                myRoomId = rooms.firstOrNull {
-                    it.ownerId == RoomController.LOCAL_USER_ID || it.isUserCreated
-                }?.id.orEmpty()
+                myRoomId = parsedRooms.firstOrNull { it.ownerId == RoomController.LOCAL_USER_ID }?.id.orEmpty()
+            }
+
+            val modMap = mutableMapOf<String, RoomModerationState>()
+            for (r in parsedRooms) {
+                val roomRef = fs.collection(COL_ROOMS).document(r.id)
+                val blockedDocs = runCatching { roomRef.collection(SUB_BLOCKED).get().await().documents }.getOrDefault(emptyList())
+                val memberDocs = runCatching { roomRef.collection(SUB_MEMBERS).get().await().documents }.getOrDefault(emptyList())
+                val rDoc = roomsDocs.firstOrNull { it.id == r.id }
+                @Suppress("UNCHECKED_CAST")
+                val rawAdmins = (rDoc?.get("adminIds") as? List<String>).orEmpty()
+                val adminIds = rawAdmins.map { fromNetworkParticipantId(it, authUid) }.toSet()
+                val blocked = blockedDocs.map { b ->
+                    RoomParticipant(
+                        userId = fromNetworkParticipantId(b.getString("userId") ?: b.id, authUid),
+                        name = b.getString("name").orEmpty().ifBlank { "User" },
+                        uid = b.getString("uid").orEmpty(),
+                        avatarIndex = (b.getLong("avatarIndex") ?: 0L).toInt(),
+                        avatarUrl = b.getString("avatarUrl").orEmpty(),
+                        role = RoomRole.MEMBER
+                    )
+                }
+                val savedMembers = memberDocs.map { m ->
+                    val roleStr = m.getString("role").orEmpty()
+                    RoomParticipant(
+                        userId = fromNetworkParticipantId(m.getString("userId") ?: m.id, authUid),
+                        name = m.getString("name").orEmpty().ifBlank { "Member" },
+                        uid = m.getString("uid").orEmpty(),
+                        avatarIndex = (m.getLong("avatarIndex") ?: 0L).toInt(),
+                        avatarUrl = m.getString("avatarUrl").orEmpty(),
+                        frameId = m.getString("frameId")?.ifBlank { null },
+                        role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                    )
+                }
+                modMap[r.id] = RoomModerationState(
+                    adminIds = adminIds,
+                    blockedUsers = blocked,
+                    joinedMemberIds = savedMembers.map { it.userId }.toSet(),
+                    savedMembers = savedMembers
+                )
             }
 
             FirebaseRoomsSnapshot(
                 myRoomId = myRoomId,
-                rooms = rooms,
+                rooms = parsedRooms,
                 moderationMap = modMap
             )
         } catch (_: Exception) {
@@ -828,206 +866,199 @@ object FirebaseRoomRepository {
 
     fun observeRooms(
         context: Context,
-        ownerUid: String,
+        country: String,
         onChanged: (List<LiveRoom>, Map<String, RoomModerationState>) -> Unit
-    ): ValueEventListener? {
-        val db = getDatabase(context) ?: return null
-        val cleanOwnerUid = ownerUid.ifBlank { "1001" }
+    ): LeaderboardObserverHandle? {
+        val fs = getFirestore(context) ?: return null
         val authUid = currentAuthUid()
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val (rooms, modMap) = parseRoomsSnapshot(snapshot, cleanOwnerUid, authUid)
-                onChanged(rooms, modMap)
-            }
+        if (authUid.isBlank()) return null
 
-            override fun onCancelled(error: DatabaseError) {}
+        var latestRoomDocs = emptyList<com.google.firebase.firestore.DocumentSnapshot>()
+        var latestStats = emptyMap<String, com.google.firebase.firestore.DocumentSnapshot>()
+
+        fun emit() {
+            val rooms = latestRoomDocs.mapNotNull { doc ->
+                parseRoomDocument(doc, latestStats, authUid)
+            }
+            val modMap = latestRoomDocs.associate { doc ->
+                @Suppress("UNCHECKED_CAST")
+                val admins = (doc.get("adminIds") as? List<String>).orEmpty()
+                    .map { fromNetworkParticipantId(it, authUid) }
+                    .toSet()
+                doc.id to RoomModerationState(adminIds = admins)
+            }
+            onChanged(rooms, modMap)
         }
+
         return try {
-            db.reference.child(NODE_ROOMS).addValueEventListener(listener)
-            listener
+            val roomsQuery = if (country.isNotBlank()) {
+                fs.collection(COL_ROOMS).whereEqualTo("country", country)
+            } else {
+                fs.collection(COL_ROOMS)
+            }
+            val regRooms = roomsQuery.addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    latestRoomDocs = snap.documents
+                    emit()
+                }
+            }
+            val regStats = fs.collection(COL_ROOM_STATS).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    latestStats = snap.documents.associateBy { it.id }
+                    emit()
+                }
+            }
+            LeaderboardObserverHandle(listOf(regRooms, regStats))
         } catch (_: Exception) {
             null
         }
     }
 
-    fun removeRoomsObserver(context: Context, listener: ValueEventListener?) {
-        if (listener == null) return
-        val db = getDatabase(context) ?: return
-        try {
-            db.reference.child(NODE_ROOMS).removeEventListener(listener)
-        } catch (_: Exception) {
-        }
+    fun removeRoomsObserver(handle: LeaderboardObserverHandle?) {
+        handle?.registrations?.forEach { runCatching { it.remove() } }
     }
 
-    private fun buildMembersPayload(
-        members: List<RoomParticipant>,
-        ownerId: String,
-        adminIds: Set<String>
-    ): Map<String, Map<String, Any?>> {
-        val result = linkedMapOf<String, Map<String, Any?>>()
-        members.forEach { member ->
-            val key = sanitizeKey(member.userId)
-            val roleName = when {
-                member.userId == ownerId || member.role == RoomRole.OWNER -> RoomRole.OWNER.name
-                adminIds.contains(member.userId) || member.role == RoomRole.ADMIN -> RoomRole.ADMIN.name
-                else -> RoomRole.MEMBER.name
-            }
-            result[key] = mapOf(
-                "userId" to member.userId,
-                "name" to member.name,
-                "uid" to member.uid,
-                "avatarIndex" to member.avatarIndex,
-                "avatarUrl" to member.avatarUrl,
-                "frameId" to member.frameId.orEmpty(),
-                "role" to roleName
-            )
-        }
-        return result
-    }
-
-    private fun parseRoomsSnapshot(
-        snapshot: DataSnapshot,
-        currentOwnerUid: String,
+    private fun parseRoomDocument(
+        doc: com.google.firebase.firestore.DocumentSnapshot,
+        statsMap: Map<String, com.google.firebase.firestore.DocumentSnapshot>,
         currentAuthUid: String
-    ): Pair<List<LiveRoom>, Map<String, RoomModerationState>> {
-        val rooms = mutableListOf<LiveRoom>()
-        val modMap = mutableMapOf<String, RoomModerationState>()
+    ): LiveRoom? {
+        val id = doc.getString("roomId") ?: doc.id
+        val name = doc.getString("name").orEmpty()
+        if (name.isBlank()) return null
 
-        for (child in snapshot.children) {
-            val id = child.child("id").getValue(String::class.java) ?: child.key ?: continue
-            val name = child.child("name").getValue(String::class.java).orEmpty()
-            if (name.isBlank()) continue
+        val ownerGoogleUid = doc.getString("ownerUid").orEmpty()
+        val ownerNumUid = (doc.getLong("ownerNumericUid") ?: START_USER_UID).toString()
+        val isMine = currentAuthUid.isNotBlank() && ownerGoogleUid == currentAuthUid
+        val resolvedOwnerId = if (isMine) RoomController.LOCAL_USER_ID else "owner_$ownerGoogleUid"
+        val category = doc.getString("category").orEmpty().ifBlank { "Music" }
+        val isLive = doc.getBoolean("isLive") ?: false
+        val audienceCount = (doc.getLong("liveAudienceCount") ?: 0L).toInt()
+        val memberCount = (doc.getLong("memberCount") ?: 0L).toInt()
 
-            val roomUid = child.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
-            val ownerUid = child.child("ownerUid").getValue(String::class.java).orEmpty().ifBlank { roomUid }
-            val ownerAuthUid = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
-            val storedOwnerId = child.child("ownerId").getValue(String::class.java).orEmpty()
+        val statDoc = statsMap[id]
+        val dayOk = statDoc?.getString("giftDayKey") == currentDayKey()
+        val weekOk = statDoc?.getString("giftWeekKey") == currentWeekKey()
+        val monthOk = statDoc?.getString("giftMonthKey") == currentMonthKey()
 
-            val isMine = when {
-                currentAuthUid.isNotBlank() && ownerAuthUid.isNotBlank() -> ownerAuthUid == currentAuthUid
-                else -> currentOwnerUid.isNotBlank() && ownerUid == currentOwnerUid
-            }
-            val resolvedOwnerId = if (isMine) {
-                RoomController.LOCAL_USER_ID
+        return LiveRoom(
+            id = id,
+            name = name,
+            hostName = doc.getString("hostName").orEmpty().ifBlank { "Aura Host" },
+            category = category,
+            listenerCount = if (isLive) audienceCount.coerceAtLeast(1).toString() else "0",
+            emoji = doc.getString("emoji").orEmpty().ifBlank { RoomCatalog.emojiForCategory(category) },
+            gradientIndex = (doc.getLong("gradientIndex") ?: 0L).toInt(),
+            badge = doc.getString("badge")?.ifBlank { null },
+            hostAvatarIndex = (doc.getLong("hostAvatarIndex") ?: 0L).toInt(),
+            hostAvatarUrl = doc.getString("hostAvatarUrl").orEmpty(),
+            isUserCreated = isMine,
+            seatCount = (doc.getLong("seatCount") ?: 8L).toInt().coerceIn(8, 20),
+            hasPassword = doc.getBoolean("hasPassword") ?: false,
+            password = doc.getString("password").orEmpty(),
+            isFull = false,
+            uid = id,
+            ownerId = resolvedOwnerId,
+            ownerUid = ownerNumUid,
+            country = doc.getString("country").orEmpty(),
+            isLive = isLive,
+            photoPath = doc.getString("photo")?.ifBlank { null },
+            announcement = doc.getString("announcement").orEmpty(),
+            language = doc.getString("language").orEmpty().ifBlank { "English" },
+            seatPermission = doc.getString("seatPermission").orEmpty().ifBlank { "Everyone" },
+            micPermission = doc.getString("micPermission").orEmpty().ifBlank { "Everyone" },
+            isPrivateRoom = doc.getBoolean("isPrivateRoom") ?: false,
+            hostFrameId = doc.getString("hostFrameId")?.ifBlank { null },
+            activeMusicTitle = doc.getString("activeMusicTitle").orEmpty(),
+            activeMusicArtist = doc.getString("activeMusicArtist").orEmpty(),
+            isMusicActive = doc.getBoolean("isMusicActive") ?: false,
+            musicStartedBy = doc.getString("musicStartedBy").orEmpty(),
+            wallpaperUrl = doc.getString("wallpaperUrl").orEmpty(),
+            memberCount = memberCount,
+            createdAt = doc.getLong("createdAt") ?: 0L,
+            giftScoreTotal = statDoc?.getLong("giftScoreTotal") ?: 0L,
+            giftScoreToday = if (dayOk) (statDoc?.getLong("giftScoreToday") ?: 0L) else 0L,
+            giftScoreWeek = if (weekOk) (statDoc?.getLong("giftScoreWeek") ?: 0L) else 0L,
+            giftScoreMonth = if (monthOk) (statDoc?.getLong("giftScoreMonth") ?: 0L) else 0L
+        )
+    }
+
+    suspend fun searchUsersInFirestore(
+        context: Context,
+        query: String,
+        myCountry: String
+    ): List<DiscoverUser> {
+        val fs = getFirestore(context) ?: return emptyList()
+        val clean = query.trim()
+        if (clean.isBlank()) return emptyList()
+        return try {
+            val baseQuery = if (myCountry.isNotBlank()) {
+                fs.collection(COL_USERS).whereEqualTo("country", myCountry).get().await()
             } else {
-                val safeOwner = ownerAuthUid.ifBlank { ownerUid }
-                if (ownerAuthUid.isNotBlank()) {
-                    "owner_$ownerAuthUid"
-                } else {
-                    storedOwnerId.takeIf {
-                        it.isNotBlank() && it != RoomController.LOCAL_USER_ID
-                    } ?: "owner_$safeOwner"
+                fs.collection(COL_USERS).get().await()
+            }
+            val numericQuery = clean.toLongOrNull()
+            baseQuery.documents.mapNotNull { doc ->
+                val uid = doc.getLong("uid") ?: return@mapNotNull null
+                val name = doc.getString("name").orEmpty()
+                val matches = (numericQuery != null && uid == numericQuery) ||
+                    name.contains(clean, ignoreCase = true)
+                if (!matches) return@mapNotNull null
+                DiscoverUser(
+                    id = doc.getString("googleUid") ?: doc.id,
+                    name = name.ifBlank { "Aura User" },
+                    bio = "UID: $uid • Lv.${(doc.getLong("level") ?: 1L).toInt()}",
+                    uid = uid.toString(),
+                    category = doc.getString("country").orEmpty(),
+                    followersCount = (doc.getLong("followersCount") ?: 0L).toInt(),
+                    followingCount = 0,
+                    avatarIndex = 0,
+                    isTrending = false,
+                    isOnline = true,
+                    avatarUrl = doc.getString("photo").orEmpty(),
+                    equippedFrameId = doc.getString("equippedFrameId")?.ifBlank { null }
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun searchRoomInFirestore(
+        context: Context,
+        query: String,
+        myCountry: String
+    ): Pair<LiveRoom?, String?> {
+        val fs = getFirestore(context) ?: return null to null
+        val authUid = currentAuthUid()
+        val clean = query.trim()
+        if (clean.isBlank()) return null to null
+        return try {
+            // 1. Direct lookup by exact Room ID (100000, 100001...)
+            val exactDoc = fs.collection(COL_ROOMS).document(clean).get().await()
+            if (exactDoc.exists()) {
+                val room = parseRoomDocument(exactDoc, emptyMap(), authUid)
+                return when {
+                    room == null -> null to null
+                    myCountry.isNotBlank() && !room.country.equals(myCountry, ignoreCase = true) ->
+                        null to "country_mismatch"
+                    else -> room to null
                 }
             }
-
-            val photoRaw = child.child("photoPath").getValue(String::class.java).orEmpty()
-            val badgeRaw = child.child("badge").getValue(String::class.java).orEmpty()
-            val frameRaw = child.child("hostFrameId").getValue(String::class.java).orEmpty()
-            val category = child.child("category").getValue(String::class.java).orEmpty().ifBlank { "Music" }
-            val isRoomLive = child.child("isLive").getValue(Boolean::class.java) ?: true
-            val presenceCount = child.child(NODE_PRESENCE).childrenCount.toInt()
-            val storedListenerCount = child.child("listenerCount").getValue(String::class.java).orEmpty().ifBlank { "0" }
-            val resolvedListenerCount = when {
-                !isRoomLive -> "0"
-                presenceCount > 0 -> presenceCount.toString()
-                else -> storedListenerCount
+            // 2. Fallback name match in user's country
+            val q = if (myCountry.isNotBlank()) {
+                fs.collection(COL_ROOMS).whereEqualTo("country", myCountry).get().await()
+            } else {
+                fs.collection(COL_ROOMS).get().await()
             }
-
-            val room = LiveRoom(
-                id = id,
-                name = name,
-                hostName = child.child("hostName").getValue(String::class.java).orEmpty().ifBlank { "Aura Host" },
-                category = category,
-                listenerCount = resolvedListenerCount,
-                emoji = child.child("emoji").getValue(String::class.java).orEmpty().ifBlank {
-                    RoomCatalog.emojiForCategory(category)
-                },
-                gradientIndex = child.child("gradientIndex").getValue(Int::class.java) ?: 0,
-                badge = badgeRaw.ifBlank { null },
-                hostAvatarIndex = child.child("hostAvatarIndex").getValue(Int::class.java) ?: 0,
-                hostAvatarUrl = child.child("hostAvatarUrl").getValue(String::class.java).orEmpty(),
-                isUserCreated = isMine,
-                seatCount = (child.child("seatCount").getValue(Int::class.java) ?: 8).coerceIn(8, 20),
-                hasPassword = child.child("hasPassword").getValue(Boolean::class.java) ?: false,
-                password = child.child("password").getValue(String::class.java).orEmpty(),
-                isFull = false,
-                uid = roomUid,
-                ownerId = resolvedOwnerId,
-                ownerUid = ownerUid,
-                country = child.child("country").getValue(String::class.java).orEmpty().ifBlank { "India" },
-                isLive = child.child("isLive").getValue(Boolean::class.java) ?: true,
-                photoPath = photoRaw.ifBlank { null },
-                announcement = child.child("announcement").getValue(String::class.java).orEmpty(),
-                language = child.child("language").getValue(String::class.java).orEmpty().ifBlank { "English" },
-                seatPermission = child.child("seatPermission").getValue(String::class.java).orEmpty().ifBlank { "Everyone" },
-                micPermission = child.child("micPermission").getValue(String::class.java).orEmpty().ifBlank { "Everyone" },
-                isPrivateRoom = child.child("isPrivateRoom").getValue(Boolean::class.java) ?: false,
-                hostFrameId = frameRaw.ifBlank { null },
-                activeMusicTitle = child.child("activeMusicTitle").getValue(String::class.java).orEmpty(),
-                activeMusicArtist = child.child("activeMusicArtist").getValue(String::class.java).orEmpty(),
-                isMusicActive = child.child("isMusicActive").getValue(Boolean::class.java) ?: false,
-                musicStartedBy = child.child("musicStartedBy").getValue(String::class.java).orEmpty(),
-                wallpaperUrl = child.child("wallpaperUrl").getValue(String::class.java).orEmpty(),
-                giftScoreTotal = readLongField(child, "giftScoreTotal"),
-                giftScoreToday = if (child.child("giftDayKey").getValue(String::class.java) == currentDayKey()) {
-                    readLongField(child, "giftScoreToday")
-                } else 0L,
-                giftScoreWeek = if (child.child("giftWeekKey").getValue(String::class.java) == currentWeekKey()) {
-                    readLongField(child, "giftScoreWeek")
-                } else 0L,
-                giftScoreMonth = if (child.child("giftMonthKey").getValue(String::class.java) == currentMonthKey()) {
-                    readLongField(child, "giftScoreMonth")
-                } else 0L
-            )
-            rooms.add(room)
-
-            val adminIds = child.child("adminIds").children.mapNotNull {
-                it.getValue(String::class.java)?.let { raw -> fromNetworkParticipantId(raw, currentAuthUid) }
-            }.toSet()
-            val joinedIds = child.child("joinedMemberIds").children.mapNotNull {
-                it.getValue(String::class.java)?.let { raw -> fromNetworkParticipantId(raw, currentAuthUid) }
-            }.toSet()
-            val members = child.child("members").children.mapNotNull { mSnap ->
-                val rawUserId = mSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
-                val mUserId = fromNetworkParticipantId(rawUserId, currentAuthUid)
-                val mName = mSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "Member" }
-                val mUid = mSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" }
-                val mAvatar = mSnap.child("avatarIndex").getValue(Int::class.java) ?: 0
-                val mAvatarUrl = mSnap.child("avatarUrl").getValue(String::class.java).orEmpty()
-                val mFrameId = mSnap.child("frameId").getValue(String::class.java).orEmpty().ifBlank { null }
-                val mRoleStr = mSnap.child("role").getValue(String::class.java).orEmpty()
-                val mRole = RoomRole.entries.firstOrNull { it.name == mRoleStr } ?: RoomRole.MEMBER
-                RoomParticipant(
-                    userId = mUserId,
-                    name = mName,
-                    uid = mUid,
-                    avatarIndex = mAvatar,
-                    avatarUrl = mAvatarUrl,
-                    frameId = mFrameId,
-                    role = mRole,
-                    isMicOn = false
-                )
-            }
-            val blocked = child.child("blockedUsers").children.mapNotNull { bSnap ->
-                val rawUserId = bSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
-                val bUserId = fromNetworkParticipantId(rawUserId, currentAuthUid)
-                RoomParticipant(
-                    userId = bUserId,
-                    name = bSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
-                    uid = bSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1002" },
-                    avatarIndex = bSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
-                    avatarUrl = bSnap.child("avatarUrl").getValue(String::class.java).orEmpty(),
-                    role = RoomRole.MEMBER
-                )
-            }
-            modMap[id] = RoomModerationState(
-                adminIds = adminIds,
-                blockedUsers = blocked,
-                joinedMemberIds = joinedIds,
-                savedMembers = members
-            )
+            val match = q.documents.mapNotNull { parseRoomDocument(it, emptyMap(), authUid) }
+                .firstOrNull {
+                    it.uid == clean || it.name.contains(clean, ignoreCase = true)
+                }
+            match to null
+        } catch (_: Exception) {
+            null to null
         }
-        return rooms to modMap
     }
 
     suspend fun joinRoomPresence(
@@ -1038,25 +1069,39 @@ object FirebaseRoomRepository {
         entryEffectId: String?,
         vipLevel: Int
     ) {
-        val db = getDatabase(context) ?: return
-        val key = sanitizeKey(networkId)
+        val fs = getFirestore(context) ?: return
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
-            val presenceRef = db.reference.child(NODE_ROOMS).child(roomId).child(NODE_PRESENCE).child(key)
-            val payload = mapOf<String, Any?>(
-                "userId" to networkId,
-                "name" to participant.name,
-                "uid" to participant.uid,
-                "avatarIndex" to participant.avatarIndex,
-                "avatarUrl" to participant.avatarUrl,
-                "frameId" to participant.frameId.orEmpty(),
-                "bubbleId" to participant.bubbleId.orEmpty(),
-                "entryEffectId" to entryEffectId.orEmpty(),
-                "vipLevel" to vipLevel,
-                "role" to participant.role.name,
-                "joinedAt" to ServerValue.TIMESTAMP
-            )
-            presenceRef.setValue(payload).await()
-            presenceRef.onDisconnect().removeValue()
+            roomRef.collection(SUB_AUDIENCE).document(networkId).set(
+                mapOf(
+                    "googleUid" to networkId,
+                    "userId" to networkId,
+                    "name" to participant.name,
+                    "uid" to participant.uid,
+                    "avatarIndex" to participant.avatarIndex,
+                    "avatarUrl" to participant.avatarUrl,
+                    "frameId" to participant.frameId.orEmpty(),
+                    "bubbleId" to participant.bubbleId.orEmpty(),
+                    "entryEffectId" to entryEffectId.orEmpty(),
+                    "vipLevel" to vipLevel,
+                    "role" to participant.role.name,
+                    "joinedAt" to System.currentTimeMillis()
+                )
+            ).await()
+        } catch (_: Exception) {
+        }
+
+        // RTDB connection hook for automatic cleanup if app crashes or internet drops
+        try {
+            val db = getDatabase(context) ?: return
+            val ref = db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(networkId))
+            ref.setValue(
+                mapOf(
+                    "googleUid" to networkId,
+                    "joinedAt" to System.currentTimeMillis()
+                )
+            ).await()
+            ref.onDisconnect().removeValue()
         } catch (_: Exception) {
         }
     }
@@ -1067,47 +1112,123 @@ object FirebaseRoomRepository {
         networkId: String,
         seatedNumber: Int?
     ) {
-        val db = getDatabase(context) ?: return
-        val key = sanitizeKey(networkId)
-        val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
-        try {
-            val presenceRef = roomRef.child(NODE_PRESENCE).child(key)
-            presenceRef.onDisconnect().cancel()
-            presenceRef.removeValue().await()
+        val fs = getFirestore(context)
+        val roomRef = fs?.collection(COL_ROOMS)?.document(roomId)
+        if (roomRef != null) {
+            runCatching { roomRef.collection(SUB_AUDIENCE).document(networkId).delete().await() }
             if (seatedNumber != null && seatedNumber > 0) {
-                val seatRef = roomRef.child(NODE_LIVE_SEATS).child("seat_$seatedNumber")
-                seatRef.onDisconnect().cancel()
-                seatRef.removeValue().await()
+                runCatching {
+                    val seatRef = roomRef.collection(SUB_SEATS).document(seatedNumber.toString())
+                    fs.runTransaction { tx ->
+                        val snap = tx.get(seatRef)
+                        if (snap.exists() && snap.getString("occupantUid") == networkId) {
+                            tx.update(
+                                seatRef,
+                                mapOf(
+                                    "occupantUid" to null,
+                                    "isMicOn" to false,
+                                    "isMutedByMod" to false
+                                )
+                            )
+                        }
+                    }.await()
+                }
             } else {
-                val seatsSnap = roomRef.child(NODE_LIVE_SEATS).get().await()
-                for (s in seatsSnap.children) {
-                    if (s.child("userId").getValue(String::class.java) == networkId) {
-                        s.ref.onDisconnect().cancel()
-                        s.ref.removeValue().await()
+                runCatching {
+                    val occupied = roomRef.collection(SUB_SEATS)
+                        .whereEqualTo("occupantUid", networkId)
+                        .get().await()
+                    occupied.documents.forEach { d ->
+                        d.reference.update(
+                            mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false)
+                        ).await()
                     }
                 }
             }
+        }
+        try {
+            val db = getDatabase(context) ?: return
+            val ref = db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(networkId))
+            ref.onDisconnect().cancel()
+            ref.removeValue().await()
         } catch (_: Exception) {
         }
     }
 
-    suspend fun clearLiveSessionData(context: Context, roomId: String) {
-        val db = getDatabase(context) ?: return
-        val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
-        try {
-            roomRef.updateChildren(
-                mapOf<String, Any?>(
-                    NODE_PRESENCE to null,
-                    NODE_LIVE_SEATS to null,
-                    NODE_LIVE_CHAT to null,
-                    NODE_KICKED_USERS to null,
-                    NODE_SEAT_LOCKS to null,
-                    "isLive" to false,
-                    "listenerCount" to "0",
-                    "updatedAt" to ServerValue.TIMESTAMP
+    /**
+     * Atomic Firestore transaction to sit or move to [seatNumber].
+     * Prevents two users from claiming the same seat simultaneously ("Seat bhar gayi").
+     */
+    suspend fun sitOnSeatTransaction(
+        context: Context,
+        roomId: String,
+        seatNumber: Int,
+        occupant: RoomParticipant,
+        networkUserId: String,
+        isOwnerOrAdmin: Boolean,
+        previousSeatNumber: Int?
+    ): SeatTransactionOutcome {
+        val fs = getFirestore(context) ?: return SeatTransactionOutcome.Success
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
+        val targetSeatRef = roomRef.collection(SUB_SEATS).document(seatNumber.toString())
+        val prevSeatRef = previousSeatNumber?.takeIf { it > 0 && it != seatNumber }
+            ?.let { roomRef.collection(SUB_SEATS).document(it.toString()) }
+
+        return try {
+            fs.runTransaction { tx ->
+                val targetSnap = tx.get(targetSeatRef)
+                val existingOccupant = targetSnap.getString("occupantUid")
+                if (!existingOccupant.isNullOrBlank() && existingOccupant != networkUserId) {
+                    throw IllegalStateException("SEAT_FULL")
+                }
+                val isLocked = targetSnap.getBoolean("isLocked") ?: false
+                if (isLocked && !isOwnerOrAdmin) {
+                    throw IllegalStateException("SEAT_LOCKED")
+                }
+
+                if (prevSeatRef != null) {
+                    val prevSnap = tx.get(prevSeatRef)
+                    if (prevSnap.exists() && prevSnap.getString("occupantUid") == networkUserId) {
+                        tx.update(
+                            prevSeatRef,
+                            mapOf(
+                                "occupantUid" to null,
+                                "isMicOn" to false,
+                                "isMutedByMod" to false
+                            )
+                        )
+                    }
+                }
+
+                tx.set(
+                    targetSeatRef,
+                    mapOf(
+                        "seatNumber" to seatNumber,
+                        "occupantUid" to networkUserId,
+                        "occupantNumericUid" to occupant.uid,
+                        "occupantName" to occupant.name,
+                        "occupantPhoto" to occupant.avatarUrl,
+                        "occupantAvatarIndex" to occupant.avatarIndex,
+                        "occupantFrameId" to occupant.frameId.orEmpty(),
+                        "occupantBubbleId" to occupant.bubbleId.orEmpty(),
+                        "occupantRole" to occupant.role.name,
+                        "isMicOn" to occupant.isMicOn,
+                        "isMutedByMod" to occupant.isMutedByMod,
+                        "isLocked" to false,
+                        "updatedAt" to System.currentTimeMillis()
+                    ),
+                    SetOptions.merge()
                 )
-            ).await()
-        } catch (_: Exception) {
+            }.await()
+            SeatTransactionOutcome.Success
+        } catch (e: Exception) {
+            when {
+                e.message == "SEAT_FULL" -> SeatTransactionOutcome.SeatFull
+                e.message == "SEAT_LOCKED" -> SeatTransactionOutcome.SeatLocked
+                e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    SeatTransactionOutcome.Failed("Permission denied")
+                else -> SeatTransactionOutcome.Failed(e.message ?: "Could not take seat")
+            }
         }
     }
 
@@ -1116,37 +1237,29 @@ object FirebaseRoomRepository {
         roomId: String,
         seatNumber: Int,
         occupant: RoomParticipant,
-        networkUserId: String,
-        attachDisconnect: Boolean,
-        previousSeatNumber: Int? = null
+        networkUserId: String
     ) {
-        val db = getDatabase(context) ?: return
-        val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
+        val fs = getFirestore(context) ?: return
+        val seatRef = fs.collection(COL_ROOMS).document(roomId)
+            .collection(SUB_SEATS).document(seatNumber.toString())
         try {
-            if (previousSeatNumber != null && previousSeatNumber > 0 && previousSeatNumber != seatNumber) {
-                val prevRef = roomRef.child(NODE_LIVE_SEATS).child("seat_$previousSeatNumber")
-                prevRef.onDisconnect().cancel()
-                prevRef.removeValue().await()
-            }
-            val seatRef = roomRef.child(NODE_LIVE_SEATS).child("seat_$seatNumber")
-            val payload = mapOf<String, Any?>(
-                "seatNumber" to seatNumber,
-                "userId" to networkUserId,
-                "name" to occupant.name,
-                "uid" to occupant.uid,
-                "avatarIndex" to occupant.avatarIndex,
-                "avatarUrl" to occupant.avatarUrl,
-                "frameId" to occupant.frameId.orEmpty(),
-                "bubbleId" to occupant.bubbleId.orEmpty(),
-                "role" to occupant.role.name,
-                "isMicOn" to occupant.isMicOn,
-                "isMutedByMod" to occupant.isMutedByMod,
-                "updatedAt" to ServerValue.TIMESTAMP
-            )
-            seatRef.setValue(payload).await()
-            if (attachDisconnect) {
-                seatRef.onDisconnect().removeValue()
-            }
+            seatRef.set(
+                mapOf(
+                    "seatNumber" to seatNumber,
+                    "occupantUid" to networkUserId,
+                    "occupantNumericUid" to occupant.uid,
+                    "occupantName" to occupant.name,
+                    "occupantPhoto" to occupant.avatarUrl,
+                    "occupantAvatarIndex" to occupant.avatarIndex,
+                    "occupantFrameId" to occupant.frameId.orEmpty(),
+                    "occupantBubbleId" to occupant.bubbleId.orEmpty(),
+                    "occupantRole" to occupant.role.name,
+                    "isMicOn" to occupant.isMicOn,
+                    "isMutedByMod" to occupant.isMutedByMod,
+                    "updatedAt" to System.currentTimeMillis()
+                ),
+                SetOptions.merge()
+            ).await()
         } catch (_: Exception) {
         }
     }
@@ -1154,16 +1267,21 @@ object FirebaseRoomRepository {
     suspend fun clearSeatOccupant(
         context: Context,
         roomId: String,
-        seatNumber: Int,
-        cancelDisconnect: Boolean
+        seatNumber: Int
     ) {
-        val db = getDatabase(context) ?: return
-        val seatRef = db.reference.child(NODE_ROOMS).child(roomId).child(NODE_LIVE_SEATS).child("seat_$seatNumber")
+        val fs = getFirestore(context) ?: return
         try {
-            if (cancelDisconnect) {
-                seatRef.onDisconnect().cancel()
-            }
-            seatRef.removeValue().await()
+            fs.collection(COL_ROOMS).document(roomId)
+                .collection(SUB_SEATS).document(seatNumber.toString())
+                .set(
+                    mapOf(
+                        "seatNumber" to seatNumber,
+                        "occupantUid" to null,
+                        "isMicOn" to false,
+                        "isMutedByMod" to false
+                    ),
+                    SetOptions.merge()
+                ).await()
         } catch (_: Exception) {
         }
     }
@@ -1174,11 +1292,17 @@ object FirebaseRoomRepository {
         seatNumber: Int,
         locked: Boolean
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         try {
-            db.reference.child(NODE_ROOMS).child(roomId)
-                .child(NODE_SEAT_LOCKS).child("seat_$seatNumber")
-                .setValue(if (locked) true else null).await()
+            fs.collection(COL_ROOMS).document(roomId)
+                .collection(SUB_SEATS).document(seatNumber.toString())
+                .set(
+                    mapOf(
+                        "seatNumber" to seatNumber,
+                        "isLocked" to locked
+                    ),
+                    SetOptions.merge()
+                ).await()
         } catch (_: Exception) {
         }
     }
@@ -1189,14 +1313,18 @@ object FirebaseRoomRepository {
         seatNumbers: List<Int>,
         locked: Boolean
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
+        val seatsCol = fs.collection(COL_ROOMS).document(roomId).collection(SUB_SEATS)
         try {
-            val updates = mutableMapOf<String, Any?>()
+            val batch = fs.batch()
             seatNumbers.forEach { num ->
-                updates["seat_$num"] = if (locked) true else null
+                batch.set(
+                    seatsCol.document(num.toString()),
+                    mapOf("seatNumber" to num, "isLocked" to locked),
+                    SetOptions.merge()
+                )
             }
-            db.reference.child(NODE_ROOMS).child(roomId)
-                .child(NODE_SEAT_LOCKS).updateChildren(updates).await()
+            batch.commit().await()
         } catch (_: Exception) {
         }
     }
@@ -1206,18 +1334,21 @@ object FirebaseRoomRepository {
         roomId: String,
         seatNumbersToMute: List<Int>
     ) {
-        val db = getDatabase(context) ?: return
-        val seatsRef = db.reference.child(NODE_ROOMS).child(roomId).child(NODE_LIVE_SEATS)
+        val fs = getFirestore(context) ?: return
+        val seatsCol = fs.collection(COL_ROOMS).document(roomId).collection(SUB_SEATS)
         try {
-            val updates = mutableMapOf<String, Any?>()
+            val batch = fs.batch()
             seatNumbersToMute.forEach { num ->
-                updates["seat_$num/isMicOn"] = false
-                updates["seat_$num/isMutedByMod"] = true
-                updates["seat_$num/updatedAt"] = ServerValue.TIMESTAMP
+                batch.update(
+                    seatsCol.document(num.toString()),
+                    mapOf(
+                        "isMicOn" to false,
+                        "isMutedByMod" to true,
+                        "updatedAt" to System.currentTimeMillis()
+                    )
+                )
             }
-            if (updates.isNotEmpty()) {
-                seatsRef.updateChildren(updates).await()
-            }
+            batch.commit().await()
         } catch (_: Exception) {
         }
     }
@@ -1226,41 +1357,45 @@ object FirebaseRoomRepository {
         context: Context,
         roomId: String,
         senderNetworkId: String,
+        senderNumericUid: String,
+        senderPhotoUrl: String,
         message: RoomChatMessage
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         val key = sanitizeKey(message.id)
         try {
-            val payload = mapOf<String, Any?>(
-                "id" to message.id,
-                "senderId" to senderNetworkId,
-                "senderName" to message.senderName,
-                "text" to message.text,
-                "isSystem" to message.isSystem,
-                "giftIconUrl" to message.giftIconUrl.orEmpty(),
-                "giftFallbackEmoji" to message.giftFallbackEmoji.orEmpty(),
-                "giftPrefixText" to message.giftPrefixText.orEmpty(),
-                "giftSuffixText" to message.giftSuffixText.orEmpty(),
-                "bubbleId" to message.bubbleId.orEmpty(),
-                "timestamp" to ServerValue.TIMESTAMP
-            )
-            db.reference.child(NODE_ROOMS).child(roomId)
-                .child(NODE_LIVE_CHAT).child(key)
-                .setValue(payload).await()
+            fs.collection(COL_ROOMS).document(roomId)
+                .collection(SUB_CHAT).document(key)
+                .set(
+                    mapOf(
+                        "id" to message.id,
+                        "senderGoogleUid" to senderNetworkId,
+                        "senderUid" to senderNumericUid,
+                        "senderName" to message.senderName,
+                        "senderPhoto" to senderPhotoUrl,
+                        "text" to message.text,
+                        "isSystem" to message.isSystem,
+                        "giftIconUrl" to message.giftIconUrl.orEmpty(),
+                        "giftFallbackEmoji" to message.giftFallbackEmoji.orEmpty(),
+                        "giftPrefixText" to message.giftPrefixText.orEmpty(),
+                        "giftSuffixText" to message.giftSuffixText.orEmpty(),
+                        "bubbleId" to message.bubbleId.orEmpty(),
+                        "timestamp" to System.currentTimeMillis()
+                    )
+                ).await()
         } catch (_: Exception) {
         }
     }
 
     suspend fun clearRoomChatRemote(context: Context, roomId: String) {
-        val db = getDatabase(context) ?: return
-        val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
+        val fs = getFirestore(context) ?: return
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
-            roomRef.updateChildren(
-                mapOf<String, Any?>(
-                    NODE_LIVE_CHAT to null,
-                    "chatClearedAt" to ServerValue.TIMESTAMP
-                )
-            ).await()
+            val chatDocs = roomRef.collection(SUB_CHAT).get().await()
+            val batch = fs.batch()
+            chatDocs.documents.forEach { batch.delete(it.reference) }
+            batch.commit().await()
+            runCatching { roomRef.update(mapOf("chatClearedAt" to System.currentTimeMillis())).await() }
         } catch (_: Exception) {
         }
     }
@@ -1271,18 +1406,19 @@ object FirebaseRoomRepository {
         targetNetworkId: String,
         seatNumber: Int?
     ) {
-        val db = getDatabase(context) ?: return
-        val key = sanitizeKey(targetNetworkId)
-        val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
+        val fs = getFirestore(context) ?: return
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
-            val updates = mutableMapOf<String, Any?>(
-                "$NODE_PRESENCE/$key" to null,
-                "$NODE_KICKED_USERS/$key" to ServerValue.TIMESTAMP
-            )
+            roomRef.collection(SUB_KICKS).document(sanitizeKey(targetNetworkId))
+                .set(mapOf("kickedAt" to System.currentTimeMillis())).await()
+            runCatching { roomRef.collection(SUB_AUDIENCE).document(targetNetworkId).delete().await() }
             if (seatNumber != null && seatNumber > 0) {
-                updates["$NODE_LIVE_SEATS/seat_$seatNumber"] = null
+                runCatching {
+                    roomRef.collection(SUB_SEATS).document(seatNumber.toString())
+                        .update(mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false))
+                        .await()
+                }
             }
-            roomRef.updateChildren(updates).await()
         } catch (_: Exception) {
         }
     }
@@ -1292,152 +1428,226 @@ object FirebaseRoomRepository {
         roomId: String,
         localNetworkId: String,
         onChanged: (LiveRoomRealtimeSnapshot) -> Unit
-    ): ValueEventListener? {
-        val db = getDatabase(context) ?: return null
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) return
-                val isLive = snapshot.child("isLive").getValue(Boolean::class.java) ?: true
-                val seatCount = (snapshot.child("seatCount").getValue(Int::class.java) ?: 8).coerceIn(8, 20)
-                val chatClearedAt = snapshot.child("chatClearedAt").getValue(Long::class.java) ?: 0L
+    ): LiveRoomObserverHandle? {
+        val fs = getFirestore(context) ?: return null
+        val roomRef = fs.collection(COL_ROOMS).document(roomId)
+        val authUid = currentAuthUid()
 
-                val presenceList = snapshot.child(NODE_PRESENCE).children.mapNotNull { pSnap ->
-                    val rawUid = pSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
-                    val roleStr = pSnap.child("role").getValue(String::class.java).orEmpty()
-                    val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
-                    val participant = RoomParticipant(
-                        userId = rawUid,
-                        name = pSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
-                        uid = pSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" },
-                        avatarIndex = pSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
-                        avatarUrl = pSnap.child("avatarUrl").getValue(String::class.java).orEmpty(),
-                        frameId = pSnap.child("frameId").getValue(String::class.java).orEmpty().ifBlank { null },
-                        bubbleId = pSnap.child("bubbleId").getValue(String::class.java).orEmpty().ifBlank { null },
-                        role = role,
-                        isMicOn = false
-                    )
-                    RoomPresenceParticipant(
-                        participant = participant,
-                        entryEffectId = pSnap.child("entryEffectId").getValue(String::class.java).orEmpty().ifBlank { null },
-                        vipLevel = pSnap.child("vipLevel").getValue(Int::class.java) ?: 0,
-                        joinedAt = pSnap.child("joinedAt").getValue(Long::class.java) ?: 0L
-                    )
+        var isLive = true
+        var seatCount = 8
+        var chatClearedAt = 0L
+        var adminIds = emptySet<String>()
+        var presenceList = emptyList<RoomPresenceParticipant>()
+        var seatOccupants = emptyMap<Int, RoomParticipant>()
+        var seatLocks = emptyMap<Int, Boolean>()
+        var messages = emptyList<RoomChatMessage>()
+        var blockedUsers = emptyList<RoomParticipant>()
+        var kickedTimestamps = emptyMap<String, Long>()
+        var rtdbConnectedIds: Set<String>? = null
+
+        fun emit() {
+            val now = System.currentTimeMillis()
+            val connected = rtdbConnectedIds
+            // Filter out users whose RTDB connection dropped cleanly (past short join grace window)
+            val liveFilteredPresence = if (connected == null) {
+                presenceList
+            } else {
+                presenceList.filter { p ->
+                    p.participant.userId == localNetworkId ||
+                        connected.contains(p.participant.userId) ||
+                        (now - p.joinedAt) < PRESENCE_GRACE_MS
                 }
-
-                val seatOccupants = mutableMapOf<Int, RoomParticipant>()
-                for (sSnap in snapshot.child(NODE_LIVE_SEATS).children) {
-                    val keyNum = sSnap.key?.removePrefix("seat_")?.toIntOrNull()
-                    val seatNum = sSnap.child("seatNumber").getValue(Int::class.java) ?: keyNum ?: continue
-                    val rawUid = sSnap.child("userId").getValue(String::class.java) ?: continue
-                    val roleStr = sSnap.child("role").getValue(String::class.java).orEmpty()
-                    val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
-                    seatOccupants[seatNum] = RoomParticipant(
-                        userId = rawUid,
-                        name = sSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
-                        uid = sSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1001" },
-                        avatarIndex = sSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
-                        avatarUrl = sSnap.child("avatarUrl").getValue(String::class.java).orEmpty(),
-                        frameId = sSnap.child("frameId").getValue(String::class.java).orEmpty().ifBlank { null },
-                        bubbleId = sSnap.child("bubbleId").getValue(String::class.java).orEmpty().ifBlank { null },
-                        role = role,
-                        isMicOn = sSnap.child("isMicOn").getValue(Boolean::class.java) ?: false,
-                        isMutedByMod = sSnap.child("isMutedByMod").getValue(Boolean::class.java) ?: false
-                    )
+            }
+            val activeUserIds = liveFilteredPresence.map { it.participant.userId }.toSet()
+            val liveFilteredSeats = if (connected == null) {
+                seatOccupants
+            } else {
+                seatOccupants.filterValues { occ ->
+                    occ.userId == localNetworkId ||
+                        connected.contains(occ.userId) ||
+                        activeUserIds.contains(occ.userId)
                 }
-
-                val seatLocks = mutableMapOf<Int, Boolean>()
-                for (lSnap in snapshot.child(NODE_SEAT_LOCKS).children) {
-                    val seatNum = lSnap.key?.removePrefix("seat_")?.toIntOrNull() ?: continue
-                    if (lSnap.getValue(Boolean::class.java) == true) {
-                        seatLocks[seatNum] = true
-                    }
-                }
-
-                val rawChats = mutableListOf<Pair<Long, RoomChatMessage>>()
-                for (cSnap in snapshot.child(NODE_LIVE_CHAT).children) {
-                    val msgId = cSnap.child("id").getValue(String::class.java) ?: cSnap.key ?: continue
-                    val ts = cSnap.child("timestamp").getValue(Long::class.java) ?: 0L
-                    if (chatClearedAt > 0L && ts in 1L..chatClearedAt) continue
-                    val senderId = cSnap.child("senderId").getValue(String::class.java).orEmpty()
-                    val isSystem = cSnap.child("isSystem").getValue(Boolean::class.java) ?: false
-                    rawChats.add(
-                        ts to RoomChatMessage(
-                            id = msgId,
-                            senderName = cSnap.child("senderName").getValue(String::class.java).orEmpty(),
-                            text = cSnap.child("text").getValue(String::class.java).orEmpty(),
-                            isSystem = isSystem,
-                            isFromMe = !isSystem && localNetworkId.isNotBlank() && senderId == localNetworkId,
-                            giftIconUrl = cSnap.child("giftIconUrl").getValue(String::class.java).orEmpty().ifBlank { null },
-                            giftFallbackEmoji = cSnap.child("giftFallbackEmoji").getValue(String::class.java).orEmpty().ifBlank { null },
-                            giftPrefixText = cSnap.child("giftPrefixText").getValue(String::class.java).orEmpty().ifBlank { null },
-                            giftSuffixText = cSnap.child("giftSuffixText").getValue(String::class.java).orEmpty().ifBlank { null },
-                            bubbleId = cSnap.child("bubbleId").getValue(String::class.java).orEmpty().ifBlank { null }
-                        )
-                    )
-                }
-                val sortedMessages = rawChats.sortedBy { it.first }.map { it.second }.takeLast(80)
-
-                val adminIds = snapshot.child("adminIds").children.mapNotNull {
-                    it.getValue(String::class.java)
-                }.toSet()
-
-                val blocked = snapshot.child("blockedUsers").children.mapNotNull { bSnap ->
-                    val bUid = bSnap.child("userId").getValue(String::class.java) ?: return@mapNotNull null
-                    RoomParticipant(
-                        userId = bUid,
-                        name = bSnap.child("name").getValue(String::class.java).orEmpty().ifBlank { "User" },
-                        uid = bSnap.child("uid").getValue(String::class.java).orEmpty().ifBlank { "1002" },
-                        avatarIndex = bSnap.child("avatarIndex").getValue(Int::class.java) ?: 0,
-                        avatarUrl = bSnap.child("avatarUrl").getValue(String::class.java).orEmpty(),
-                        role = RoomRole.MEMBER
-                    )
-                }
-
-                val kickedMap = mutableMapOf<String, Long>()
-                for (kSnap in snapshot.child(NODE_KICKED_USERS).children) {
-                    val kId = kSnap.key ?: continue
-                    val ts = kSnap.getValue(Long::class.java) ?: 0L
-                    kickedMap[kId] = ts
-                }
-
-                onChanged(
-                    LiveRoomRealtimeSnapshot(
-                        roomId = roomId,
-                        isLive = isLive,
-                        seatCount = seatCount,
-                        presence = presenceList,
-                        seatOccupants = seatOccupants,
-                        seatLocks = seatLocks,
-                        messages = sortedMessages,
-                        adminIds = adminIds,
-                        blockedUsers = blocked,
-                        kickedTimestamps = kickedMap,
-                        chatClearedAt = chatClearedAt
-                    )
-                )
             }
 
-            override fun onCancelled(error: DatabaseError) {}
+            onChanged(
+                LiveRoomRealtimeSnapshot(
+                    roomId = roomId,
+                    isLive = isLive,
+                    seatCount = seatCount,
+                    presence = liveFilteredPresence,
+                    seatOccupants = liveFilteredSeats,
+                    seatLocks = seatLocks,
+                    messages = messages,
+                    adminIds = adminIds,
+                    blockedUsers = blockedUsers,
+                    kickedTimestamps = kickedTimestamps,
+                    chatClearedAt = chatClearedAt
+                )
+            )
         }
-        return try {
-            db.reference.child(NODE_ROOMS).child(roomId).addValueEventListener(listener)
-            listener
-        } catch (_: Exception) {
-            null
-        }
-    }
 
-    fun removeLiveRoomObserver(context: Context, roomId: String, listener: ValueEventListener?) {
-        if (listener == null) return
-        val db = getDatabase(context) ?: return
+        val regs = mutableListOf<ListenerRegistration>()
         try {
-            db.reference.child(NODE_ROOMS).child(roomId).removeEventListener(listener)
+            regs += roomRef.addSnapshotListener { snap, _ ->
+                if (snap != null && snap.exists()) {
+                    isLive = snap.getBoolean("isLive") ?: true
+                    seatCount = (snap.getLong("seatCount") ?: 8L).toInt().coerceIn(8, 20)
+                    chatClearedAt = snap.getLong("chatClearedAt") ?: 0L
+                    @Suppress("UNCHECKED_CAST")
+                    adminIds = (snap.get("adminIds") as? List<String>).orEmpty().toSet()
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_AUDIENCE).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    presenceList = snap.documents.mapNotNull { d ->
+                        val rawUid = d.getString("googleUid") ?: d.getString("userId") ?: d.id
+                        val roleStr = d.getString("role").orEmpty()
+                        val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                        val p = RoomParticipant(
+                            userId = rawUid,
+                            name = d.getString("name").orEmpty().ifBlank { "User" },
+                            uid = d.getString("uid").orEmpty(),
+                            avatarIndex = (d.getLong("avatarIndex") ?: 0L).toInt(),
+                            avatarUrl = d.getString("avatarUrl").orEmpty(),
+                            frameId = d.getString("frameId")?.ifBlank { null },
+                            bubbleId = d.getString("bubbleId")?.ifBlank { null },
+                            role = role,
+                            isMicOn = false
+                        )
+                        RoomPresenceParticipant(
+                            participant = p,
+                            entryEffectId = d.getString("entryEffectId")?.ifBlank { null },
+                            vipLevel = (d.getLong("vipLevel") ?: 0L).toInt(),
+                            joinedAt = d.getLong("joinedAt") ?: 0L
+                        )
+                    }
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_SEATS).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    val occMap = mutableMapOf<Int, RoomParticipant>()
+                    val lockMap = mutableMapOf<Int, Boolean>()
+                    for (d in snap.documents) {
+                        val seatNum = (d.getLong("seatNumber")?.toInt()) ?: d.id.toIntOrNull() ?: continue
+                        if (d.getBoolean("isLocked") == true) {
+                            lockMap[seatNum] = true
+                        }
+                        val occUid = d.getString("occupantUid")
+                        if (!occUid.isNullOrBlank()) {
+                            val roleStr = d.getString("occupantRole").orEmpty()
+                            val role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
+                            occMap[seatNum] = RoomParticipant(
+                                userId = occUid,
+                                name = d.getString("occupantName").orEmpty().ifBlank { "User" },
+                                uid = d.getString("occupantNumericUid").orEmpty(),
+                                avatarIndex = (d.getLong("occupantAvatarIndex") ?: 0L).toInt(),
+                                avatarUrl = d.getString("occupantPhoto").orEmpty(),
+                                frameId = d.getString("occupantFrameId")?.ifBlank { null },
+                                bubbleId = d.getString("occupantBubbleId")?.ifBlank { null },
+                                role = role,
+                                isMicOn = d.getBoolean("isMicOn") ?: false,
+                                isMutedByMod = d.getBoolean("isMutedByMod") ?: false
+                            )
+                        }
+                    }
+                    seatOccupants = occMap
+                    seatLocks = lockMap
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_CHAT).orderBy("timestamp").addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    messages = snap.documents.mapNotNull { c ->
+                        val ts = c.getLong("timestamp") ?: 0L
+                        if (chatClearedAt > 0L && ts in 1L..chatClearedAt) return@mapNotNull null
+                        val senderGid = c.getString("senderGoogleUid").orEmpty()
+                        val isSys = c.getBoolean("isSystem") ?: false
+                        RoomChatMessage(
+                            id = c.getString("id") ?: c.id,
+                            senderName = c.getString("senderName").orEmpty(),
+                            text = c.getString("text").orEmpty(),
+                            isSystem = isSys,
+                            isFromMe = !isSys && localNetworkId.isNotBlank() && senderGid == localNetworkId,
+                            giftIconUrl = c.getString("giftIconUrl")?.ifBlank { null },
+                            giftFallbackEmoji = c.getString("giftFallbackEmoji")?.ifBlank { null },
+                            giftPrefixText = c.getString("giftPrefixText")?.ifBlank { null },
+                            giftSuffixText = c.getString("giftSuffixText")?.ifBlank { null },
+                            bubbleId = c.getString("bubbleId")?.ifBlank { null }
+                        )
+                    }.takeLast(80)
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_BLOCKED).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    blockedUsers = snap.documents.map { b ->
+                        RoomParticipant(
+                            userId = b.getString("userId") ?: b.id,
+                            name = b.getString("name").orEmpty().ifBlank { "User" },
+                            uid = b.getString("uid").orEmpty(),
+                            avatarIndex = (b.getLong("avatarIndex") ?: 0L).toInt(),
+                            avatarUrl = b.getString("avatarUrl").orEmpty(),
+                            role = RoomRole.MEMBER
+                        )
+                    }
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_KICKS).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    kickedTimestamps = snap.documents.associate { d ->
+                        d.id to (d.getLong("kickedAt") ?: 0L)
+                    }
+                    emit()
+                }
+            }
+
+            // RTDB live connection watcher (cleans up dropped/crashed clients immediately)
+            val rtdbListener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    val active = buildSet {
+                        for (child in snapshot.children) {
+                            val gid = child.child("googleUid").getValue(String::class.java) ?: child.key
+                            if (!gid.isNullOrBlank()) add(gid)
+                        }
+                    }
+                    rtdbConnectedIds = active
+                    emit()
+                }
+
+                override fun onCancelled(error: DatabaseError) {}
+            }
+            val db = getDatabase(context)
+            db?.reference?.child(RTDB_PRESENCE)?.child(roomId)?.addValueEventListener(rtdbListener)
+
+            return LiveRoomObserverHandle(roomId, regs, rtdbListener)
         } catch (_: Exception) {
+            regs.forEach { runCatching { it.remove() } }
+            return null
         }
     }
 
-    private fun incrementPeriodNode(
-        ref: com.google.firebase.database.DatabaseReference,
+    fun removeLiveRoomObserver(context: Context, handle: LiveRoomObserverHandle?) {
+        if (handle == null) return
+        handle.registrations.forEach { runCatching { it.remove() } }
+        val rtdbListener = handle.rtdbPresenceListener ?: return
+        val db = getDatabase(context) ?: return
+        runCatching {
+            db.reference.child(RTDB_PRESENCE).child(handle.roomId).removeEventListener(rtdbListener)
+        }
+    }
+
+    private suspend fun incrementPeriodDoc(
+        fs: FirebaseFirestore,
+        docRef: com.google.firebase.firestore.DocumentReference,
+        baseFields: Map<String, Any>,
         totalField: String,
         todayField: String,
         weekField: String,
@@ -1451,60 +1661,27 @@ object FirebaseRoomRepository {
         val dayKey = currentDayKey()
         val weekKey = currentWeekKey()
         val monthKey = currentMonthKey()
-        ref.runTransaction(object : Transaction.Handler {
-            override fun doTransaction(currentData: MutableData): Transaction.Result {
-                @Suppress("UNCHECKED_CAST")
-                val map = (currentData.value as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
-                fun asLong(k: String): Long = (map[k] as? Number)?.toLong() ?: (map[k] as? String)?.toLongOrNull() ?: 0L
+        runCatching {
+            fs.runTransaction { tx ->
+                val snap = tx.get(docRef)
+                val data = (snap.data ?: emptyMap()).toMutableMap()
+                data.putAll(baseFields)
+                fun readL(k: String): Long = (data[k] as? Number)?.toLong() ?: 0L
 
-                val oldTotal = asLong(totalField)
-                val oldToday = if (map[dayKeyField] == dayKey) asLong(todayField) else 0L
-                val oldWeek = if (map[weekKeyField] == weekKey) asLong(weekField) else 0L
-                val oldMonth = if (map[monthKeyField] == monthKey) asLong(monthField) else 0L
+                val oldTotal = readL(totalField)
+                val oldToday = if (data[dayKeyField] == dayKey) readL(todayField) else 0L
+                val oldWeek = if (data[weekKeyField] == weekKey) readL(weekField) else 0L
+                val oldMonth = if (data[monthKeyField] == monthKey) readL(monthField) else 0L
 
-                map[totalField] = oldTotal + delta
-                map[todayField] = oldToday + delta
-                map[weekField] = oldWeek + delta
-                map[monthField] = oldMonth + delta
-                map[dayKeyField] = dayKey
-                map[weekKeyField] = weekKey
-                map[monthKeyField] = monthKey
-                currentData.value = map
-                return Transaction.success(currentData)
-            }
-
-            override fun onComplete(error: DatabaseError?, committed: Boolean, currentData: DataSnapshot?) {}
-        })
-    }
-
-    suspend fun syncUserEconomyStats(
-        context: Context,
-        ownerUid: String,
-        name: String,
-        avatarUrl: String,
-        equippedFrameId: String?,
-        level: Int,
-        wealthXp: Long,
-        followersCount: Int
-    ) {
-        val db = getDatabase(context) ?: return
-        val userKey = resolveUserKey(ownerUid)
-        val authUid = currentAuthUid()
-        try {
-            val updates = mutableMapOf<String, Any?>(
-                "$NODE_USERS/$userKey/ownerUid" to ownerUid.ifBlank { "1001" },
-                "$NODE_USERS/$userKey/name" to name.trim(),
-                "$NODE_USERS/$userKey/avatarUrl" to avatarUrl.trim(),
-                "$NODE_USERS/$userKey/equippedFrameId" to equippedFrameId.orEmpty(),
-                "$NODE_USERS/$userKey/level" to level,
-                "$NODE_USERS/$userKey/wealthXp" to wealthXp,
-                "$NODE_USERS/$userKey/followersCount" to followersCount
-            )
-            if (authUid.isNotBlank()) {
-                updates["$NODE_USERS/$userKey/authUid"] = authUid
-            }
-            db.reference.updateChildren(updates).await()
-        } catch (_: Exception) {
+                data[totalField] = oldTotal + delta
+                data[todayField] = oldToday + delta
+                data[weekField] = oldWeek + delta
+                data[monthField] = oldMonth + delta
+                data[dayKeyField] = dayKey
+                data[weekKeyField] = weekKey
+                data[monthKeyField] = monthKey
+                tx.set(docRef, data)
+            }.await()
         }
     }
 
@@ -1517,96 +1694,89 @@ object FirebaseRoomRepository {
         senderFrameId: String?,
         senderLevel: Int,
         senderWealthXp: Long,
+        senderCountry: String,
         recipientNetworkIds: List<String>,
         totalDiamonds: Long,
         perRecipientDiamonds: Long
     ) {
         if (totalDiamonds <= 0L) return
-        val db = getDatabase(context) ?: return
-        val senderKey = resolveUserKey(senderUid)
+        val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
 
-        try {
-            // 1. Ensure sender metadata & wealthXp are fresh, then increment sender gift/wealth period counters
-            val senderUpdates = mapOf<String, Any?>(
-                "ownerUid" to senderUid.ifBlank { "1001" },
-                "name" to senderName.trim(),
-                "avatarUrl" to senderAvatarUrl.trim(),
-                "equippedFrameId" to senderFrameId.orEmpty(),
-                "level" to senderLevel,
-                "wealthXp" to senderWealthXp
-            )
-            val senderRef = db.reference.child(NODE_USERS).child(senderKey)
-            senderRef.updateChildren(senderUpdates).await()
-            incrementPeriodNode(
-                ref = senderRef,
-                totalField = "giftTotal",
-                todayField = "giftToday",
-                weekField = "giftWeek",
-                monthField = "giftMonth",
+        val senderRef = fs.collection(COL_RANK_STATS).document(authUid)
+        val senderMeta = mapOf<String, Any>(
+            "userId" to authUid,
+            "uid" to senderUid,
+            "name" to senderName.trim().ifBlank { "Aura User" },
+            "photo" to senderAvatarUrl.trim(),
+            "equippedFrameId" to senderFrameId.orEmpty(),
+            "level" to senderLevel.coerceAtLeast(1),
+            "wealthXp" to senderWealthXp,
+            "country" to senderCountry
+        )
+        incrementPeriodDoc(
+            fs = fs,
+            docRef = senderRef,
+            baseFields = senderMeta,
+            totalField = "giftTotal",
+            todayField = "giftToday",
+            weekField = "giftWeek",
+            monthField = "giftMonth",
+            dayKeyField = "giftDayKey",
+            weekKeyField = "giftWeekKey",
+            monthKeyField = "giftMonthKey",
+            delta = totalDiamonds
+        )
+        incrementPeriodDoc(
+            fs = fs,
+            docRef = senderRef,
+            baseFields = senderMeta,
+            totalField = "wealthTotal",
+            todayField = "wealthToday",
+            weekField = "wealthWeek",
+            monthField = "wealthMonth",
+            dayKeyField = "wealthDayKey",
+            weekKeyField = "wealthWeekKey",
+            monthKeyField = "wealthMonthKey",
+            delta = totalDiamonds
+        )
+
+        if (!roomId.isNullOrBlank()) {
+            incrementPeriodDoc(
+                fs = fs,
+                docRef = fs.collection(COL_ROOM_STATS).document(roomId),
+                baseFields = mapOf("roomId" to roomId, "country" to senderCountry),
+                totalField = "giftScoreTotal",
+                todayField = "giftScoreToday",
+                weekField = "giftScoreWeek",
+                monthField = "giftScoreMonth",
                 dayKeyField = "giftDayKey",
                 weekKeyField = "giftWeekKey",
                 monthKeyField = "giftMonthKey",
                 delta = totalDiamonds
             )
-            incrementPeriodNode(
-                ref = senderRef,
-                totalField = "wealthTotal",
-                todayField = "wealthToday",
-                weekField = "wealthWeek",
-                monthField = "wealthMonth",
-                dayKeyField = "wealthDayKey",
-                weekKeyField = "wealthWeekKey",
-                monthKeyField = "wealthMonthKey",
-                delta = totalDiamonds
-            )
+        }
 
-            // 2. Increment Room gift heat if inside a room
-            if (!roomId.isNullOrBlank()) {
-                val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
-                incrementPeriodNode(
-                    ref = roomRef,
-                    totalField = "giftScoreTotal",
-                    todayField = "giftScoreToday",
-                    weekField = "giftScoreWeek",
-                    monthField = "giftScoreMonth",
-                    dayKeyField = "giftDayKey",
-                    weekKeyField = "giftWeekKey",
-                    monthKeyField = "giftMonthKey",
-                    delta = totalDiamonds
-                )
-            }
-
-            // 3. Increment each recipient host's Host Ranking score
-            if (perRecipientDiamonds > 0L) {
-                recipientNetworkIds.distinct().forEach { rawId ->
-                    val targetKey = when {
-                        rawId == RoomController.LOCAL_USER_ID || rawId == senderUid -> senderKey
-                        rawId.startsWith("uid_") -> rawId
-                        else -> sanitizeKey(rawId)
-                    }
-                    val resolvedTargetKey = if (targetKey == RoomController.LOCAL_USER_ID && authUid.isNotBlank()) {
-                        authUid
-                    } else {
-                        targetKey
-                    }
-                    if (resolvedTargetKey.isNotBlank()) {
-                        val targetRef = db.reference.child(NODE_USERS).child(resolvedTargetKey)
-                        incrementPeriodNode(
-                            ref = targetRef,
-                            totalField = "hostTotal",
-                            todayField = "hostToday",
-                            weekField = "hostWeek",
-                            monthField = "hostMonth",
-                            dayKeyField = "hostDayKey",
-                            weekKeyField = "hostWeekKey",
-                            monthKeyField = "hostMonthKey",
-                            delta = perRecipientDiamonds
-                        )
-                    }
+        if (perRecipientDiamonds > 0L) {
+            recipientNetworkIds.distinct().forEach { rawId ->
+                val targetId = if (rawId == RoomController.LOCAL_USER_ID) authUid else sanitizeKey(rawId)
+                if (targetId.isNotBlank()) {
+                    incrementPeriodDoc(
+                        fs = fs,
+                        docRef = fs.collection(COL_RANK_STATS).document(targetId),
+                        baseFields = mapOf("userId" to targetId, "country" to senderCountry),
+                        totalField = "hostTotal",
+                        todayField = "hostToday",
+                        weekField = "hostWeek",
+                        monthField = "hostMonth",
+                        dayKeyField = "hostDayKey",
+                        weekKeyField = "hostWeekKey",
+                        monthKeyField = "hostMonthKey",
+                        delta = perRecipientDiamonds
+                    )
                 }
             }
-        } catch (_: Exception) {
         }
     }
 
@@ -1618,155 +1788,131 @@ object FirebaseRoomRepository {
         pointsTotal: Long,
         pointsDelta: Long = 0L
     ) {
-        val db = getDatabase(context) ?: return
+        val fs = getFirestore(context) ?: return
         val cleanName = familyName.trim()
         if (cleanName.isBlank()) return
         val key = sanitizeKey(cleanName.lowercase())
-        val famRef = db.reference.child(NODE_FAMILIES).child(key)
-        try {
-            famRef.updateChildren(
-                mapOf<String, Any?>(
-                    "id" to key,
-                    "name" to cleanName,
-                    "leaderUid" to leaderProfile.uid.ifBlank { "1001" },
-                    "leaderName" to leaderProfile.name.ifBlank { "Leader" },
-                    "leaderAvatarUrl" to leaderProfile.avatarUrl,
-                    "leaderFrameId" to leaderProfile.equippedFrameId.orEmpty(),
-                    "memberCount" to memberCount.coerceAtLeast(1),
-                    "pointsTotal" to pointsTotal
-                )
-            ).await()
-            if (pointsDelta > 0L) {
-                incrementPeriodNode(
-                    ref = famRef,
-                    totalField = "pointsTotal",
-                    todayField = "pointsToday",
-                    weekField = "pointsWeek",
-                    monthField = "pointsMonth",
-                    dayKeyField = "pointsDayKey",
-                    weekKeyField = "pointsWeekKey",
-                    monthKeyField = "pointsMonthKey",
-                    delta = pointsDelta
-                )
-            }
-        } catch (_: Exception) {
+        val famRef = fs.collection(COL_FAMILIES).document(key)
+        val meta = mapOf<String, Any>(
+            "id" to key,
+            "name" to cleanName,
+            "country" to leaderProfile.country.ifBlank { "India" },
+            "leaderUid" to leaderProfile.uid,
+            "leaderName" to leaderProfile.name.ifBlank { "Leader" },
+            "leaderAvatarUrl" to leaderProfile.avatarUrl,
+            "leaderFrameId" to leaderProfile.equippedFrameId.orEmpty(),
+            "memberCount" to memberCount.coerceAtLeast(1)
+        )
+        if (pointsDelta > 0L) {
+            incrementPeriodDoc(
+                fs = fs,
+                docRef = famRef,
+                baseFields = meta,
+                totalField = "pointsTotal",
+                todayField = "pointsToday",
+                weekField = "pointsWeek",
+                monthField = "pointsMonth",
+                dayKeyField = "pointsDayKey",
+                weekKeyField = "pointsWeekKey",
+                monthKeyField = "pointsMonthKey",
+                delta = pointsDelta
+            )
+        } else {
+            runCatching { famRef.set(meta + ("pointsTotal" to pointsTotal), SetOptions.merge()).await() }
         }
     }
 
     fun observeLeaderboardData(
         context: Context,
+        country: String,
         onChanged: (users: List<FirebaseUserRankRecord>, families: List<FirebaseFamilyRankRecord>) -> Unit
-    ): Pair<ValueEventListener?, ValueEventListener?> {
-        val db = getDatabase(context) ?: return null to null
+    ): LeaderboardObserverHandle? {
+        val fs = getFirestore(context) ?: return null
         var latestUsers = emptyList<FirebaseUserRankRecord>()
         var latestFamilies = emptyList<FirebaseFamilyRankRecord>()
 
-        val usersListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val dayKey = currentDayKey()
-                val weekKey = currentWeekKey()
-                val monthKey = currentMonthKey()
-                val list = mutableListOf<FirebaseUserRankRecord>()
-                for (child in snapshot.children) {
-                    val userId = child.key ?: continue
-                    val uid = child.child("ownerUid").getValue(String::class.java)?.trim().orEmpty()
-                    val name = child.child("name").getValue(String::class.java)?.trim().orEmpty()
-                    if (uid.isBlank() && name.isBlank()) continue
-                    val wDayOk = child.child("wealthDayKey").getValue(String::class.java) == dayKey
-                    val wWeekOk = child.child("wealthWeekKey").getValue(String::class.java) == weekKey
-                    val wMonthOk = child.child("wealthMonthKey").getValue(String::class.java) == monthKey
-                    val gDayOk = child.child("giftDayKey").getValue(String::class.java) == dayKey
-                    val gWeekOk = child.child("giftWeekKey").getValue(String::class.java) == weekKey
-                    val gMonthOk = child.child("giftMonthKey").getValue(String::class.java) == monthKey
-                    val hDayOk = child.child("hostDayKey").getValue(String::class.java) == dayKey
-                    val hWeekOk = child.child("hostWeekKey").getValue(String::class.java) == weekKey
-                    val hMonthOk = child.child("hostMonthKey").getValue(String::class.java) == monthKey
-
-                    list.add(
-                        FirebaseUserRankRecord(
-                            userId = userId,
-                            uid = uid.ifBlank { "1001" },
-                            name = name.ifBlank { "Aura User" },
-                            avatarUrl = child.child("avatarUrl").getValue(String::class.java).orEmpty(),
-                            equippedFrameId = child.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null },
-                            level = (readLongField(child, "level").toInt()).coerceAtLeast(1),
-                            wealthXp = readLongField(child, "wealthXp"),
-                            wealthToday = if (wDayOk) readLongField(child, "wealthToday") else 0L,
-                            wealthWeek = if (wWeekOk) readLongField(child, "wealthWeek") else 0L,
-                            wealthMonth = if (wMonthOk) readLongField(child, "wealthMonth") else 0L,
-                            giftToday = if (gDayOk) readLongField(child, "giftToday") else 0L,
-                            giftWeek = if (gWeekOk) readLongField(child, "giftWeek") else 0L,
-                            giftMonth = if (gMonthOk) readLongField(child, "giftMonth") else 0L,
-                            giftTotal = readLongField(child, "giftTotal"),
-                            hostToday = if (hDayOk) readLongField(child, "hostToday") else 0L,
-                            hostWeek = if (hWeekOk) readLongField(child, "hostWeek") else 0L,
-                            hostMonth = if (hMonthOk) readLongField(child, "hostMonth") else 0L,
-                            hostTotal = readLongField(child, "hostTotal"),
-                            followersCount = readLongField(child, "followersCount").toInt()
-                        )
-                    )
-                }
-                latestUsers = list
-                onChanged(latestUsers, latestFamilies)
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
+        val usersQuery = if (country.isNotBlank()) {
+            fs.collection(COL_RANK_STATS).whereEqualTo("country", country)
+        } else {
+            fs.collection(COL_RANK_STATS)
         }
-
-        val familiesListener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                val dayKey = currentDayKey()
-                val weekKey = currentWeekKey()
-                val monthKey = currentMonthKey()
-                val list = mutableListOf<FirebaseFamilyRankRecord>()
-                for (child in snapshot.children) {
-                    val id = child.key ?: continue
-                    val name = child.child("name").getValue(String::class.java)?.trim().orEmpty()
-                    if (name.isBlank()) continue
-                    val pDayOk = child.child("pointsDayKey").getValue(String::class.java) == dayKey
-                    val pWeekOk = child.child("pointsWeekKey").getValue(String::class.java) == weekKey
-                    val pMonthOk = child.child("pointsMonthKey").getValue(String::class.java) == monthKey
-                    list.add(
-                        FirebaseFamilyRankRecord(
-                            id = id,
-                            name = name,
-                            leaderUid = child.child("leaderUid").getValue(String::class.java).orEmpty().ifBlank { "1001" },
-                            leaderName = child.child("leaderName").getValue(String::class.java).orEmpty().ifBlank { "Leader" },
-                            leaderAvatarUrl = child.child("leaderAvatarUrl").getValue(String::class.java).orEmpty(),
-                            leaderFrameId = child.child("leaderFrameId").getValue(String::class.java).orEmpty().ifBlank { null },
-                            memberCount = readLongField(child, "memberCount").toInt().coerceAtLeast(1),
-                            pointsTotal = readLongField(child, "pointsTotal"),
-                            pointsToday = if (pDayOk) readLongField(child, "pointsToday") else 0L,
-                            pointsWeek = if (pWeekOk) readLongField(child, "pointsWeek") else 0L,
-                            pointsMonth = if (pMonthOk) readLongField(child, "pointsMonth") else 0L
-                        )
-                    )
-                }
-                latestFamilies = list
-                onChanged(latestUsers, latestFamilies)
-            }
-
-            override fun onCancelled(error: DatabaseError) {}
+        val famQuery = if (country.isNotBlank()) {
+            fs.collection(COL_FAMILIES).whereEqualTo("country", country)
+        } else {
+            fs.collection(COL_FAMILIES)
         }
 
         return try {
-            db.reference.child(NODE_USERS).addValueEventListener(usersListener)
-            db.reference.child(NODE_FAMILIES).addValueEventListener(familiesListener)
-            usersListener to familiesListener
+            val regUsers = usersQuery.addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    val dayKey = currentDayKey()
+                    val weekKey = currentWeekKey()
+                    val monthKey = currentMonthKey()
+                    latestUsers = snap.documents.mapNotNull { d ->
+                        val uid = d.getString("uid").orEmpty()
+                        val name = d.getString("name").orEmpty()
+                        if (uid.isBlank() && name.isBlank()) return@mapNotNull null
+                        FirebaseUserRankRecord(
+                            userId = d.getString("userId") ?: d.id,
+                            uid = uid,
+                            name = name.ifBlank { "Aura User" },
+                            avatarUrl = d.getString("photo").orEmpty(),
+                            country = d.getString("country").orEmpty(),
+                            equippedFrameId = d.getString("equippedFrameId")?.ifBlank { null },
+                            level = (d.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                            wealthXp = d.getLong("wealthXp") ?: 0L,
+                            wealthToday = if (d.getString("wealthDayKey") == dayKey) (d.getLong("wealthToday") ?: 0L) else 0L,
+                            wealthWeek = if (d.getString("wealthWeekKey") == weekKey) (d.getLong("wealthWeek") ?: 0L) else 0L,
+                            wealthMonth = if (d.getString("wealthMonthKey") == monthKey) (d.getLong("wealthMonth") ?: 0L) else 0L,
+                            giftToday = if (d.getString("giftDayKey") == dayKey) (d.getLong("giftToday") ?: 0L) else 0L,
+                            giftWeek = if (d.getString("giftWeekKey") == weekKey) (d.getLong("giftWeek") ?: 0L) else 0L,
+                            giftMonth = if (d.getString("giftMonthKey") == monthKey) (d.getLong("giftMonth") ?: 0L) else 0L,
+                            giftTotal = d.getLong("giftTotal") ?: 0L,
+                            hostToday = if (d.getString("hostDayKey") == dayKey) (d.getLong("hostToday") ?: 0L) else 0L,
+                            hostWeek = if (d.getString("hostWeekKey") == weekKey) (d.getLong("hostWeek") ?: 0L) else 0L,
+                            hostMonth = if (d.getString("hostMonthKey") == monthKey) (d.getLong("hostMonth") ?: 0L) else 0L,
+                            hostTotal = d.getLong("hostTotal") ?: 0L,
+                            followersCount = (d.getLong("followersCount") ?: 0L).toInt()
+                        )
+                    }
+                    onChanged(latestUsers, latestFamilies)
+                }
+            }
+
+            val regFams = famQuery.addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    val dayKey = currentDayKey()
+                    val weekKey = currentWeekKey()
+                    val monthKey = currentMonthKey()
+                    latestFamilies = snap.documents.mapNotNull { d ->
+                        val name = d.getString("name").orEmpty()
+                        if (name.isBlank()) return@mapNotNull null
+                        FirebaseFamilyRankRecord(
+                            id = d.getString("id") ?: d.id,
+                            name = name,
+                            country = d.getString("country").orEmpty(),
+                            leaderUid = d.getString("leaderUid").orEmpty(),
+                            leaderName = d.getString("leaderName").orEmpty().ifBlank { "Leader" },
+                            leaderAvatarUrl = d.getString("leaderAvatarUrl").orEmpty(),
+                            leaderFrameId = d.getString("leaderFrameId")?.ifBlank { null },
+                            memberCount = (d.getLong("memberCount") ?: 1L).toInt().coerceAtLeast(1),
+                            pointsTotal = d.getLong("pointsTotal") ?: 0L,
+                            pointsToday = if (d.getString("pointsDayKey") == dayKey) (d.getLong("pointsToday") ?: 0L) else 0L,
+                            pointsWeek = if (d.getString("pointsWeekKey") == weekKey) (d.getLong("pointsWeek") ?: 0L) else 0L,
+                            pointsMonth = if (d.getString("pointsMonthKey") == monthKey) (d.getLong("pointsMonth") ?: 0L) else 0L
+                        )
+                    }
+                    onChanged(latestUsers, latestFamilies)
+                }
+            }
+
+            LeaderboardObserverHandle(listOf(regUsers, regFams))
         } catch (_: Exception) {
-            null to null
+            null
         }
     }
 
-    fun removeLeaderboardObserver(
-        context: Context,
-        listeners: Pair<ValueEventListener?, ValueEventListener?>
-    ) {
-        val db = getDatabase(context) ?: return
-        try {
-            listeners.first?.let { db.reference.child(NODE_USERS).removeEventListener(it) }
-            listeners.second?.let { db.reference.child(NODE_FAMILIES).removeEventListener(it) }
-        } catch (_: Exception) {
-        }
+    fun removeLeaderboardObserver(handle: LeaderboardObserverHandle?) {
+        handle?.registrations?.forEach { runCatching { it.remove() } }
     }
 }

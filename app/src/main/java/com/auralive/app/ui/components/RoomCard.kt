@@ -241,7 +241,7 @@ fun LiveRoomCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "UID: ${room.uid}",
+                            text = "Room ID: ${room.uid}",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accentPink,
                             maxLines = 1,

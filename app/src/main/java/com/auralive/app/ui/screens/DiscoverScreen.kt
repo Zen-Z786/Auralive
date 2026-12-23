@@ -216,11 +216,18 @@ fun DiscoverScreen(
         }
     }
 
-    val commentMoment = remember(moments, activeCommentMomentId) {
-        moments.firstOrNull { it.id == activeCommentMomentId }
+    val countryMoments = remember(moments, currentProfile.country) {
+        val myCountry = currentProfile.country.trim()
+        moments.filter {
+            myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true)
+        }
     }
-    val giftMoment = remember(moments, activeGiftMomentId) {
-        moments.firstOrNull { it.id == activeGiftMomentId }
+
+    val commentMoment = remember(countryMoments, activeCommentMomentId) {
+        countryMoments.firstOrNull { it.id == activeCommentMomentId }
+    }
+    val giftMoment = remember(countryMoments, activeGiftMomentId) {
+        countryMoments.firstOrNull { it.id == activeGiftMomentId }
     }
 
     fun openAuthorProfile(authorId: String, authorName: String, authorUid: String, avatarIndex: Int) {
@@ -393,7 +400,7 @@ fun DiscoverScreen(
                                         )
                                     }
                                     Text(
-                                        text = "${moments.size} posts",
+                                        text = "${countryMoments.size} posts",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary,
                                         fontWeight = FontWeight.SemiBold
@@ -401,12 +408,12 @@ fun DiscoverScreen(
                                 }
                             }
 
-                            if (moments.isEmpty()) {
+                            if (countryMoments.isEmpty()) {
                                 item(key = "moments_empty") {
                                     Spacer(modifier = Modifier.height(140.dp))
                                 }
                             } else {
-                                items(moments, key = { it.id }) { post ->
+                                items(countryMoments, key = { it.id }) { post ->
                                     val isMine = post.authorId == RoomController.LOCAL_USER_ID
                                     val livePost = if (isMine) {
                                         post.copy(

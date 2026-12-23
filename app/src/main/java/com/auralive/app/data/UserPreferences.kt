@@ -38,13 +38,16 @@ data class UserProfile(
     val loginMethod: String = "email",
     val name: String = "",
     val bio: String = "",
-    val uid: String = "1001",
+    val uid: String = "",
+    val country: String = "",
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
     val avatarUrl: String = "",
     val level: Int = 1,
     val wealthXp: Int = 0,
+    val coins: Long = 0L,
     val diamonds: Int = 100,
+    val isBanned: Boolean = false,
     val vipLevel: Int = 0,
     val ownedVipLevels: Set<Int> = emptySet(),
     val equippedFrameId: String? = null,
@@ -105,7 +108,8 @@ data class FeedbackEntry(
 data class CachedAccountProfile(
     val name: String = "",
     val bio: String = "",
-    val uid: String = "1001",
+    val uid: String = "",
+    val country: String = "",
     val avatarIndex: Int = 0,
     val avatarUrl: String = "",
     val myRoomId: String = "",
@@ -158,6 +162,9 @@ class UserPreferences(private val context: Context) {
         val MY_ROOM_ID = stringPreferencesKey("my_room_id")
         val SAVED_ROOMS_JSON = stringPreferencesKey("saved_rooms_json")
         val JOINED_ROOM_IDS = stringSetPreferencesKey("joined_room_ids")
+        val COUNTRY = stringPreferencesKey("user_country")
+        val COINS = stringPreferencesKey("user_coins")
+        val IS_BANNED = booleanPreferencesKey("user_is_banned")
         val ACCOUNT_PROFILE_CACHE_JSON = stringPreferencesKey("account_profile_cache_json")
     }
 
@@ -248,7 +255,7 @@ class UserPreferences(private val context: Context) {
     }
 
     val userProfileFlow: Flow<UserProfile> = context.auraDataStore.data.map { prefs ->
-        val rawUid = prefs[Keys.UID].orEmpty().removePrefix("AURA").ifBlank { "1001" }
+        val rawUid = prefs[Keys.UID].orEmpty().removePrefix("AURA")
         val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet())
             .mapNotNull { it.toIntOrNull() }
             .toSet()
@@ -262,12 +269,15 @@ class UserPreferences(private val context: Context) {
             name = prefs[Keys.NAME] ?: "",
             bio = prefs[Keys.BIO] ?: "",
             uid = rawUid,
+            country = prefs[Keys.COUNTRY] ?: "",
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             avatarUrl = prefs[Keys.AVATAR_URL] ?: "",
             level = prefs[Keys.LEVEL] ?: 1,
             wealthXp = prefs[Keys.WEALTH_XP] ?: 0,
+            coins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L,
             diamonds = prefs[Keys.DIAMONDS] ?: 100,
+            isBanned = prefs[Keys.IS_BANNED] ?: false,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
             ownedVipLevels = ownedVips,
             equippedFrameId = resolvedEquippedFrame,
@@ -622,9 +632,16 @@ class UserPreferences(private val context: Context) {
         avatarIndex: Int,
         avatarUrl: String? = null,
         existingUid: String? = null,
-        cacheKeyAuthUid: String = ""
+        cacheKeyAuthUid: String = "",
+        country: String? = null,
+        coins: Long? = null,
+        diamonds: Int? = null,
+        level: Int? = null,
+        wealthXp: Int? = null,
+        isBanned: Boolean? = null,
+        myRoomId: String? = null
     ) {
-        val cleanUid = existingUid?.removePrefix("AURA")?.takeIf { it.isNotBlank() } ?: "1001"
+        val cleanUid = existingUid?.removePrefix("AURA")?.takeIf { it.isNotBlank() }.orEmpty()
         val cleanEmail = email.trim()
         val cleanName = name.trim()
         val cleanBio = bio.trim()
@@ -635,15 +652,29 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.LOGIN_METHOD] = loginMethod
             prefs[Keys.NAME] = cleanName
             prefs[Keys.BIO] = cleanBio
-            prefs[Keys.UID] = cleanUid
+            if (cleanUid.isNotBlank()) prefs[Keys.UID] = cleanUid
             prefs[Keys.INTERESTS] = interests
             prefs[Keys.AVATAR_INDEX] = avatarIndex
             if (avatarUrl != null) {
                 prefs[Keys.AVATAR_URL] = avatarUrl.trim()
             }
+            if (!country.isNullOrBlank()) {
+                val existingCountry = prefs[Keys.COUNTRY].orEmpty()
+                if (existingCountry.isBlank()) {
+                    prefs[Keys.COUNTRY] = country.trim()
+                }
+            }
+            if (coins != null) prefs[Keys.COINS] = coins.toString()
+            if (diamonds != null) prefs[Keys.DIAMONDS] = diamonds
+            if (level != null) prefs[Keys.LEVEL] = level.coerceAtLeast(1)
+            if (wealthXp != null) prefs[Keys.WEALTH_XP] = wealthXp.coerceAtLeast(0)
+            if (isBanned != null) prefs[Keys.IS_BANNED] = isBanned
+            if (!myRoomId.isNullOrBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
+
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
             if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 0
             if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 100
+            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = "0"
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
@@ -652,7 +683,8 @@ class UserPreferences(private val context: Context) {
             val entry = CachedAccountProfile(
                 name = cleanName,
                 bio = cleanBio,
-                uid = cleanUid,
+                uid = cleanUid.ifBlank { prefs[Keys.UID].orEmpty() },
+                country = prefs[Keys.COUNTRY].orEmpty(),
                 avatarIndex = avatarIndex,
                 avatarUrl = resolvedAvatar,
                 myRoomId = prefs[Keys.MY_ROOM_ID].orEmpty(),
@@ -662,6 +694,40 @@ class UserPreferences(private val context: Context) {
             if (cleanEmail.isNotBlank()) cache[cleanEmail.lowercase()] = entry
             if (cacheKeyAuthUid.isNotBlank()) cache["auth_$cacheKeyAuthUid"] = entry
             prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(cache)
+        }
+    }
+
+    suspend fun applyRemoteFirestoreSnapshot(
+        uid: String,
+        country: String,
+        name: String,
+        avatarUrl: String,
+        coins: Long,
+        diamonds: Int,
+        level: Int,
+        wealthXp: Int,
+        isBanned: Boolean,
+        myRoomId: String,
+        equippedFrameId: String?,
+        equippedEntryId: String?,
+        equippedBubbleId: String?,
+        equippedGiftPattiId: String?
+    ) {
+        context.auraDataStore.edit { prefs ->
+            if (uid.isNotBlank()) prefs[Keys.UID] = uid
+            if (country.isNotBlank()) prefs[Keys.COUNTRY] = country
+            if (name.isNotBlank()) prefs[Keys.NAME] = name
+            if (avatarUrl.isNotBlank()) prefs[Keys.AVATAR_URL] = avatarUrl
+            prefs[Keys.COINS] = coins.toString()
+            prefs[Keys.DIAMONDS] = diamonds
+            prefs[Keys.LEVEL] = level.coerceAtLeast(1)
+            prefs[Keys.WEALTH_XP] = wealthXp.coerceAtLeast(0)
+            prefs[Keys.IS_BANNED] = isBanned
+            if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
+            if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
+            if (!equippedEntryId.isNullOrBlank()) prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
+            if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
+            if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
         }
     }
 
@@ -685,6 +751,7 @@ class UserPreferences(private val context: Context) {
                     put("name", v.name)
                     put("bio", v.bio)
                     put("uid", v.uid)
+                    put("country", v.country)
                     put("avatarIndex", v.avatarIndex)
                     put("avatarUrl", v.avatarUrl)
                     put("myRoomId", v.myRoomId)
@@ -706,7 +773,8 @@ class UserPreferences(private val context: Context) {
                 map[key] = CachedAccountProfile(
                     name = o.optString("name", ""),
                     bio = o.optString("bio", ""),
-                    uid = o.optString("uid", "1001"),
+                    uid = o.optString("uid", ""),
+                    country = o.optString("country", ""),
                     avatarIndex = o.optInt("avatarIndex", 0),
                     avatarUrl = o.optString("avatarUrl", ""),
                     myRoomId = o.optString("myRoomId", ""),
@@ -749,7 +817,7 @@ class UserPreferences(private val context: Context) {
                 id = "moment_${System.currentTimeMillis()}",
                 authorId = RoomController.LOCAL_USER_ID,
                 authorName = author.name.ifBlank { "Aura User" },
-                authorUid = author.uid.ifBlank { "1001" },
+                authorUid = author.uid,
                 authorLevel = author.level,
                 authorAvatarIndex = author.avatarIndex,
                 authorAvatarUrl = author.avatarUrl,
@@ -763,7 +831,8 @@ class UserPreferences(private val context: Context) {
                 giftCount = 0,
                 shareCount = 0,
                 comments = emptyList(),
-                isReported = false
+                isReported = false,
+                country = author.country
             )
             prefs[Keys.MOMENTS_JSON] = encodeMoments(listOf(newMoment) + current)
         }
@@ -971,6 +1040,9 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.MY_ROOM_ID)
             prefs.remove(Keys.SAVED_ROOMS_JSON)
             prefs.remove(Keys.JOINED_ROOM_IDS)
+            prefs.remove(Keys.COUNTRY)
+            prefs.remove(Keys.COINS)
+            prefs.remove(Keys.IS_BANNED)
         }
     }
 
@@ -1474,6 +1546,7 @@ class UserPreferences(private val context: Context) {
                     put("giftCount", p.giftCount)
                     put("shareCount", p.shareCount)
                     put("isReported", p.isReported)
+                    put("country", p.country)
                     put("comments", commentsArr)
                 }
             )
@@ -1496,7 +1569,7 @@ class UserPreferences(private val context: Context) {
                                     id = co.getString("id"),
                                     authorId = co.getString("authorId"),
                                     authorName = co.getString("authorName"),
-                                    authorUid = co.optString("authorUid", "1001"),
+                                    authorUid = co.optString("authorUid", ""),
                                     authorAvatarIndex = co.optInt("authorAvatarIndex", 0),
                                     text = co.getString("text"),
                                     timeLabel = co.optString("timeLabel", runtimeStr("Just now", "अभी"))
@@ -1509,7 +1582,7 @@ class UserPreferences(private val context: Context) {
                             id = o.getString("id"),
                             authorId = o.getString("authorId"),
                             authorName = o.getString("authorName"),
-                            authorUid = o.optString("authorUid", "1001"),
+                            authorUid = o.optString("authorUid", ""),
                             authorLevel = o.optInt("authorLevel", 1),
                             authorAvatarIndex = o.optInt("authorAvatarIndex", 0),
                             authorAvatarUrl = o.optString("authorAvatarUrl", ""),
@@ -1523,7 +1596,8 @@ class UserPreferences(private val context: Context) {
                             giftCount = o.optInt("giftCount", 0),
                             shareCount = o.optInt("shareCount", 0),
                             comments = comments,
-                            isReported = o.optBoolean("isReported", false)
+                            isReported = o.optBoolean("isReported", false),
+                            country = o.optString("country", "")
                         )
                     )
                 }

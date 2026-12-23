@@ -507,7 +507,7 @@ fun RoomScreen(
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
-                                            text = "UID:${room.uid}",
+                                            text = "Room ID:${room.uid}",
                                             color = Color.White.copy(alpha = 0.72f),
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Medium,

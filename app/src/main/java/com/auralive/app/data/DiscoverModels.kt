@@ -88,7 +88,8 @@ data class MomentPost(
     val giftCount: Int,
     val shareCount: Int,
     val comments: List<MomentComment> = emptyList(),
-    val isReported: Boolean = false
+    val isReported: Boolean = false,
+    val country: String = ""
 )
 
 data class MomentGiftItem(
@@ -244,7 +245,9 @@ object DiscoverCatalog {
         remoteUsers: List<FirebaseUserRankRecord>
     ): LeaderboardResult {
         val myUid = currentProfile.uid.ifBlank { "1001" }
+        val myCountry = currentProfile.country.trim()
         val dedupedRemote = remoteUsers
+            .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .groupBy { it.uid.ifBlank { it.userId } }
             .values
             .map { group ->
@@ -374,7 +377,9 @@ object DiscoverCatalog {
         activeRooms: List<LiveRoom>,
         currentProfile: UserProfile
     ): LeaderboardResult {
+        val myCountry = currentProfile.country.trim()
         val sorted = activeRooms
+            .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .map { room ->
                 val periodHeat = when (period) {
                     RankingPeriod.TODAY -> room.giftScoreToday
@@ -449,10 +454,13 @@ object DiscoverCatalog {
         familyState: FamilyState?,
         remoteFamilies: List<FirebaseFamilyRankRecord>
     ): LeaderboardResult {
+        val myCountry = currentProfile.country.trim()
         val myFamNameKey = familyState?.name?.trim()?.lowercase().orEmpty()
         val entriesMap = linkedMapOf<String, RankedEntry>()
 
-        remoteFamilies.forEach { rf ->
+        remoteFamilies
+            .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
+            .forEach { rf ->
             val key = rf.name.trim().lowercase()
             val isMine = myFamNameKey.isNotBlank() && key == myFamNameKey
             val periodPts = when (period) {

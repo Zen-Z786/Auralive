@@ -259,7 +259,7 @@ private fun MyRoomEntryCard(
                 Spacer(modifier = Modifier.height(3.dp))
 
                 Text(
-                    text = "${room.hostName} • UID: ${room.uid}",
+                    text = "${room.hostName} • Room ID: ${room.uid}",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary,
                     maxLines = 1,
