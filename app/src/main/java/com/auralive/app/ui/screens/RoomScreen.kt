@@ -333,6 +333,14 @@ fun RoomScreen(
         }
     }
 
+    LaunchedEffect(showEmojiSheet) {
+        if (showEmojiSheet) {
+            withContext(Dispatchers.IO) {
+                RoomEmojiCatalog.mergeRemote(CloudflareR2Uploader.fetchEmojiCatalog())
+            }
+        }
+    }
+
     LaunchedEffect(pendingMentionName) {
         val targetUsername = pendingMentionName?.trim().orEmpty()
             .replace(Regex("[^A-Za-z0-9_.]"), "")
