@@ -769,7 +769,7 @@ private fun RankingShowcaseCard(
                                 avatarIndex = rankTwo.avatarIndex,
                                 size = 30.dp,
                                 avatarUrl = rankTwo.avatarUrl,
-                                frameAssetName = ProfileStoreData.frameAssetForId(rankTwo.equippedFrameId),
+                                svgaSource = ProfileStoreData.frameAssetForId(rankTwo.equippedFrameId),
                                 photoBorderWidth = 1.5.dp,
                                 photoBorderColor = Color(0xFFE2E8F0)
                             )
@@ -786,7 +786,7 @@ private fun RankingShowcaseCard(
                                     avatarIndex = rankOne.avatarIndex,
                                     size = 38.dp,
                                     avatarUrl = rankOne.avatarUrl,
-                                    frameAssetName = ProfileStoreData.frameAssetForId(rankOne.equippedFrameId),
+                                    svgaSource = ProfileStoreData.frameAssetForId(rankOne.equippedFrameId),
                                     photoBorderWidth = 2.dp,
                                     photoBorderColor = Color(0xFFFACC15)
                                 )
@@ -805,7 +805,7 @@ private fun RankingShowcaseCard(
                                 avatarIndex = rankThree.avatarIndex,
                                 size = 30.dp,
                                 avatarUrl = rankThree.avatarUrl,
-                                frameAssetName = ProfileStoreData.frameAssetForId(rankThree.equippedFrameId),
+                                svgaSource = ProfileStoreData.frameAssetForId(rankThree.equippedFrameId),
                                 photoBorderWidth = 1.5.dp,
                                 photoBorderColor = Color(0xFFFB923C)
                             )
