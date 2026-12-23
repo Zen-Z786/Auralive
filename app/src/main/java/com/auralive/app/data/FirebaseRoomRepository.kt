@@ -49,7 +49,8 @@ data class FirebaseUserProfile(
     val equippedGiftPattiId: String? = null,
     val grantedItemIds: Set<String> = emptySet(),
     val grantedSpecialUid: String? = null,
-    val grantedVipLevel: Int? = null
+    val grantedVipLevel: Int? = null,
+    val backpackItemIds: Set<String> = emptySet()
 )
 
 data class RoomPresenceParticipant(
@@ -198,6 +199,16 @@ object FirebaseRoomRepository {
         return raw.replace(Regex("[.#$\\[\\]/]"), "_")
     }
 
+    private fun readStringSet(
+        snap: com.google.firebase.firestore.DocumentSnapshot,
+        field: String
+    ): Set<String> {
+        return (snap.get(field) as? List<*>)
+            ?.mapNotNull { it?.toString()?.takeIf { s -> s.isNotBlank() } }
+            ?.toSet()
+            .orEmpty()
+    }
+
     /** Stable @handle derived from the email local part or display name (no spaces / no real name). */
     fun deriveUsername(email: String = "", name: String = "", numericUid: String = ""): String {
         val fromEmail = email.trim().substringBefore("@")
@@ -304,7 +315,8 @@ object FirebaseRoomRepository {
                     equippedBubbleId = existingSnap.getString("equippedBubbleId")?.ifBlank { null },
                     equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
                     grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
-                    grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt()
+                    grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt(),
+                    backpackItemIds = readStringSet(existingSnap, "backpackItemIds")
                 )
             }
 
@@ -338,7 +350,8 @@ object FirebaseRoomRepository {
                         equippedFrameId = userInsideTx.getString("equippedFrameId")?.ifBlank { null },
                         equippedEntryId = userInsideTx.getString("equippedEntryId")?.ifBlank { null },
                         equippedBubbleId = userInsideTx.getString("equippedBubbleId")?.ifBlank { null },
-                        equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null }
+                        equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null },
+                        backpackItemIds = readStringSet(userInsideTx, "backpackItemIds")
                     )
                 }
 
@@ -372,6 +385,7 @@ object FirebaseRoomRepository {
                         "equippedGiftPattiId" to "",
                         "vipLevel" to 0,
                         "followersCount" to 0L,
+                        "backpackItemIds" to emptyList<String>(),
                         "createdAt" to now
                     )
                 )
@@ -423,10 +437,24 @@ object FirebaseRoomRepository {
                 equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
                 equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
                 grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
-                grantedVipLevel = snap.getLong("vipLevel")?.toInt()
+                grantedVipLevel = snap.getLong("vipLevel")?.toInt(),
+                backpackItemIds = readStringSet(snap, "backpackItemIds")
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /** Persists owned backpack items so a reinstall / second phone restores purchases. */
+    suspend fun addBackpackItemsToFirestore(context: Context, itemIds: Set<String>) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank() || itemIds.isEmpty()) return
+        runCatching {
+            fs.collection(COL_USERS).document(authUid).update(
+                "backpackItemIds",
+                com.google.firebase.firestore.FieldValue.arrayUnion(*itemIds.toTypedArray())
+            ).await()
         }
     }
 
@@ -466,6 +494,32 @@ object FirebaseRoomRepository {
                 ),
                 SetOptions.merge()
             ).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Saves purchased backpack item IDs + equipped fields to Firestore so they restore on any device. */
+    suspend fun saveUserBackpackAndEquipped(
+        context: Context,
+        ownerUid: String,
+        backpackItemIds: Set<String>,
+        equippedFrameId: String?,
+        equippedEntryId: String?,
+        equippedBubbleId: String?,
+        equippedGiftPattiId: String?
+    ) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        try {
+            val updates = mutableMapOf<String, Any>(
+                "backpackItemIds" to backpackItemIds.sortedList()
+            )
+            if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
+            if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
+            if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
+            if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
+            fs.collection(COL_USERS).document(authUid).update(updates).await()
         } catch (_: Exception) {
         }
     }

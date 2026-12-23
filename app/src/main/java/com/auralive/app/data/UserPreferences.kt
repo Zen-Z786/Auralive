@@ -424,6 +424,16 @@ class UserPreferences(private val context: Context) {
         return success
     }
 
+    /** Restores purchases from Firestore on login (second phone / reinstall). */
+    suspend fun mergeBackpackItems(itemIds: Set<String>) {
+        if (itemIds.isEmpty()) return
+        context.auraDataStore.edit { prefs ->
+            val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+            owned.addAll(itemIds)
+            prefs[Keys.BACKPACK_ITEM_IDS] = owned
+        }
+    }
+
     suspend fun addBackpackItem(itemId: String) {
         if (itemId.isBlank()) return
         context.auraDataStore.edit { prefs ->

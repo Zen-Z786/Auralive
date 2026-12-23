@@ -2226,9 +2226,10 @@ private fun RoomMicSeatItem(
 ) {
     val colors = AuraTheme.colors
     val occupant = seat.occupant
-    val itemWidth = if (compactMode) 60.dp else 78.dp
-    val avatarBoxSize = if (compactMode) 56.dp else 72.dp
-    val emptyCircleSize = avatarBoxSize * 0.9f
+    val itemWidth = if (compactMode) 62.dp else 80.dp
+    val avatarBoxSize = if (compactMode) 60.dp else 80.dp
+    val frameBoxSize = if (compactMode) 72.dp else 96.dp
+    val emptyCircleSize = avatarBoxSize * 0.92f
     val micBadgeSize = if (compactMode) 20.dp else 24.dp
     val micIconSize = if (compactMode) 13.dp else 16.dp
 
@@ -2255,7 +2256,7 @@ private fun RoomMicSeatItem(
     ) {
         Box(
             modifier = Modifier
-                .size(avatarBoxSize)
+                .size(frameBoxSize)
                 .onGloballyPositioned { coords ->
                     val pos = coords.positionInRoot()
                     onAvatarPositioned(
@@ -2268,17 +2269,18 @@ private fun RoomMicSeatItem(
             contentAlignment = Alignment.Center
         ) {
             if (occupant != null) {
-                // Layer 1 (bottom): Profile photo cleanly framed, Layer 2 (above photo): SVGA Frame overlay
+                // Frame container is bigger than the photo box so the SVGA frame
+                // overflows outside the circular profile photo (royal look).
                 AvatarWithFrame(
                     name = occupant.name,
                     avatarIndex = occupant.avatarIndex,
                     svgaSource = frameAssetName,
-                    size = avatarBoxSize,
+                    size = frameBoxSize,
                     frameColors = frameColors,
                     photoBorderWidth = 1.5.dp,
                     photoBorderColor = Color.White.copy(alpha = 0.85f),
                     avatarUrl = occupant.avatarUrl,
-                    photoScale = 0.9f
+                    photoScale = 0.8f
                 )
 
                 if (occupant.role == RoomRole.ADMIN) {

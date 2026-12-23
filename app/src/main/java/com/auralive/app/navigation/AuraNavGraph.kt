@@ -575,6 +575,13 @@ fun AuraNavGraph(
         allChatThreads.count { it.unreadCount > 0 }
     }
 
+    // Har nayi purchase Firestore me union hoti hai, taaki dusre phone par Backpack bhara mile.
+    LaunchedEffect(backpackItemIds, myAuthUid) {
+        if (myAuthUid.isNotBlank() && backpackItemIds.isNotEmpty()) {
+            FirebaseRoomRepository.addBackpackItemsToFirestore(context, backpackItemIds)
+        }
+    }
+
     LaunchedEffect(Unit) {
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
@@ -627,6 +634,8 @@ fun AuraNavGraph(
                 equippedGiftPattiId = fbUser.equippedGiftPattiId,
                 username = fbUser.username
             )
+            // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
+            userPreferences.mergeBackpackItems(fbUser.backpackItemIds)
             val snap = FirebaseRoomRepository.fetchSnapshot(
                 context = context,
                 ownerUid = fbUser.ownerUid,
@@ -1844,6 +1853,10 @@ fun AuraNavGraph(
                                     newLevel = currentProfile.level,
                                     newWealthXp = currentProfile.wealthXp + tier.priceDiamonds
                                 )
+                                FirebaseRoomRepository.addBackpackItemsToFirestore(
+                                    context = context,
+                                    itemIds = setOf(tier.frameItemId)
+                                )
                                 syncEquippedFrameEverywhere(tier.frameItemId)
                             }
                         }
@@ -1875,6 +1888,11 @@ fun AuraNavGraph(
                                     newLevel = currentProfile.level,
                                     newWealthXp = currentProfile.wealthXp + item.priceDiamonds
                                 )
+                                // Save purchased item to Firestore so it restores on any device/login.
+                                FirebaseRoomRepository.addBackpackItemsToFirestore(
+                                    context = context,
+                                    itemIds = setOf(item.id)
+                                )
                             }
                         }
                     },
@@ -1886,6 +1904,10 @@ fun AuraNavGraph(
                                     amount = frame.priceDiamonds,
                                     newLevel = currentProfile.level,
                                     newWealthXp = currentProfile.wealthXp + frame.priceDiamonds
+                                )
+                                FirebaseRoomRepository.addBackpackItemsToFirestore(
+                                    context = context,
+                                    itemIds = setOf(frame.id)
                                 )
                             }
                         }
