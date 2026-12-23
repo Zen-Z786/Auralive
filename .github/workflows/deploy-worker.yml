@@ -1,0 +1,30 @@
+name: Deploy Aura Live Cloudflare Worker
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'workers/auralive-upload/**'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set Agora certificate secret and deploy worker
+        working-directory: workers/auralive-upload
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          AGORA_APP_CERTIFICATE: ${{ secrets.AGORA_APP_CERTIFICATE }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Add CLOUDFLARE_API_TOKEN to GitHub repository secrets}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Add CLOUDFLARE_ACCOUNT_ID to GitHub repository secrets}"
+          : "${AGORA_APP_CERTIFICATE:?Add AGORA_APP_CERTIFICATE to GitHub repository secrets}"
+          npm install --no-save wrangler@latest
+          printf "%s" "$AGORA_APP_CERTIFICATE" | npx wrangler secret put AGORA_APP_CERTIFICATE
+          npx wrangler deploy
