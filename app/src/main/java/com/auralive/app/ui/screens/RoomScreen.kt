@@ -2855,6 +2855,7 @@ private fun RoomWallpaperSheet(
     var isLoading by remember { mutableStateOf(true) }
     var reloadTick by remember { mutableIntStateOf(0) }
     var previewWallpaper by remember { mutableStateOf<RoomWallpaper?>(null) }
+    var buyingWallpaperId by remember { mutableStateOf<String?>(null) }
     val ownedIds = ownedWallpaperIds
     val lowDiamondMsg = appStr("Not enough Diamonds", "डायमंड कम हैं")
 
@@ -2999,7 +3000,10 @@ private fun RoomWallpaperSheet(
         val previewOwned = ownedIds.contains(preview.itemId) ||
             currentWallpaperUrl.trim() == preview.url.trim()
         AlertDialog(
-            onDismissRequest = { previewWallpaper = null },
+            onDismissRequest = {
+                previewWallpaper = null
+                buyingWallpaperId = null
+            },
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
@@ -3067,7 +3071,11 @@ private fun RoomWallpaperSheet(
                             onSelectWallpaper(preview.url)
                             previewWallpaper = null
                         } else if (myDiamonds >= preview.priceDiamonds) {
-                            onBuyWallpaper(preview)
+                            // Guard: ek hi wallpaper ke diamond rapid double-tap se do baar na katein.
+                            if (buyingWallpaperId != preview.itemId) {
+                                buyingWallpaperId = preview.itemId
+                                onBuyWallpaper(preview)
+                            }
                         } else {
                             Toast.makeText(
                                 context,
@@ -3089,7 +3097,12 @@ private fun RoomWallpaperSheet(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { previewWallpaper = null }) {
+                TextButton(
+                    onClick = {
+                        previewWallpaper = null
+                        buyingWallpaperId = null
+                    }
+                ) {
                     Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }

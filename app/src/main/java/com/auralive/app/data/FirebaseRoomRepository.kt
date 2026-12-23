@@ -671,13 +671,15 @@ object FirebaseRoomRepository {
                 mapOf(
                     "participants" to listOf(myUid, otherUid).sorted(),
                     "participantNames" to mapOf(myUid to myName, otherUid to otherName),
-                    "participantPhotos" to mapOf(myUid to myPhoto, otherUid to ""),
                     "lastMessage" to clean,
                     "lastSenderUid" to myUid,
                     "lastTimestamp" to now
                 ),
                 SetOptions.merge()
             ).await()
+            runCatching {
+                chatRef.update(mapOf("participantPhotos.$myUid" to myPhoto)).await()
+            }
             chatRef.collection(SUB_DM_MESSAGES).document("${now}_${myUid.take(8)}").set(
                 mapOf(
                     "senderUid" to myUid,
