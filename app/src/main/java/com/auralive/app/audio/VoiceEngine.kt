@@ -33,6 +33,8 @@ interface VoiceEngine {
     val isSpeakerOn: StateFlow<Boolean>
     val activeSpeakers: StateFlow<Set<String>>
     val speakerLevels: StateFlow<Map<String, Float>>
+    val isChannelJoined: StateFlow<Boolean>
+    val lastVoiceError: StateFlow<String?>
 
     fun joinChannel(
         channelName: String,
@@ -72,6 +74,12 @@ class AgoraVoiceEngine(
     private val _speakerLevels = MutableStateFlow<Map<String, Float>>(emptyMap())
     override val speakerLevels: StateFlow<Map<String, Float>> = _speakerLevels.asStateFlow()
 
+    private val _isChannelJoined = MutableStateFlow(false)
+    override val isChannelJoined: StateFlow<Boolean> = _isChannelJoined.asStateFlow()
+
+    private val _lastVoiceError = MutableStateFlow<String?>(null)
+    override val lastVoiceError: StateFlow<String?> = _lastVoiceError.asStateFlow()
+
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
     private var localNumericUid: Int = 0
@@ -109,6 +117,23 @@ class AgoraVoiceEngine(
             _activeSpeakers.value = levels.keys
         }
 
+        override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+            _isChannelJoined.value = true
+            _lastVoiceError.value = null
+            runCatching {
+                rtcEngine?.setEnableSpeakerphone(_isSpeakerOn.value)
+            }
+        }
+
+        override fun onError(err: Int) {
+            _lastVoiceError.value = when (err) {
+                109, 110, 119 -> "Agora token required or expired (Error $err)"
+                101 -> "Invalid Agora App ID (Error 101)"
+                17 -> null // Ignore benign duplicate join check
+                else -> "Agora voice error ($err)"
+            }
+        }
+
         override fun onUserOffline(uid: Int, reason: Int) {
             val mappedId = uidMap[uid] ?: uid.toString()
             if (_speakerLevels.value.containsKey(mappedId)) {
@@ -131,6 +156,8 @@ class AgoraVoiceEngine(
                 enableAudio()
                 disableVideo()
                 setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
+                setAudioProfile(Constants.AUDIO_PROFILE_DEFAULT, Constants.AUDIO_SCENARIO_CHATROOM)
+                setDefaultAudioRoutetoSpeakerphone(true)
                 enableAudioVolumeIndication(200, 3, true)
                 rtcEngine = this
             }
@@ -191,6 +218,8 @@ class AgoraVoiceEngine(
         isInChannel = false
         isBroadcaster = false
         uidMap = emptyMap()
+        _isChannelJoined.value = false
+        _lastVoiceError.value = null
         _isLocalMicOn.value = false
         _isSpeakerOn.value = true
         _speakerLevels.value = emptyMap()

@@ -16,6 +16,10 @@ import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.tasks.await
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 data class FirebaseRoomsSnapshot(
     val myRoomId: String = "",
@@ -58,6 +62,42 @@ data class LiveRoomRealtimeSnapshot(
     val chatClearedAt: Long
 )
 
+data class FirebaseUserRankRecord(
+    val userId: String,
+    val uid: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val equippedFrameId: String? = null,
+    val level: Int = 1,
+    val wealthXp: Long = 0L,
+    val wealthToday: Long = 0L,
+    val wealthWeek: Long = 0L,
+    val wealthMonth: Long = 0L,
+    val giftToday: Long = 0L,
+    val giftWeek: Long = 0L,
+    val giftMonth: Long = 0L,
+    val giftTotal: Long = 0L,
+    val hostToday: Long = 0L,
+    val hostWeek: Long = 0L,
+    val hostMonth: Long = 0L,
+    val hostTotal: Long = 0L,
+    val followersCount: Int = 0
+)
+
+data class FirebaseFamilyRankRecord(
+    val id: String,
+    val name: String,
+    val leaderUid: String = "1001",
+    val leaderName: String = "Leader",
+    val leaderAvatarUrl: String = "",
+    val leaderFrameId: String? = null,
+    val memberCount: Int = 1,
+    val pointsTotal: Long = 0L,
+    val pointsToday: Long = 0L,
+    val pointsWeek: Long = 0L,
+    val pointsMonth: Long = 0L
+)
+
 object FirebaseRoomRepository {
 
     private const val NODE_ROOMS = "rooms"
@@ -73,6 +113,36 @@ object FirebaseRoomRepository {
     private const val NODE_SEAT_LOCKS = "seatLocks"
     private const val NODE_LIVE_CHAT = "liveChat"
     private const val NODE_KICKED_USERS = "kickedUsers"
+    private const val NODE_FAMILIES = "families"
+
+    private fun indiaTimeZone(): TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
+
+    private fun currentDayKey(): String {
+        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        sdf.timeZone = indiaTimeZone()
+        return sdf.format(Date())
+    }
+
+    private fun currentWeekKey(): String {
+        val sdf = SimpleDateFormat("yyyy-'W'ww", Locale.US)
+        sdf.timeZone = indiaTimeZone()
+        return sdf.format(Date())
+    }
+
+    private fun currentMonthKey(): String {
+        val sdf = SimpleDateFormat("yyyy-MM", Locale.US)
+        sdf.timeZone = indiaTimeZone()
+        return sdf.format(Date())
+    }
+
+    private fun readLongField(snap: DataSnapshot, key: String): Long {
+        val v = snap.child(key).value
+        return when (v) {
+            is Number -> v.toLong()
+            is String -> v.toLongOrNull() ?: 0L
+            else -> 0L
+        }
+    }
 
     private fun getDatabase(context: Context): FirebaseDatabase? {
         if (!AuthManager.isFirebaseConfigured(context)) return null
@@ -897,7 +967,17 @@ object FirebaseRoomRepository {
                 activeMusicArtist = child.child("activeMusicArtist").getValue(String::class.java).orEmpty(),
                 isMusicActive = child.child("isMusicActive").getValue(Boolean::class.java) ?: false,
                 musicStartedBy = child.child("musicStartedBy").getValue(String::class.java).orEmpty(),
-                wallpaperUrl = child.child("wallpaperUrl").getValue(String::class.java).orEmpty()
+                wallpaperUrl = child.child("wallpaperUrl").getValue(String::class.java).orEmpty(),
+                giftScoreTotal = readLongField(child, "giftScoreTotal"),
+                giftScoreToday = if (child.child("giftDayKey").getValue(String::class.java) == currentDayKey()) {
+                    readLongField(child, "giftScoreToday")
+                } else 0L,
+                giftScoreWeek = if (child.child("giftWeekKey").getValue(String::class.java) == currentWeekKey()) {
+                    readLongField(child, "giftScoreWeek")
+                } else 0L,
+                giftScoreMonth = if (child.child("giftMonthKey").getValue(String::class.java) == currentMonthKey()) {
+                    readLongField(child, "giftScoreMonth")
+                } else 0L
             )
             rooms.add(room)
 
@@ -1352,6 +1432,340 @@ object FirebaseRoomRepository {
         val db = getDatabase(context) ?: return
         try {
             db.reference.child(NODE_ROOMS).child(roomId).removeEventListener(listener)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun incrementPeriodNode(
+        ref: com.google.firebase.database.DatabaseReference,
+        totalField: String,
+        todayField: String,
+        weekField: String,
+        monthField: String,
+        dayKeyField: String,
+        weekKeyField: String,
+        monthKeyField: String,
+        delta: Long
+    ) {
+        if (delta <= 0L) return
+        val dayKey = currentDayKey()
+        val weekKey = currentWeekKey()
+        val monthKey = currentMonthKey()
+        ref.runTransaction(object : Transaction.Handler {
+            override fun doTransaction(currentData: MutableData): Transaction.Result {
+                @Suppress("UNCHECKED_CAST")
+                val map = (currentData.value as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
+                fun asLong(k: String): Long = (map[k] as? Number)?.toLong() ?: (map[k] as? String)?.toLongOrNull() ?: 0L
+
+                val oldTotal = asLong(totalField)
+                val oldToday = if (map[dayKeyField] == dayKey) asLong(todayField) else 0L
+                val oldWeek = if (map[weekKeyField] == weekKey) asLong(weekField) else 0L
+                val oldMonth = if (map[monthKeyField] == monthKey) asLong(monthField) else 0L
+
+                map[totalField] = oldTotal + delta
+                map[todayField] = oldToday + delta
+                map[weekField] = oldWeek + delta
+                map[monthField] = oldMonth + delta
+                map[dayKeyField] = dayKey
+                map[weekKeyField] = weekKey
+                map[monthKeyField] = monthKey
+                currentData.value = map
+                return Transaction.success(currentData)
+            }
+
+            override fun onComplete(error: DatabaseError?, committed: Boolean, currentData: DataSnapshot?) {}
+        })
+    }
+
+    suspend fun syncUserEconomyStats(
+        context: Context,
+        ownerUid: String,
+        name: String,
+        avatarUrl: String,
+        equippedFrameId: String?,
+        level: Int,
+        wealthXp: Long,
+        followersCount: Int
+    ) {
+        val db = getDatabase(context) ?: return
+        val userKey = resolveUserKey(ownerUid)
+        val authUid = currentAuthUid()
+        try {
+            val updates = mutableMapOf<String, Any?>(
+                "$NODE_USERS/$userKey/ownerUid" to ownerUid.ifBlank { "1001" },
+                "$NODE_USERS/$userKey/name" to name.trim(),
+                "$NODE_USERS/$userKey/avatarUrl" to avatarUrl.trim(),
+                "$NODE_USERS/$userKey/equippedFrameId" to equippedFrameId.orEmpty(),
+                "$NODE_USERS/$userKey/level" to level,
+                "$NODE_USERS/$userKey/wealthXp" to wealthXp,
+                "$NODE_USERS/$userKey/followersCount" to followersCount
+            )
+            if (authUid.isNotBlank()) {
+                updates["$NODE_USERS/$userKey/authUid"] = authUid
+            }
+            db.reference.updateChildren(updates).await()
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun recordGiftRankingStats(
+        context: Context,
+        roomId: String?,
+        senderUid: String,
+        senderName: String,
+        senderAvatarUrl: String,
+        senderFrameId: String?,
+        senderLevel: Int,
+        senderWealthXp: Long,
+        recipientNetworkIds: List<String>,
+        totalDiamonds: Long,
+        perRecipientDiamonds: Long
+    ) {
+        if (totalDiamonds <= 0L) return
+        val db = getDatabase(context) ?: return
+        val senderKey = resolveUserKey(senderUid)
+        val authUid = currentAuthUid()
+
+        try {
+            // 1. Ensure sender metadata & wealthXp are fresh, then increment sender gift/wealth period counters
+            val senderUpdates = mapOf<String, Any?>(
+                "ownerUid" to senderUid.ifBlank { "1001" },
+                "name" to senderName.trim(),
+                "avatarUrl" to senderAvatarUrl.trim(),
+                "equippedFrameId" to senderFrameId.orEmpty(),
+                "level" to senderLevel,
+                "wealthXp" to senderWealthXp
+            )
+            val senderRef = db.reference.child(NODE_USERS).child(senderKey)
+            senderRef.updateChildren(senderUpdates).await()
+            incrementPeriodNode(
+                ref = senderRef,
+                totalField = "giftTotal",
+                todayField = "giftToday",
+                weekField = "giftWeek",
+                monthField = "giftMonth",
+                dayKeyField = "giftDayKey",
+                weekKeyField = "giftWeekKey",
+                monthKeyField = "giftMonthKey",
+                delta = totalDiamonds
+            )
+            incrementPeriodNode(
+                ref = senderRef,
+                totalField = "wealthTotal",
+                todayField = "wealthToday",
+                weekField = "wealthWeek",
+                monthField = "wealthMonth",
+                dayKeyField = "wealthDayKey",
+                weekKeyField = "wealthWeekKey",
+                monthKeyField = "wealthMonthKey",
+                delta = totalDiamonds
+            )
+
+            // 2. Increment Room gift heat if inside a room
+            if (!roomId.isNullOrBlank()) {
+                val roomRef = db.reference.child(NODE_ROOMS).child(roomId)
+                incrementPeriodNode(
+                    ref = roomRef,
+                    totalField = "giftScoreTotal",
+                    todayField = "giftScoreToday",
+                    weekField = "giftScoreWeek",
+                    monthField = "giftScoreMonth",
+                    dayKeyField = "giftDayKey",
+                    weekKeyField = "giftWeekKey",
+                    monthKeyField = "giftMonthKey",
+                    delta = totalDiamonds
+                )
+            }
+
+            // 3. Increment each recipient host's Host Ranking score
+            if (perRecipientDiamonds > 0L) {
+                recipientNetworkIds.distinct().forEach { rawId ->
+                    val targetKey = when {
+                        rawId == RoomController.LOCAL_USER_ID || rawId == senderUid -> senderKey
+                        rawId.startsWith("uid_") -> rawId
+                        else -> sanitizeKey(rawId)
+                    }
+                    val resolvedTargetKey = if (targetKey == RoomController.LOCAL_USER_ID && authUid.isNotBlank()) {
+                        authUid
+                    } else {
+                        targetKey
+                    }
+                    if (resolvedTargetKey.isNotBlank()) {
+                        val targetRef = db.reference.child(NODE_USERS).child(resolvedTargetKey)
+                        incrementPeriodNode(
+                            ref = targetRef,
+                            totalField = "hostTotal",
+                            todayField = "hostToday",
+                            weekField = "hostWeek",
+                            monthField = "hostMonth",
+                            dayKeyField = "hostDayKey",
+                            weekKeyField = "hostWeekKey",
+                            monthKeyField = "hostMonthKey",
+                            delta = perRecipientDiamonds
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun syncFamilyStats(
+        context: Context,
+        familyName: String,
+        leaderProfile: UserProfile,
+        memberCount: Int,
+        pointsTotal: Long,
+        pointsDelta: Long = 0L
+    ) {
+        val db = getDatabase(context) ?: return
+        val cleanName = familyName.trim()
+        if (cleanName.isBlank()) return
+        val key = sanitizeKey(cleanName.lowercase())
+        val famRef = db.reference.child(NODE_FAMILIES).child(key)
+        try {
+            famRef.updateChildren(
+                mapOf<String, Any?>(
+                    "id" to key,
+                    "name" to cleanName,
+                    "leaderUid" to leaderProfile.uid.ifBlank { "1001" },
+                    "leaderName" to leaderProfile.name.ifBlank { "Leader" },
+                    "leaderAvatarUrl" to leaderProfile.avatarUrl,
+                    "leaderFrameId" to leaderProfile.equippedFrameId.orEmpty(),
+                    "memberCount" to memberCount.coerceAtLeast(1),
+                    "pointsTotal" to pointsTotal
+                )
+            ).await()
+            if (pointsDelta > 0L) {
+                incrementPeriodNode(
+                    ref = famRef,
+                    totalField = "pointsTotal",
+                    todayField = "pointsToday",
+                    weekField = "pointsWeek",
+                    monthField = "pointsMonth",
+                    dayKeyField = "pointsDayKey",
+                    weekKeyField = "pointsWeekKey",
+                    monthKeyField = "pointsMonthKey",
+                    delta = pointsDelta
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun observeLeaderboardData(
+        context: Context,
+        onChanged: (users: List<FirebaseUserRankRecord>, families: List<FirebaseFamilyRankRecord>) -> Unit
+    ): Pair<ValueEventListener?, ValueEventListener?> {
+        val db = getDatabase(context) ?: return null to null
+        var latestUsers = emptyList<FirebaseUserRankRecord>()
+        var latestFamilies = emptyList<FirebaseFamilyRankRecord>()
+
+        val usersListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val dayKey = currentDayKey()
+                val weekKey = currentWeekKey()
+                val monthKey = currentMonthKey()
+                val list = mutableListOf<FirebaseUserRankRecord>()
+                for (child in snapshot.children) {
+                    val userId = child.key ?: continue
+                    val uid = child.child("ownerUid").getValue(String::class.java)?.trim().orEmpty()
+                    val name = child.child("name").getValue(String::class.java)?.trim().orEmpty()
+                    if (uid.isBlank() && name.isBlank()) continue
+                    val wDayOk = child.child("wealthDayKey").getValue(String::class.java) == dayKey
+                    val wWeekOk = child.child("wealthWeekKey").getValue(String::class.java) == weekKey
+                    val wMonthOk = child.child("wealthMonthKey").getValue(String::class.java) == monthKey
+                    val gDayOk = child.child("giftDayKey").getValue(String::class.java) == dayKey
+                    val gWeekOk = child.child("giftWeekKey").getValue(String::class.java) == weekKey
+                    val gMonthOk = child.child("giftMonthKey").getValue(String::class.java) == monthKey
+                    val hDayOk = child.child("hostDayKey").getValue(String::class.java) == dayKey
+                    val hWeekOk = child.child("hostWeekKey").getValue(String::class.java) == weekKey
+                    val hMonthOk = child.child("hostMonthKey").getValue(String::class.java) == monthKey
+
+                    list.add(
+                        FirebaseUserRankRecord(
+                            userId = userId,
+                            uid = uid.ifBlank { "1001" },
+                            name = name.ifBlank { "Aura User" },
+                            avatarUrl = child.child("avatarUrl").getValue(String::class.java).orEmpty(),
+                            equippedFrameId = child.child("equippedFrameId").getValue(String::class.java).orEmpty().ifBlank { null },
+                            level = (readLongField(child, "level").toInt()).coerceAtLeast(1),
+                            wealthXp = readLongField(child, "wealthXp"),
+                            wealthToday = if (wDayOk) readLongField(child, "wealthToday") else 0L,
+                            wealthWeek = if (wWeekOk) readLongField(child, "wealthWeek") else 0L,
+                            wealthMonth = if (wMonthOk) readLongField(child, "wealthMonth") else 0L,
+                            giftToday = if (gDayOk) readLongField(child, "giftToday") else 0L,
+                            giftWeek = if (gWeekOk) readLongField(child, "giftWeek") else 0L,
+                            giftMonth = if (gMonthOk) readLongField(child, "giftMonth") else 0L,
+                            giftTotal = readLongField(child, "giftTotal"),
+                            hostToday = if (hDayOk) readLongField(child, "hostToday") else 0L,
+                            hostWeek = if (hWeekOk) readLongField(child, "hostWeek") else 0L,
+                            hostMonth = if (hMonthOk) readLongField(child, "hostMonth") else 0L,
+                            hostTotal = readLongField(child, "hostTotal"),
+                            followersCount = readLongField(child, "followersCount").toInt()
+                        )
+                    )
+                }
+                latestUsers = list
+                onChanged(latestUsers, latestFamilies)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+
+        val familiesListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val dayKey = currentDayKey()
+                val weekKey = currentWeekKey()
+                val monthKey = currentMonthKey()
+                val list = mutableListOf<FirebaseFamilyRankRecord>()
+                for (child in snapshot.children) {
+                    val id = child.key ?: continue
+                    val name = child.child("name").getValue(String::class.java)?.trim().orEmpty()
+                    if (name.isBlank()) continue
+                    val pDayOk = child.child("pointsDayKey").getValue(String::class.java) == dayKey
+                    val pWeekOk = child.child("pointsWeekKey").getValue(String::class.java) == weekKey
+                    val pMonthOk = child.child("pointsMonthKey").getValue(String::class.java) == monthKey
+                    list.add(
+                        FirebaseFamilyRankRecord(
+                            id = id,
+                            name = name,
+                            leaderUid = child.child("leaderUid").getValue(String::class.java).orEmpty().ifBlank { "1001" },
+                            leaderName = child.child("leaderName").getValue(String::class.java).orEmpty().ifBlank { "Leader" },
+                            leaderAvatarUrl = child.child("leaderAvatarUrl").getValue(String::class.java).orEmpty(),
+                            leaderFrameId = child.child("leaderFrameId").getValue(String::class.java).orEmpty().ifBlank { null },
+                            memberCount = readLongField(child, "memberCount").toInt().coerceAtLeast(1),
+                            pointsTotal = readLongField(child, "pointsTotal"),
+                            pointsToday = if (pDayOk) readLongField(child, "pointsToday") else 0L,
+                            pointsWeek = if (pWeekOk) readLongField(child, "pointsWeek") else 0L,
+                            pointsMonth = if (pMonthOk) readLongField(child, "pointsMonth") else 0L
+                        )
+                    )
+                }
+                latestFamilies = list
+                onChanged(latestUsers, latestFamilies)
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        }
+
+        return try {
+            db.reference.child(NODE_USERS).addValueEventListener(usersListener)
+            db.reference.child(NODE_FAMILIES).addValueEventListener(familiesListener)
+            usersListener to familiesListener
+        } catch (_: Exception) {
+            null to null
+        }
+    }
+
+    fun removeLeaderboardObserver(
+        context: Context,
+        listeners: Pair<ValueEventListener?, ValueEventListener?>
+    ) {
+        val db = getDatabase(context) ?: return
+        try {
+            listeners.first?.let { db.reference.child(NODE_USERS).removeEventListener(it) }
+            listeners.second?.let { db.reference.child(NODE_FAMILIES).removeEventListener(it) }
         } catch (_: Exception) {
         }
     }

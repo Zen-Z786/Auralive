@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.DiscoverUser
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGlassButton
@@ -105,7 +106,9 @@ fun UserProfileScreen(
                         name = user.name,
                         avatarIndex = user.avatarIndex,
                         size = 110.dp,
-                        showOnlineDot = user.isOnline
+                        showOnlineDot = user.isOnline,
+                        avatarUrl = user.avatarUrl,
+                        frameAssetName = ProfileStoreData.frameAssetForId(user.equippedFrameId)
                     )
 
                     Spacer(modifier = Modifier.height(14.dp))

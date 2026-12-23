@@ -84,7 +84,9 @@ import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FeedbackEntry
+import com.auralive.app.data.FirebaseFamilyRankRecord
 import com.auralive.app.data.FirebaseRoomRepository
+import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
@@ -287,6 +289,12 @@ fun AuraNavGraph(
     val activeRoomSession by roomController.session.collectAsState()
     val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
     val speakerLevels by roomController.speakerLevels.collectAsState()
+    val lastVoiceError by voiceEngine.lastVoiceError.collectAsState()
+
+    LaunchedEffect(lastVoiceError) {
+        val err = lastVoiceError ?: return@LaunchedEffect
+        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+    }
 
     val songs by musicPlayer.songs.collectAsState()
     val currentSong by musicPlayer.currentSong.collectAsState()
@@ -298,6 +306,8 @@ fun AuraNavGraph(
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(savedRooms) }
+    var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
+    var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
@@ -604,10 +614,36 @@ fun AuraNavGraph(
                 )
             }
         }
+        val leaderboardListeners = FirebaseRoomRepository.observeLeaderboardData(context) { usersList, familiesList ->
+            rankedUsers = usersList
+            rankedFamilies = familiesList
+        }
         onDispose {
             FirebaseRoomRepository.removeRoomsObserver(context, listener)
             FirebaseRoomRepository.removeUserGrantsObserver(context, currentProfile.uid, grantsListener)
+            FirebaseRoomRepository.removeLeaderboardObserver(context, leaderboardListeners)
         }
+    }
+
+    LaunchedEffect(
+        currentProfile.isLoggedIn,
+        currentProfile.uid,
+        currentProfile.level,
+        currentProfile.wealthXp,
+        currentProfile.followers,
+        currentProfile.equippedFrameId
+    ) {
+        if (!currentProfile.isLoggedIn) return@LaunchedEffect
+        FirebaseRoomRepository.syncUserEconomyStats(
+            context = context,
+            ownerUid = currentProfile.uid.ifBlank { "1001" },
+            name = currentProfile.name,
+            avatarUrl = currentProfile.avatarUrl,
+            equippedFrameId = currentProfile.equippedFrameId,
+            level = currentProfile.level,
+            wealthXp = currentProfile.wealthXp.toLong(),
+            followersCount = currentProfile.followers
+        )
     }
 
     fun findMyRoom(): LiveRoom? {
@@ -1310,7 +1346,22 @@ fun AuraNavGraph(
             composable(Screen.Search.route) {
                 SearchScreen(
                     currentProfile = currentProfile,
-                    discoverUsers = DiscoverCatalog.allUsersForLookup,
+                    discoverUsers = rankedUsers.filter { it.uid != currentProfile.uid }.map { u ->
+                        DiscoverUser(
+                            id = u.userId,
+                            name = u.name,
+                            bio = "UID: ${u.uid} • Lv.${u.level}",
+                            uid = u.uid,
+                            category = "All",
+                            followersCount = u.followersCount,
+                            followingCount = 0,
+                            avatarIndex = 0,
+                            isTrending = u.giftTotal > 0L,
+                            isOnline = true,
+                            avatarUrl = u.avatarUrl,
+                            equippedFrameId = u.equippedFrameId
+                        )
+                    },
                     rooms = rooms,
                     recentUserSearches = recentUserSearches,
                     recentRoomSearches = recentRoomSearches,
@@ -1345,6 +1396,8 @@ fun AuraNavGraph(
                     familyState = familyState,
                     giftScoreBoosts = giftScoreBoosts,
                     myGiftActivityScore = myGiftActivityScore,
+                    remoteUsers = rankedUsers,
+                    remoteFamilies = rankedFamilies,
                     followedUserIds = followedUserIds,
                     listState = discoverListState,
                     unreadMessagesCount = unreadChatsCount,
@@ -1378,16 +1431,34 @@ fun AuraNavGraph(
                     },
                     onSendGift = { momentId, gift ->
                         val paid = userPreferences.sendMomentGift(momentId = momentId, gift = gift)
-                        if (paid && currentProfile.vipLevel >= 1) {
-                            val authorName = moments.firstOrNull { it.id == momentId }?.authorName ?: "Creator"
-                            enqueueVipGiftBanner(
-                                senderProfile = currentProfile,
-                                giftName = gift.name,
-                                giftEmoji = gift.emoji,
-                                giftIconUrl = gift.svgaAssetPath,
-                                count = 1,
-                                recipientName = authorName
+                        if (paid) {
+                            val targetMoment = moments.firstOrNull { it.id == momentId }
+                            val authorName = targetMoment?.authorName ?: "Creator"
+                            val recipientIds = targetMoment?.authorId?.takeIf { it.isNotBlank() }
+                                ?.let { listOf(it) } ?: emptyList()
+                            FirebaseRoomRepository.recordGiftRankingStats(
+                                context = context,
+                                roomId = null,
+                                senderUid = currentProfile.uid.ifBlank { "1001" },
+                                senderName = currentProfile.name.ifBlank { "Aura User" },
+                                senderAvatarUrl = currentProfile.avatarUrl,
+                                senderFrameId = currentProfile.equippedFrameId,
+                                senderLevel = currentProfile.level,
+                                senderWealthXp = (currentProfile.wealthXp + gift.diamondsCost).toLong(),
+                                recipientNetworkIds = recipientIds,
+                                totalDiamonds = gift.diamondsCost.toLong(),
+                                perRecipientDiamonds = gift.diamondsCost.toLong()
                             )
+                            if (currentProfile.vipLevel >= 1) {
+                                enqueueVipGiftBanner(
+                                    senderProfile = currentProfile,
+                                    giftName = gift.name,
+                                    giftEmoji = gift.emoji,
+                                    giftIconUrl = gift.svgaAssetPath,
+                                    count = 1,
+                                    recipientName = authorName
+                                )
+                            }
                         }
                         paid
                     },
@@ -1444,6 +1515,8 @@ fun AuraNavGraph(
                     familyState = familyState,
                     giftScoreBoosts = giftScoreBoosts,
                     myGiftActivityScore = myGiftActivityScore,
+                    remoteUsers = rankedUsers,
+                    remoteFamilies = rankedFamilies,
                     onBack = { navController.popBackStack() },
                     onUserClick = { user ->
                         navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
@@ -1744,11 +1817,29 @@ fun AuraNavGraph(
                                 familyName = familyName,
                                 userProfile = currentProfile
                             )
+                            FirebaseRoomRepository.syncFamilyStats(
+                                context = context,
+                                familyName = familyName,
+                                leaderProfile = currentProfile,
+                                memberCount = 1,
+                                pointsTotal = 0L
+                            )
                         }
                     },
                     onCompleteTask = { taskId, points ->
                         coroutineScope.launch {
                             userPreferences.completeFamilyTask(taskId, points)
+                            val fam = familyState
+                            if (fam != null && !fam.completedTaskIds.contains(taskId)) {
+                                FirebaseRoomRepository.syncFamilyStats(
+                                    context = context,
+                                    familyName = fam.name,
+                                    leaderProfile = currentProfile,
+                                    memberCount = fam.members.size,
+                                    pointsTotal = (fam.points + points).toLong(),
+                                    pointsDelta = points.toLong()
+                                )
+                            }
                         }
                     },
                     onLeaveFamily = {
@@ -2155,6 +2246,19 @@ fun AuraNavGraph(
                                 ).show()
                                 showGiftLowDiamondDialog = true
                             } else {
+                                FirebaseRoomRepository.recordGiftRankingStats(
+                                    context = context,
+                                    roomId = session.room.id,
+                                    senderUid = currentProfile.uid.ifBlank { "1001" },
+                                    senderName = combo.senderName,
+                                    senderAvatarUrl = currentProfile.avatarUrl,
+                                    senderFrameId = currentProfile.equippedFrameId,
+                                    senderLevel = currentProfile.level,
+                                    senderWealthXp = (currentProfile.wealthXp + unitCost).toLong(),
+                                    recipientNetworkIds = combo.recipients.map { it.userId },
+                                    totalDiamonds = unitCost.toLong(),
+                                    perRecipientDiamonds = combo.gift.priceDiamonds.toLong()
+                                )
                                 activeGiftCombo = combo.copy(
                                     count = nextCount,
                                     resetToken = System.nanoTime()
@@ -2318,6 +2422,38 @@ fun AuraNavGraph(
             ) { backStackEntry ->
                 val userId = backStackEntry.arguments?.getString("userId").orEmpty()
                 val user = DiscoverCatalog.findUserById(userId)
+                    ?: rankedUsers.firstOrNull { it.userId == userId || it.uid == userId }?.let { rec ->
+                        DiscoverUser(
+                            id = rec.userId,
+                            name = rec.name,
+                            bio = "Aura Live User • Lv.${rec.level}",
+                            uid = rec.uid,
+                            category = "All",
+                            followersCount = rec.followersCount,
+                            followingCount = 0,
+                            avatarIndex = 0,
+                            isTrending = rec.giftTotal > 0L,
+                            isOnline = true,
+                            avatarUrl = rec.avatarUrl,
+                            equippedFrameId = rec.equippedFrameId
+                        )
+                    }
+                    ?: activeRoomSession?.findParticipant(userId)?.let { p ->
+                        DiscoverUser(
+                            id = p.userId,
+                            name = p.name,
+                            bio = "UID: ${p.uid}",
+                            uid = p.uid,
+                            category = "All",
+                            followersCount = 0,
+                            followingCount = 0,
+                            avatarIndex = p.avatarIndex,
+                            isTrending = false,
+                            isOnline = true,
+                            avatarUrl = p.avatarUrl,
+                            equippedFrameId = p.frameId
+                        )
+                    }
                 if (user == null) {
                     LaunchedEffect(Unit) { navController.popBackStack() }
                     return@composable
@@ -2434,16 +2570,7 @@ fun AuraNavGraph(
                 if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
                     navigateTopTab(Screen.Profile.route)
                 } else {
-                    val discoverMatch = DiscoverCatalog.findUserById(freshTarget.userId)
-                    if (discoverMatch != null) {
-                        navController.navigate(Screen.UserProfileRoute.createRoute(discoverMatch.id))
-                    } else {
-                        Toast.makeText(
-                            context,
-                            "${freshTarget.name} (UID: ${freshTarget.uid})",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
+                    navController.navigate(Screen.UserProfileRoute.createRoute(freshTarget.userId))
                 }
             },
             onSendMessage = {
@@ -2967,6 +3094,19 @@ fun AuraNavGraph(
                         gift = gift,
                         count = 1,
                         recipientName = targetLabel
+                    )
+                    FirebaseRoomRepository.recordGiftRankingStats(
+                        context = context,
+                        roomId = activeRoomSession?.room?.id,
+                        senderUid = currentProfile.uid.ifBlank { "1001" },
+                        senderName = senderName,
+                        senderAvatarUrl = currentProfile.avatarUrl,
+                        senderFrameId = currentProfile.equippedFrameId,
+                        senderLevel = currentProfile.level,
+                        senderWealthXp = (currentProfile.wealthXp + totalCost).toLong(),
+                        recipientNetworkIds = recipients.map { it.userId },
+                        totalDiamonds = totalCost.toLong(),
+                        perRecipientDiamonds = gift.priceDiamonds.toLong()
                     )
 
                     val now = System.nanoTime()

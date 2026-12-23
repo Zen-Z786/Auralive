@@ -133,13 +133,15 @@ fun HomeScreen(
             }
             .sortedWith(
                 compareByDescending<LiveRoom> { it.isLive }
-                    .thenByDescending {
-                        if (it.isLive) {
-                            RoomCatalog.parseListenerCount(it.listenerCount).coerceAtLeast(1L)
+                    .thenByDescending { room ->
+                        if (room.isLive) {
+                            val activeUsers = RoomCatalog.parseListenerCount(room.listenerCount).coerceAtLeast(1L)
+                            (activeUsers * 100L) + room.giftScoreToday + (room.giftScoreTotal / 10L)
                         } else {
                             0L
                         }
                     }
+                    .thenByDescending { it.giftScoreTotal }
                     .thenByDescending { it.isUserCreated }
             )
     }

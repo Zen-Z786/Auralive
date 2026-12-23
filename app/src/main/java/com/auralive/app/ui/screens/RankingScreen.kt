@@ -61,6 +61,8 @@ import com.auralive.app.data.DiscoverCatalog
 import java.io.File
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
+import com.auralive.app.data.FirebaseFamilyRankRecord
+import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RankedEntry
@@ -88,6 +90,8 @@ fun RankingScreen(
     familyState: FamilyState?,
     giftScoreBoosts: Map<String, Long>,
     myGiftActivityScore: Long,
+    remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
+    remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList(),
     onBack: () -> Unit,
     onUserClick: (DiscoverUser) -> Unit,
     onOwnProfileClick: () -> Unit,
@@ -109,7 +113,9 @@ fun RankingScreen(
         currentProfile,
         familyState,
         giftScoreBoosts,
-        myGiftActivityScore
+        myGiftActivityScore,
+        remoteUsers,
+        remoteFamilies
     ) {
         DiscoverCatalog.computeLeaderboard(
             option = option,
@@ -118,7 +124,9 @@ fun RankingScreen(
             currentProfile = currentProfile,
             familyState = familyState,
             giftScoreBoosts = giftScoreBoosts,
-            myGiftActivityScore = myGiftActivityScore
+            myGiftActivityScore = myGiftActivityScore,
+            remoteUsers = remoteUsers,
+            remoteFamilies = remoteFamilies
         )
     }
 
@@ -438,13 +446,18 @@ private fun PodiumSpotCard(
                     frameColors = entry.frameColors
                 )
             } else {
+                val entryFrame = ProfileStoreData.frameAssetForId(entry.equippedFrameId)
+                    ?: if (entry.isCurrentUser) myFrameAssetName else null
+                val entryAvatar = entry.avatarUrl.ifBlank {
+                    if (entry.isCurrentUser) myAvatarUrl.orEmpty() else ""
+                }
                 GradientRingAvatar(
                     name = entry.title,
                     avatarIndex = entry.avatarIndex,
                     size = avatarSize,
                     frameColors = entry.frameColors,
-                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null,
-                    avatarUrl = if (entry.isCurrentUser) myAvatarUrl else null
+                    frameAssetName = entryFrame,
+                    avatarUrl = entryAvatar
                 )
             }
             Box(
@@ -578,13 +591,18 @@ private fun RankingListRow(
                     frameColors = entry.frameColors
                 )
             } else {
+                val entryFrame = ProfileStoreData.frameAssetForId(entry.equippedFrameId)
+                    ?: if (entry.isCurrentUser) myFrameAssetName else null
+                val entryAvatar = entry.avatarUrl.ifBlank {
+                    if (entry.isCurrentUser) myAvatarUrl.orEmpty() else ""
+                }
                 GradientRingAvatar(
                     name = entry.title,
                     avatarIndex = entry.avatarIndex,
                     size = 48.dp,
                     frameColors = entry.frameColors,
-                    frameAssetName = if (entry.isCurrentUser) myFrameAssetName else null,
-                    avatarUrl = if (entry.isCurrentUser) myAvatarUrl else null
+                    frameAssetName = entryFrame,
+                    avatarUrl = entryAvatar
                 )
             }
 

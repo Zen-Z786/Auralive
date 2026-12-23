@@ -1244,6 +1244,10 @@ class UserPreferences(private val context: Context) {
                     put("isPrivateRoom", r.isPrivateRoom)
                     put("hostFrameId", r.hostFrameId ?: "")
                     put("wallpaperUrl", r.wallpaperUrl)
+                    put("giftScoreTotal", r.giftScoreTotal)
+                    put("giftScoreToday", r.giftScoreToday)
+                    put("giftScoreWeek", r.giftScoreWeek)
+                    put("giftScoreMonth", r.giftScoreMonth)
                 }
             )
         }
@@ -1286,7 +1290,11 @@ class UserPreferences(private val context: Context) {
                             micPermission = o.optString("micPermission", "Everyone"),
                             isPrivateRoom = o.optBoolean("isPrivateRoom", false),
                             hostFrameId = o.optString("hostFrameId", "").ifBlank { null },
-                            wallpaperUrl = o.optString("wallpaperUrl", "")
+                            wallpaperUrl = o.optString("wallpaperUrl", ""),
+                            giftScoreTotal = o.optLong("giftScoreTotal", 0L),
+                            giftScoreToday = o.optLong("giftScoreToday", 0L),
+                            giftScoreWeek = o.optLong("giftScoreWeek", 0L),
+                            giftScoreMonth = o.optLong("giftScoreMonth", 0L)
                         )
                     )
                 }

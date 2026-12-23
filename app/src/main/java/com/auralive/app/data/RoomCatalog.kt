@@ -47,7 +47,11 @@ data class LiveRoom(
     val activeMusicArtist: String = "",
     val isMusicActive: Boolean = false,
     val musicStartedBy: String = "",
-    val wallpaperUrl: String = ""
+    val wallpaperUrl: String = "",
+    val giftScoreTotal: Long = 0L,
+    val giftScoreToday: Long = 0L,
+    val giftScoreWeek: Long = 0L,
+    val giftScoreMonth: Long = 0L
 )
 
 data class DiscoverUser(
@@ -60,7 +64,9 @@ data class DiscoverUser(
     val followingCount: Int,
     val avatarIndex: Int,
     val isTrending: Boolean,
-    val isOnline: Boolean
+    val isOnline: Boolean,
+    val avatarUrl: String = "",
+    val equippedFrameId: String? = null
 )
 
 data class ChatMessage(

@@ -105,6 +105,8 @@ import androidx.compose.ui.unit.sp
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
+import com.auralive.app.data.FirebaseFamilyRankRecord
+import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.MomentGiftItem
 import com.auralive.app.data.MomentPost
@@ -147,6 +149,8 @@ fun DiscoverScreen(
     familyState: FamilyState? = null,
     giftScoreBoosts: Map<String, Long> = emptyMap(),
     myGiftActivityScore: Long = 0L,
+    remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
+    remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList(),
     followedUserIds: Set<String>,
     listState: LazyListState,
     unreadMessagesCount: Int,
@@ -192,7 +196,9 @@ fun DiscoverScreen(
         currentProfile,
         familyState,
         giftScoreBoosts,
-        myGiftActivityScore
+        myGiftActivityScore,
+        remoteUsers,
+        remoteFamilies
     ) {
         DiscoverCatalog.options.associate { option ->
             val board = DiscoverCatalog.computeLeaderboard(
@@ -202,7 +208,9 @@ fun DiscoverScreen(
                 currentProfile = currentProfile,
                 familyState = familyState,
                 giftScoreBoosts = giftScoreBoosts,
-                myGiftActivityScore = myGiftActivityScore
+                myGiftActivityScore = myGiftActivityScore,
+                remoteUsers = remoteUsers,
+                remoteFamilies = remoteFamilies
             )
             option.id to board.entries.take(3)
         }
@@ -760,6 +768,8 @@ private fun RankingShowcaseCard(
                                 name = rankTwo.title,
                                 avatarIndex = rankTwo.avatarIndex,
                                 size = 30.dp,
+                                avatarUrl = rankTwo.avatarUrl,
+                                frameAssetName = ProfileStoreData.frameAssetForId(rankTwo.equippedFrameId),
                                 photoBorderWidth = 1.5.dp,
                                 photoBorderColor = Color(0xFFE2E8F0)
                             )
@@ -775,6 +785,8 @@ private fun RankingShowcaseCard(
                                     name = rankOne.title,
                                     avatarIndex = rankOne.avatarIndex,
                                     size = 38.dp,
+                                    avatarUrl = rankOne.avatarUrl,
+                                    frameAssetName = ProfileStoreData.frameAssetForId(rankOne.equippedFrameId),
                                     photoBorderWidth = 2.dp,
                                     photoBorderColor = Color(0xFFFACC15)
                                 )
@@ -792,6 +804,8 @@ private fun RankingShowcaseCard(
                                 name = rankThree.title,
                                 avatarIndex = rankThree.avatarIndex,
                                 size = 30.dp,
+                                avatarUrl = rankThree.avatarUrl,
+                                frameAssetName = ProfileStoreData.frameAssetForId(rankThree.equippedFrameId),
                                 photoBorderWidth = 1.5.dp,
                                 photoBorderColor = Color(0xFFFB923C)
                             )
