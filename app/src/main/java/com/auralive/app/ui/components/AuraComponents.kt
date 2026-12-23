@@ -35,7 +35,10 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -637,15 +640,51 @@ fun ShopItemVisualPreview(
             }
             com.auralive.app.data.ShopCategory.ENTRY -> {
                 val asset = frameAssetName?.trim().orEmpty()
-                if (asset.isNotEmpty() && asset.endsWith(".svga", ignoreCase = true)) {
-                    SvgaFrameView(svgaSource = asset, modifier = Modifier.size(92.dp))
-                } else if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
-                    AsyncImage(
-                        model = asset,
-                        contentDescription = previewLabel,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(92.dp)
-                    )
+                var playingEntry by remember(asset) { mutableStateOf(false) }
+                if (asset.isNotEmpty()) {
+                    val isMp4 = asset.endsWith(".mp4", ignoreCase = true) ||
+                        asset.endsWith(".webm", ignoreCase = true)
+                    Box(
+                        modifier = Modifier
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { playingEntry = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (playingEntry) {
+                            if (isMp4) {
+                                Mp4GiftTexturePlayer(
+                                    mp4Source = asset,
+                                    fallbackEmoji = emoji,
+                                    modifier = Modifier.fillMaxSize(),
+                                    onFinished = { playingEntry = false }
+                                )
+                            } else {
+                                SvgaFrameView(
+                                    svgaSource = asset,
+                                    loops = 1,
+                                    onFinished = { playingEntry = false },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        } else {
+                            Text(text = emoji, fontSize = 34.sp)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .size(22.dp)
+                                    .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                androidx.compose.material3.Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play entry preview",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                        }
+                    }
                 } else {
                     Box(
                         modifier = Modifier

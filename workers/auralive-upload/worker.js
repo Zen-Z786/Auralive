@@ -192,30 +192,66 @@ function parseCatalogFilename(baseName, defaultPrice) {
   };
 }
 
+/** Resolves an existing top-level folder regardless of its exact casing (Wallpapers vs wallpapers). */
+async function findTopLevelPrefixes(env, baseName) {
+  const top = await env.MEDIA_BUCKET.list({ delimiter: "/", limit: 1000 });
+  const target = baseName.toLowerCase().replace(/\/+$/, "");
+  const matches = (top.delimitedPrefixes || []).filter(
+    (prefix) => prefix.replace(/\/+$/, "").toLowerCase() === target
+  );
+  return matches.length > 0 ? matches : [`${target}/`];
+}
+
+async function listObjectsByPrefix(env, prefix) {
+  const out = [];
+  let cursor;
+  let truncated = true;
+  let safety = 0;
+  while (truncated && safety < 10) {
+    safety += 1;
+    const listed = await env.MEDIA_BUCKET.list({
+      prefix,
+      ...(cursor ? { cursor } : {}),
+      limit: 500
+    });
+    for (const obj of (listed.objects || [])) out.push(obj);
+    truncated = !!listed.truncated;
+    cursor = listed.cursor;
+  }
+  return out;
+}
+
 async function handleListCatalog(env, url) {
   if (!env.MEDIA_BUCKET) {
     return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
   }
+  const requestedCategory = (url.searchParams.get("category") || "").trim().toLowerCase();
+  const wantHidden = url.searchParams.get("hidden") === "1";
   const publicItems = [];
   const hiddenItems = [];
-  let cursor;
-  let truncated = true;
-  let safety = 0;
+  const seenKeys = new Set();
 
-  while (truncated && safety < 10) {
-    safety += 1;
-    const listed = await env.MEDIA_BUCKET.list({
-      ...(cursor ? { cursor } : {}),
-      limit: 500
-    });
-    for (const obj of (listed.objects || [])) {
+  // Scan only the known cosmetic top-level folders (never the whole bucket),
+  // so a wallpaper can never leak into the chat-bubble section or vice versa.
+  const top = await env.MEDIA_BUCKET.list({ delimiter: "/", limit: 1000 });
+  const cosmeticPrefixes = (top.delimitedPrefixes || []).filter(
+    (prefix) => classifyCatalogPrefix(prefix + "file") !== null
+  );
+
+  for (const prefix of cosmeticPrefixes) {
+    const objects = await listObjectsByPrefix(env, prefix);
+    for (const obj of objects) {
       const key = obj.key || "";
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
       const baseName = key.split("/").pop() || "";
       if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
         continue;
       }
       const meta = classifyCatalogPrefix(key);
       if (!meta) continue;
+      if (requestedCategory && meta.category !== requestedCategory) continue;
+      if (!wantHidden && meta.hidden) continue;
       const mediaType = inferMediaKindFromKey(key);
       if (!mediaType) continue;
 
@@ -226,6 +262,7 @@ async function handleListCatalog(env, url) {
         key,
         name: parsed.name,
         category: meta.category,
+        folder: key.split("/")[0],
         priceDiamonds: meta.hidden ? 0 : parsed.priceDiamonds,
         mediaType,
         hidden: meta.hidden,
@@ -239,8 +276,6 @@ async function handleListCatalog(env, url) {
         publicItems.push(entry);
       }
     }
-    truncated = !!listed.truncated;
-    cursor = listed.cursor;
   }
 
   publicItems.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
@@ -264,44 +299,45 @@ async function handleListWallpapers(env, url) {
   const videoExtRe = /\.(mp4|webm|mov|m4v)$/i;
   const mediaExtRe = /\.(webp|png|jpe?g|avif|mp4|webm|mov|m4v)$/i;
   const items = [];
-  let cursor;
-  let truncated = true;
-  let safety = 0;
-  while (truncated && safety < 10) {
-    safety += 1;
-    const listed = await env.MEDIA_BUCKET.list({
-      ...(cursor ? { cursor } : {}),
-      limit: 500
+  // ONLY the wallpapers folder: frames, bubbles, entries, patti or user uploads never appear here.
+  const wallpaperPrefixes = await findTopLevelPrefixes(env, "wallpapers");
+  const objects = [];
+  for (const prefix of wallpaperPrefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const isImage = imageExtRe.test(key);
+    const isVideo = videoExtRe.test(key);
+    if (!isImage && !isVideo) continue;
+    const baseName = key.split("/").pop() || key;
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) continue;
+    const withoutExt = baseName.replace(mediaExtRe, "");
+    const priceMatch = withoutExt.match(/^(.*?)[_-](\d+)$/);
+    const cleanTitle = (priceMatch ? priceMatch[1] : withoutExt)
+      .replace(/[_-]+/g, " ")
+      .trim() || "Wallpaper";
+    const listedPrice = priceMatch ? parseInt(priceMatch[2], 10) : NaN;
+    items.push({
+      key,
+      category: "wallpaper",
+      folder: "wallpapers",
+      name: cleanTitle,
+      fileName: baseName,
+      // Video wallpapers are paid: price comes from the trailing number in the file name, default 400.
+      priceDiamonds: isVideo ? (Number.isFinite(listedPrice) ? listedPrice : 400) : 0,
+      isPaid: isVideo,
+      mediaType: isVideo ? "video" : "image",
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
     });
-    for (const obj of (listed.objects || [])) {
-      const key = obj.key || "";
-      const isImage = imageExtRe.test(key);
-      const isVideo = videoExtRe.test(key);
-      if (!isImage && !isVideo) continue;
-      // Include anything inside wallpapers/ or any non-user-folder media uploaded to bucket root
-      if (key.startsWith("wallpapers/") || !key.startsWith("users/")) {
-        const baseName = key.split("/").pop() || key;
-        const cleanTitle = baseName
-          .replace(mediaExtRe, "")
-          .replace(/[_-]+/g, " ")
-          .trim() || "Wallpaper";
-        items.push({
-          key,
-          name: cleanTitle,
-          mediaType: isVideo ? "video" : "image",
-          size: obj.size || 0,
-          uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
-          url: publicUrlFor(url, env, key)
-        });
-      }
-    }
-    truncated = !!listed.truncated;
-    cursor = listed.cursor;
   }
   items.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
   return jsonResponse({
     ok: true,
     bucket: "auralive-media",
+    folder: "wallpapers/",
     count: items.length,
     wallpapers: items
   });
@@ -312,43 +348,35 @@ async function handleListEmojis(env, url) {
     return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
   }
   const items = [];
-  let cursor;
-  let truncated = true;
-  let safety = 0;
-  while (truncated && safety < 10) {
-    safety += 1;
-    const listed = await env.MEDIA_BUCKET.list({
-      prefix: "emoji/",
-      ...(cursor ? { cursor } : {}),
-      limit: 500
-    });
-    for (const obj of (listed.objects || [])) {
-      const key = obj.key || "";
-      const baseName = key.split("/").pop() || "";
-      if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
-        continue;
-      }
-      const lower = key.toLowerCase();
-      let mediaType = "";
-      if (lower.endsWith(".svga")) mediaType = "svga";
-      else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
-      if (!mediaType) continue;
-      const cleanTitle = baseName
-        .replace(/\.[^.]+$/, "")
-        .replace(/[_-]+/g, " ")
-        .trim() || "Emoji";
-      items.push({
-        id: `r2_emoji_${baseName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
-        key,
-        name: cleanTitle,
-        mediaType,
-        size: obj.size || 0,
-        uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
-        url: publicUrlFor(url, env, key)
-      });
+  const emojiPrefixes = await findTopLevelPrefixes(env, "emoji");
+  const objects = [];
+  for (const prefix of emojiPrefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
     }
-    truncated = !!listed.truncated;
-    cursor = listed.cursor;
+    const lower = key.toLowerCase();
+    let mediaType = "";
+    if (lower.endsWith(".svga")) mediaType = "svga";
+    else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
+    if (!mediaType) continue;
+    const cleanTitle = baseName
+      .replace(/\.[^.]+$/, "")
+      .replace(/[_-]+/g, " ")
+      .trim() || "Emoji";
+    items.push({
+      id: `r2_emoji_${baseName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+      key,
+      name: cleanTitle,
+      mediaType,
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
   }
   items.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
   return jsonResponse({

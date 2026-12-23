@@ -113,6 +113,15 @@ interface VoiceEngine {
     fun setBroadcasterRole(enabled: Boolean)
     fun setMicEnabled(enabled: Boolean)
     fun setSpeakerEnabled(enabled: Boolean)
+
+    /** Publishes a local music file into the Agora channel (everyone hears it). */
+    fun startAudioMixing(filePath: String, loop: Boolean = false): Boolean
+    fun pauseAudioMixing()
+    fun resumeAudioMixing()
+    fun stopAudioMixing()
+    fun setAudioMixingVolume(volumePercent: Int)
+    fun setVoicePlaybackVolume(volumePercent: Int)
+
     fun updateParticipantUidMap(
         uidToParticipantId: Map<Int, String>,
         micOnByParticipantId: Map<String, Boolean> = emptyMap()
@@ -436,6 +445,41 @@ class AgoraVoiceEngine(
                 engine.setEnableSpeakerphone(true)
             }
         }
+    }
+
+    override fun startAudioMixing(filePath: String, loop: Boolean): Boolean {
+        val engine = rtcEngine ?: return false
+        if (filePath.isBlank()) return false
+        return runCatching {
+            engine.stopAudioMixing()
+            // loopback=false publishes the mix to all channel users; cycle -1 = loop, 1 = once.
+            engine.startAudioMixing(filePath, false, if (loop) -1 else 1, 0) == 0
+        }.getOrDefault(false)
+    }
+
+    override fun pauseAudioMixing() {
+        runCatching { rtcEngine?.pauseAudioMixing() }
+    }
+
+    override fun resumeAudioMixing() {
+        runCatching { rtcEngine?.resumeAudioMixing() }
+    }
+
+    override fun stopAudioMixing() {
+        runCatching { rtcEngine?.stopAudioMixing() }
+    }
+
+    override fun setAudioMixingVolume(volumePercent: Int) {
+        val volume = volumePercent.coerceIn(0, 100)
+        runCatching {
+            rtcEngine?.adjustAudioMixingVolume(volume)
+            rtcEngine?.adjustAudioMixingPublishVolume(volume)
+        }
+    }
+
+    override fun setVoicePlaybackVolume(volumePercent: Int) {
+        val volume = volumePercent.coerceIn(0, 400)
+        runCatching { rtcEngine?.adjustPlaybackSignalVolume(volume) }
     }
 
     override fun updateParticipantUidMap(

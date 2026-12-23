@@ -2,10 +2,9 @@ package com.auralive.app.audio
 
 import android.content.ContentUris
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.MediaPlayer
 import android.net.Uri
 import android.provider.MediaStore
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,8 +40,6 @@ class RoomMusicPlayer(
     private val _isLoadingSongs = MutableStateFlow(false)
     val isLoadingSongs: StateFlow<Boolean> = _isLoadingSongs.asStateFlow()
 
-    private var mediaPlayer: MediaPlayer? = null
-
     fun loadDeviceSongs() {
         scope.launch {
             _isLoadingSongs.value = true
@@ -54,55 +51,37 @@ class RoomMusicPlayer(
         }
     }
 
+    /**
+     * Selects the song for room playback. The actual audio is published into the Agora
+     * channel by [VoiceEngine.startAudioMixing], never by a local-only MediaPlayer.
+     */
     fun playSong(song: LocalSong) {
-        releasePlayer()
         _currentSong.value = song
-        _isPlaying.value = false
-
-        try {
-            val player = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .build()
-                )
-                setDataSource(context, song.uri)
-                setVolume(_volume.value, _volume.value)
-                setOnPreparedListener { mp ->
-                    mp.start()
-                    _isPlaying.value = true
-                }
-                setOnCompletionListener {
-                    playNext()
-                }
-                setOnErrorListener { _, _, _ ->
-                    _isPlaying.value = false
-                    true
-                }
-                prepareAsync()
-            }
-            mediaPlayer = player
-        } catch (_: Exception) {
-            _isPlaying.value = false
-        }
+        _isPlaying.value = true
     }
 
     fun togglePlayPause() {
-        val player = mediaPlayer ?: run {
-            _currentSong.value?.let { playSong(it) }
-            return
-        }
+        val song = _currentSong.value
+        if (song == null) return
+        _isPlaying.value = !_isPlaying.value
+    }
+
+    /** Copies a MediaStore/content song into app cache so Agora can read an absolute path. */
+    suspend fun localFilePathFor(song: LocalSong): String? = withContext(Dispatchers.IO) {
         try {
-            if (player.isPlaying) {
-                player.pause()
-                _isPlaying.value = false
-            } else {
-                player.start()
-                _isPlaying.value = true
+            val ext = context.contentResolver.getType(song.uri)?.substringAfterLast('/') ?: "mp3"
+            val dir = File(context.cacheDir, "room_music").apply { mkdirs() }
+            val outFile = File(dir, "${song.id}.$ext")
+            if (outFile.exists() && outFile.length() > 0L) return@withContext outFile.absolutePath
+            val input = context.contentResolver.openInputStream(song.uri) ?: return@withContext null
+            input.use { inStream ->
+                outFile.outputStream().use { outStream ->
+                    inStream.copyTo(outStream)
+                }
             }
+            outFile.absolutePath
         } catch (_: Exception) {
-            _isPlaying.value = false
+            null
         }
     }
 
@@ -133,30 +112,12 @@ class RoomMusicPlayer(
     }
 
     fun setVolume(newVolume: Float) {
-        val clamped = newVolume.coerceIn(0f, 1f)
-        _volume.value = clamped
-        try {
-            mediaPlayer?.setVolume(clamped, clamped)
-        } catch (_: Exception) {
-        }
+        _volume.value = newVolume.coerceIn(0f, 1f)
     }
 
     fun stopAndClear() {
-        releasePlayer()
         _currentSong.value = null
         _isPlaying.value = false
-    }
-
-    private fun releasePlayer() {
-        try {
-            mediaPlayer?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            mediaPlayer?.release()
-        } catch (_: Exception) {
-        }
-        mediaPlayer = null
     }
 
     private fun queryDeviceSongs(): List<LocalSong> {

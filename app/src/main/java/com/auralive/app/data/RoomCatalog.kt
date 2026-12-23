@@ -47,6 +47,7 @@ data class LiveRoom(
     val activeMusicArtist: String = "",
     val isMusicActive: Boolean = false,
     val musicStartedBy: String = "",
+    val musicStartedByUid: String = "",
     val wallpaperUrl: String = "",
     val memberCount: Int = 0,
     val createdAt: Long = 0L,
@@ -86,7 +87,10 @@ data class ChatThread(
     val isOnline: Boolean,
     val unreadCount: Int,
     val lastTimeLabel: String,
-    val messages: List<ChatMessage>
+    val messages: List<ChatMessage>,
+    val avatarUrl: String = "",
+    val lastTimestamp: Long = 0L,
+    val lastMessageText: String = ""
 )
 
 object RoomCatalog {

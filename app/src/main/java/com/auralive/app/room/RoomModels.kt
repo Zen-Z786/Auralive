@@ -45,6 +45,23 @@ data class RoomChatMessage(
     val bubbleId: String? = null
 )
 
+data class RoomEntryEvent(
+    val id: String,
+    val roomId: String,
+    val userId: String,
+    val userName: String,
+    val username: String = "",
+    val numericUid: String = "",
+    val avatarUrl: String = "",
+    val avatarIndex: Int = 0,
+    val frameId: String? = null,
+    val giftPattiUrl: String? = null,
+    val entryUrl: String? = null,
+    val entryMediaType: String? = null,
+    val level: Int = 1,
+    val createdAt: Long = 0L
+)
+
 data class RoomGiftBannerEvent(
     val id: String,
     val roomId: String,
@@ -86,6 +103,7 @@ data class RoomSessionState(
     val savedMembers: List<RoomParticipant> = emptyList(),
     val entryBannerQueue: List<RoomEntryBannerEvent> = emptyList(),
     val giftBanners: List<RoomGiftBannerEvent> = emptyList(),
+    val entryEvents: List<RoomEntryEvent> = emptyList(),
     val isMinimized: Boolean = false
 ) {
     val totalPeopleCount: Int

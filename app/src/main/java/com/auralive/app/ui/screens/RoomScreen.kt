@@ -189,6 +189,7 @@ import com.auralive.app.ui.components.AuraSvgaParser
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.EmojiProfileOverlay
 import com.auralive.app.ui.components.FlyGiftBurst
+import com.auralive.app.ui.components.RoomEntryFullscreenOverlay
 import com.auralive.app.ui.components.GiftFlyOverlay
 import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
@@ -256,12 +257,16 @@ fun RoomScreen(
     onNextMusic: () -> Unit,
     onHideMusicBar: () -> Unit,
     onMusicVolumeChange: (Float) -> Unit,
+    onVoiceVolumeChange: (Float) -> Unit = {},
     onOpenRoomEdit: () -> Unit,
     onOpenSettings: () -> Unit,
     onMinimizeRoom: () -> Unit,
     onLeaveRoom: () -> Unit,
     onClearRoomChat: () -> Unit = {},
     onSelectWallpaper: (String) -> Unit = {},
+    ownedWallpaperIds: Set<String> = emptySet(),
+    myDiamonds: Int = 0,
+    onBuyWallpaper: (RoomWallpaper) -> Unit = {},
     onConsumeEntryBanner: (Long) -> Unit = {},
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
@@ -287,6 +292,8 @@ fun RoomScreen(
     val chatFocusRequester = remember { FocusRequester() }
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
+    var voiceVolume by remember { mutableStateOf(1f) }
+    var playedEntryEventIds by remember(session.room.id) { mutableStateOf<Set<String>>(emptySet()) }
     var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showEmojiSheet by remember { mutableStateOf(false) }
@@ -639,8 +646,10 @@ fun RoomScreen(
                 val roomMusicArtist = currentSong?.artist ?: room.activeMusicArtist
                 val hasActiveMusic = roomMusicTitle.isNotBlank()
                 val cleanArtist = roomMusicArtist.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
+                val musicStarter = room.musicStartedBy.trim()
                 val slidingMusicLabel = if (hasActiveMusic) {
-                    if (cleanArtist.isNotBlank()) "$roomMusicTitle - $cleanArtist" else roomMusicTitle
+                    val base = if (cleanArtist.isNotBlank()) "$roomMusicTitle - $cleanArtist" else roomMusicTitle
+                    if (musicStarter.isNotBlank()) "$base • $musicStarter" else base
                 } else {
                     ""
                 }
@@ -1042,6 +1051,41 @@ fun RoomScreen(
                                 color = colors.textSecondary
                             )
                         }
+                        // Separate control for people's voices vs the music track.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "Voice Volume",
+                                tint = colors.accentCyan,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Slider(
+                                value = voiceVolume,
+                                onValueChange = { vol ->
+                                    voiceVolume = vol
+                                    onVoiceVolumeChange(vol)
+                                },
+                                valueRange = 0f..1f,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(26.dp),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = colors.accentCyan,
+                                    activeTrackColor = colors.accentCyan,
+                                    inactiveTrackColor = colors.cardBorder
+                                )
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "${(voiceVolume * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.textSecondary
+                            )
+                        }
                     }
                 }
             }
@@ -1243,6 +1287,22 @@ fun RoomScreen(
                     .zIndex(18f)
             )
         }
+
+        // Entry effect queue: ek ke baad ek, ek hi baar per user entry.
+        val activeEntryEvent = session.entryEvents.firstOrNull { it.id !in playedEntryEventIds }
+        if (activeEntryEvent != null) {
+            key(activeEntryEvent.id) {
+                RoomEntryFullscreenOverlay(
+                    event = activeEntryEvent,
+                    onFinished = {
+                        playedEntryEventIds = playedEntryEventIds + activeEntryEvent.id
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(30f)
+                )
+            }
+        }
     }
 
     if (showEmojiSheet) {
@@ -1334,6 +1394,9 @@ fun RoomScreen(
     if (showWallpaperSheet) {
         RoomWallpaperSheet(
             currentWallpaperUrl = session.room.wallpaperUrl,
+            ownedWallpaperIds = ownedWallpaperIds,
+            myDiamonds = myDiamonds,
+            onBuyWallpaper = onBuyWallpaper,
             onSelectWallpaper = { url ->
                 showWallpaperSheet = false
                 onSelectWallpaper(url)
@@ -2779,6 +2842,9 @@ private fun RoomControlIconButton(
 @Composable
 private fun RoomWallpaperSheet(
     currentWallpaperUrl: String,
+    ownedWallpaperIds: Set<String>,
+    myDiamonds: Int,
+    onBuyWallpaper: (RoomWallpaper) -> Unit,
     onSelectWallpaper: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2786,6 +2852,8 @@ private fun RoomWallpaperSheet(
     var wallpapers by remember { mutableStateOf<List<RoomWallpaper>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var reloadTick by remember { mutableIntStateOf(0) }
+    var previewWallpaper by remember { mutableStateOf<RoomWallpaper?>(null) }
+    val ownedIds = ownedWallpaperIds
 
     LaunchedEffect(reloadTick) {
         isLoading = true
@@ -2871,11 +2939,24 @@ private fun RoomWallpaperSheet(
                 items(wallpapers, key = { it.key }) { wp ->
                     val isSelected = currentWallpaperUrl.trim() == wp.url.trim()
                     val displayName = wp.name.substringBeforeLast('.').ifBlank { wp.name }
+                    val isOwned = !wp.isPaid || ownedIds.contains(wp.itemId) || isSelected
                     WallpaperOptionCard(
                         title = displayName,
                         isSelected = isSelected,
                         isVideo = wp.isVideo,
-                        onClick = { onSelectWallpaper(wp.url) }
+                        badgeLabel = when {
+                            !wp.isPaid -> null
+                            isOwned -> appStr("OWNED", "आपका")
+                            else -> appStr("PAID", "पेड")
+                        },
+                        priceDiamonds = if (wp.isPaid && !isOwned) wp.priceDiamonds else 0,
+                        onClick = {
+                            if (isOwned) {
+                                onSelectWallpaper(wp.url)
+                            } else {
+                                previewWallpaper = wp
+                            }
+                        }
                     ) {
                         if (wp.isVideo) {
                             VideoWallpaperThumbPreview(
@@ -2908,6 +2989,108 @@ private fun RoomWallpaperSheet(
 
             Spacer(modifier = Modifier.height(18.dp))
         }
+    }
+
+    val preview = previewWallpaper
+    if (preview != null) {
+        val previewOwned = ownedIds.contains(preview.itemId) ||
+            currentWallpaperUrl.trim() == preview.url.trim()
+        AlertDialog(
+            onDismissRequest = { previewWallpaper = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = preview.name,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(200.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                    ) {
+                        if (preview.isVideo) {
+                            VideoWallpaperThumbPreview(
+                                videoUrl = preview.url,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            AsyncImage(
+                                model = preview.url,
+                                contentDescription = preview.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Diamond,
+                            contentDescription = null,
+                            tint = AuraCyan,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (previewOwned) {
+                                appStr("Owned", "आपका है")
+                            } else {
+                                "${preview.priceDiamonds} Diamonds"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary
+                        )
+                    }
+                    if (!previewOwned && myDiamonds < preview.priceDiamonds) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = appStr("Not enough Diamonds", "डायमंड कम हैं"),
+                            color = colors.error,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (previewOwned) {
+                            onSelectWallpaper(preview.url)
+                            previewWallpaper = null
+                        } else if (myDiamonds >= preview.priceDiamonds) {
+                            onBuyWallpaper(preview)
+                        } else {
+                            Toast.makeText(
+                                LocalContext.current,
+                                appStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                ) {
+                    Text(
+                        text = if (previewOwned) {
+                            appStr("Equip", "लगाएं")
+                        } else {
+                            appStr("Buy", "खरीदें") + " 💎${preview.priceDiamonds}"
+                        },
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { previewWallpaper = null }) {
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -3098,6 +3281,8 @@ private fun WallpaperOptionCard(
     title: String,
     isSelected: Boolean,
     isVideo: Boolean = false,
+    badgeLabel: String? = null,
+    priceDiamonds: Int = 0,
     onClick: () -> Unit,
     previewContent: @Composable () -> Unit
 ) {
@@ -3131,12 +3316,29 @@ private fun WallpaperOptionCard(
                     .border(0.8.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(50))
                     .padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
-                Text(
-                    text = "VIDEO",
-                    color = Color.White,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = badgeLabel ?: "VIDEO",
+                        color = if (badgeLabel == null) Color.White else SeatGoldSofa,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (priceDiamonds > 0) {
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.Diamond,
+                            contentDescription = null,
+                            tint = AuraCyan,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = priceDiamonds.toString(),
+                            color = Color.White,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
             }
         }
 

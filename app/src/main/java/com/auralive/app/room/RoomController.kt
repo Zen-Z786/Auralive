@@ -215,6 +215,29 @@ class RoomController(
             ) { snapshot ->
                 applyRealtimeSnapshot(snapshot)
             }
+            val equippedEntryItem = ProfileStoreData.shopItemById(currentUser.equippedEntryId)
+            val entryMediaUrl = equippedEntryItem?.frameAssetName?.trim().orEmpty().ifBlank { null }
+            val entryMediaType = when {
+                entryMediaUrl == null -> null
+                entryMediaUrl.endsWith(".mp4", true) || entryMediaUrl.endsWith(".webm", true) -> "mp4"
+                else -> "svga"
+            }
+            val entryEvent = RoomEntryEvent(
+                id = "entry_${authUid.ifBlank { myUid }}_${System.currentTimeMillis()}",
+                roomId = room.id,
+                userId = myNetworkId,
+                userName = myName,
+                username = myUsername,
+                numericUid = myUid,
+                avatarUrl = currentUser.avatarUrl,
+                avatarIndex = currentUser.avatarIndex,
+                frameId = currentUser.equippedFrameId,
+                giftPattiUrl = ProfileStoreData.shopItemById(currentUser.equippedGiftPattiId)?.frameAssetName,
+                entryUrl = entryMediaUrl,
+                entryMediaType = entryMediaType,
+                level = currentUser.level,
+                createdAt = System.currentTimeMillis()
+            )
             scope.launch {
                 FirebaseRoomRepository.joinRoomPresence(
                     context = appContext,
@@ -224,6 +247,9 @@ class RoomController(
                     entryEffectId = currentUser.equippedEntryId,
                     vipLevel = currentUser.vipLevel
                 )
+                FirebaseRoomRepository.pushEntryEvent(appContext, entryEvent)
+                // Entry animation ke baad hi chat me "entered the room" line aati hai.
+                delay(5200L)
                 FirebaseRoomRepository.pushRoomChatMessage(
                     context = appContext,
                     roomId = room.id,
@@ -833,6 +859,8 @@ class RoomController(
             val targetNetId = if (targetUserId == LOCAL_USER_ID) myNetworkId else targetUserId
             scope.launch {
                 FirebaseRoomRepository.kickUserRemote(appContext, current.room.id, targetNetId, targetSeatNum)
+                // Global block also prevents direct messages in both directions.
+                FirebaseRoomRepository.setUserBlockedRemote(appContext, targetNetId, true)
             }
         }
         return runtimeStr("${target.name} blocked", "${target.name} को ब्लॉक कर दिया")
@@ -1082,6 +1110,7 @@ class RoomController(
                 activeMusicArtist = remoteRoom.activeMusicArtist,
                 isMusicActive = remoteRoom.isMusicActive,
                 musicStartedBy = remoteRoom.musicStartedBy,
+                musicStartedByUid = remoteRoom.musicStartedByUid,
                 wallpaperUrl = remoteRoom.wallpaperUrl
             )
         )
@@ -1164,7 +1193,8 @@ class RoomController(
         title: String,
         artist: String,
         isPlaying: Boolean,
-        startedBy: String
+        startedBy: String,
+        startedByUid: String = ""
     ) {
         val current = _session.value ?: return
         _session.value = current.copy(
@@ -1172,7 +1202,8 @@ class RoomController(
                 activeMusicTitle = title,
                 activeMusicArtist = artist,
                 isMusicActive = isPlaying,
-                musicStartedBy = startedBy
+                musicStartedBy = startedBy,
+                musicStartedByUid = startedByUid
             )
         )
     }
@@ -1240,6 +1271,33 @@ class RoomController(
             }
         }
         return null
+    }
+
+    /** Public system-style notice (e.g. follow) saved to the room chat. */
+    fun postSystemNotice(text: String) {
+        val current = _session.value ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val sender = current.findParticipant(LOCAL_USER_ID)?.name?.ifBlank { null } ?: "User"
+        val notice = RoomChatMessage(
+            id = "sys_notice_${myNetworkId}_${System.currentTimeMillis()}_${System.nanoTime()}",
+            senderName = sender,
+            text = clean,
+            isSystem = true
+        )
+        _session.value = current.copy(messages = current.messages + notice)
+        if (appContext != null) {
+            scope.launch {
+                FirebaseRoomRepository.pushRoomChatMessage(
+                    context = appContext,
+                    roomId = current.room.id,
+                    senderNetworkId = myNetworkId,
+                    senderNumericUid = myNumericUid,
+                    senderPhotoUrl = myPhotoUrl,
+                    message = notice
+                )
+            }
+        }
     }
 
     fun sendRoomChat(text: String, senderName: String, bubbleId: String? = null) {
@@ -1531,7 +1589,9 @@ class RoomController(
             adminIds = mappedAdmins,
             blockedUsers = mappedBlocked,
             entryBannerQueue = current.entryBannerQueue + newEntryBanners,
-            giftBanners = snapshot.giftBanners
+            giftBanners = snapshot.giftBanners,
+            // Purane entry events kabhi replay na hon: sirf is room-session ke baad wale events.
+            entryEvents = snapshot.entryEvents.filter { it.createdAt >= enteredRoomAtMs - 1000L }
         )
         _session.value = next
         syncVoiceSpeakers(next)

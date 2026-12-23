@@ -110,7 +110,7 @@ fun GiftLaunchToStageOverlay(
     LaunchedEffect(launchGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
         )
         onArrived()
     }
@@ -205,7 +205,7 @@ fun GiftStageCenterPlayer(
         }
     } else {
         LaunchedEffect(stageGift.id) {
-            delay(1900L)
+            delay(900L)
             onCompleted(true)
         }
     }
@@ -305,7 +305,8 @@ fun GiftStageCenterPlayer(
 fun Mp4GiftTexturePlayer(
     mp4Source: String?,
     fallbackEmoji: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onFinished: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cleanSource = mp4Source?.trim().orEmpty()
@@ -385,8 +386,13 @@ fun Mp4GiftTexturePlayer(
                                     videoReady = true
                                     readyMp.start()
                                 }
+                                mp.setOnCompletionListener {
+                                    videoReady = false
+                                    onFinished?.invoke()
+                                }
                                 mp.setOnErrorListener { _, _, _ ->
                                     videoReady = false
+                                    onFinished?.invoke()
                                     true
                                 }
                                 mp.prepareAsync()
@@ -451,7 +457,7 @@ fun GiftFlyOverlay(
     LaunchedEffect(flyGift.id) {
         progress.animateTo(
             targetValue = 1f,
-            animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing)
+            animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
         )
         onArrived(flyGift.targetSeatNumbers)
     }

@@ -5,6 +5,7 @@ import android.telephony.TelephonyManager
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
+import com.auralive.app.room.RoomEntryEvent
 import com.auralive.app.room.RoomGiftBannerEvent
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
@@ -71,7 +72,8 @@ data class LiveRoomRealtimeSnapshot(
     val blockedUsers: List<RoomParticipant>,
     val kickedTimestamps: Map<String, Long>,
     val chatClearedAt: Long,
-    val giftBanners: List<RoomGiftBannerEvent> = emptyList()
+    val giftBanners: List<RoomGiftBannerEvent> = emptyList(),
+    val entryEvents: List<RoomEntryEvent> = emptyList()
 )
 
 data class FirebaseUserRankRecord(
@@ -138,6 +140,10 @@ object FirebaseRoomRepository {
     private const val COL_ROOM_STATS = "roomStats"
     private const val COL_RANK_STATS = "rankStats"
     private const val COL_FAMILIES = "families"
+    private const val COL_FOLLOWS = "follows"
+    private const val COL_CHATS = "chats"
+    private const val COL_USER_BLOCKS = "userBlocks"
+    private const val SUB_DM_MESSAGES = "messages"
 
     private const val SUB_SEATS = "seats"
     private const val SUB_AUDIENCE = "audience"
@@ -146,6 +152,7 @@ object FirebaseRoomRepository {
     private const val SUB_BLOCKED = "blocked"
     private const val SUB_KICKS = "kicks"
     private const val SUB_GIFT_BANNERS = "giftBanners"
+    private const val SUB_ENTRY_EVENTS = "entryEvents"
 
     private const val RTDB_PRESENCE = "roomLivePresence"
     private const val RTDB_GRANTS = "usersByUid"
@@ -496,6 +503,258 @@ object FirebaseRoomRepository {
         }
     }
 
+    /** Creates or removes a real follow relation in Firestore. */
+    suspend fun setFollowingRemote(
+        context: Context,
+        targetUid: String,
+        targetName: String,
+        follow: Boolean
+    ): Boolean {
+        val fs = getFirestore(context) ?: return false
+        val myUid = currentAuthUid()
+        if (myUid.isBlank() || targetUid.isBlank() || targetUid == myUid) return false
+        val docId = "${sanitizeKey(myUid)}_${sanitizeKey(targetUid)}"
+        val ref = fs.collection(COL_FOLLOWS).document(docId)
+        return try {
+            if (follow) {
+                ref.set(
+                    mapOf(
+                        "followerUid" to myUid,
+                        "followingUid" to targetUid,
+                        "followingName" to targetName,
+                        "createdAt" to System.currentTimeMillis()
+                    )
+                ).await()
+            } else {
+                ref.delete().await()
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun isFollowingRemote(context: Context, targetUid: String): Boolean {
+        val fs = getFirestore(context) ?: return false
+        val myUid = currentAuthUid()
+        if (myUid.isBlank() || targetUid.isBlank()) return false
+        return try {
+            fs.collection(COL_FOLLOWS)
+                .document("${sanitizeKey(myUid)}_${sanitizeKey(targetUid)}")
+                .get().await().exists()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Returns (followers, following) counted from the real follows collection. */
+    suspend fun fetchFollowCounts(context: Context, targetUid: String): Pair<Int, Int>? {
+        val fs = getFirestore(context) ?: return null
+        if (targetUid.isBlank()) return null
+        return try {
+            val followers = fs.collection(COL_FOLLOWS)
+                .whereEqualTo("followingUid", targetUid)
+                .get().await().size()
+            val following = fs.collection(COL_FOLLOWS)
+                .whereEqualTo("followerUid", targetUid)
+                .get().await().size()
+            followers to following
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // ---- Direct messages (Firebase, realtime across phones) ----
+
+    fun buildDirectChatId(uidA: String, uidB: String): String =
+        listOf(uidA, uidB).filter { it.isNotBlank() }.sorted().joinToString("_")
+
+    private fun timeLabel(ms: Long): String {
+        if (ms <= 0L) return ""
+        return SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(ms))
+    }
+
+    fun observeMyDirectChatThreads(
+        context: Context,
+        myUid: String,
+        onChanged: (List<ChatThread>) -> Unit
+    ): ListenerRegistration? {
+        val fs = getFirestore(context) ?: return null
+        if (myUid.isBlank()) return null
+        return try {
+            fs.collection(COL_CHATS)
+                .whereArrayContains("participants", myUid)
+                .addSnapshotListener { snap, _ ->
+                    if (snap == null) return@addSnapshotListener
+                    @Suppress("UNCHECKED_CAST")
+                    val threads = snap.documents.mapNotNull { doc ->
+                        val participants = (doc.get("participants") as? List<String>).orEmpty()
+                        val other = participants.firstOrNull { it != myUid } ?: return@mapNotNull null
+                        val names = (doc.get("participantNames") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
+                        val photos = (doc.get("participantPhotos") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
+                        val unread = (doc.get("unread") as? Map<String, Any>)?.get(myUid)?.toString()?.toIntOrNull() ?: 0
+                        val lastTs = doc.getLong("lastTimestamp") ?: 0L
+                        ChatThread(
+                            userId = other,
+                            userName = names[other].orEmpty().ifBlank { "User" },
+                            uid = "",
+                            avatarIndex = 0,
+                            isOnline = true,
+                            unreadCount = unread,
+                            lastTimeLabel = timeLabel(lastTs),
+                            messages = emptyList(),
+                            avatarUrl = photos[other].orEmpty(),
+                            lastTimestamp = lastTs,
+                            lastMessageText = doc.getString("lastMessage").orEmpty()
+                        )
+                    }.sortedByDescending { it.lastTimestamp }
+                    onChanged(threads)
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun observeDirectMessages(
+        context: Context,
+        myUid: String,
+        otherUid: String,
+        onChanged: (List<ChatMessage>) -> Unit
+    ): ListenerRegistration? {
+        val fs = getFirestore(context) ?: return null
+        if (myUid.isBlank() || otherUid.isBlank()) return null
+        val chatId = buildDirectChatId(myUid, otherUid)
+        val chatRef = fs.collection(COL_CHATS).document(chatId)
+        runCatching {
+            chatRef.update("unread.$myUid", 0)
+        }
+        return try {
+            chatRef.collection(SUB_DM_MESSAGES)
+                .orderBy("timestamp")
+                .addSnapshotListener { snap, _ ->
+                    if (snap == null) return@addSnapshotListener
+                    onChanged(
+                        snap.documents.takeLast(200).map { d ->
+                            val sender = d.getString("senderUid").orEmpty()
+                            ChatMessage(
+                                id = d.id,
+                                text = d.getString("text").orEmpty(),
+                                isFromMe = sender == myUid,
+                                timestampLabel = timeLabel(d.getLong("timestamp") ?: 0L)
+                            )
+                        }
+                    )
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun sendDirectMessage(
+        context: Context,
+        myUid: String,
+        myName: String,
+        myPhoto: String,
+        otherUid: String,
+        otherName: String,
+        text: String
+    ): Boolean {
+        val fs = getFirestore(context) ?: return false
+        val clean = text.trim()
+        if (myUid.isBlank() || otherUid.isBlank() || clean.isEmpty()) return false
+        if (isEitherUserBlocked(context, myUid, otherUid)) return false
+        val chatId = buildDirectChatId(myUid, otherUid)
+        val chatRef = fs.collection(COL_CHATS).document(chatId)
+        val now = System.currentTimeMillis()
+        return try {
+            chatRef.set(
+                mapOf(
+                    "participants" to listOf(myUid, otherUid).sorted(),
+                    "participantNames" to mapOf(myUid to myName, otherUid to otherName),
+                    "participantPhotos" to mapOf(myUid to myPhoto, otherUid to ""),
+                    "lastMessage" to clean,
+                    "lastSenderUid" to myUid,
+                    "lastTimestamp" to now
+                ),
+                SetOptions.merge()
+            ).await()
+            chatRef.collection(SUB_DM_MESSAGES).document("${now}_${myUid.take(8)}").set(
+                mapOf(
+                    "senderUid" to myUid,
+                    "senderName" to myName,
+                    "text" to clean,
+                    "timestamp" to now
+                )
+            ).await()
+            chatRef.update(
+                mapOf(
+                    "unread.$otherUid" to com.google.firebase.firestore.FieldValue.increment(1)
+                )
+            ).await()
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    // ---- Global user blocks (used by direct messages) ----
+
+    suspend fun setUserBlockedRemote(context: Context, targetUid: String, blocked: Boolean) {
+        val fs = getFirestore(context) ?: return
+        val myUid = currentAuthUid()
+        if (myUid.isBlank() || targetUid.isBlank() || targetUid == myUid) return
+        val ref = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(myUid)}_${sanitizeKey(targetUid)}")
+        runCatching {
+            if (blocked) {
+                ref.set(mapOf("blockerUid" to myUid, "blockedUid" to targetUid, "createdAt" to System.currentTimeMillis())).await()
+            } else {
+                ref.delete().await()
+            }
+        }
+    }
+
+    suspend fun isEitherUserBlocked(context: Context, uidA: String, uidB: String): Boolean {
+        val fs = getFirestore(context) ?: return false
+        return try {
+            val a = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(uidA)}_${sanitizeKey(uidB)}").get().await().exists()
+            val b = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(uidB)}_${sanitizeKey(uidA)}").get().await().exists()
+            a || b
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Transactional diamond top-up so a recharge survives app restarts and never applies twice. */
+    suspend fun rechargeDiamondsInFirestore(
+        context: Context,
+        amount: Int,
+        newLevel: Int,
+        newWealthXp: Int
+    ): Boolean {
+        if (amount <= 0) return true
+        val fs = getFirestore(context) ?: return false
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return false
+        return try {
+            val userRef = fs.collection(COL_USERS).document(authUid)
+            fs.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val currentDiamonds = snap.getLong("diamond") ?: 0L
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "diamond" to (currentDiamonds + amount.toLong()),
+                        "level" to newLevel.coerceAtLeast(1),
+                        "wealthXp" to newWealthXp.toLong()
+                    )
+                )
+                true
+            }.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun syncUserEconomyStats(
         context: Context,
         ownerUid: String,
@@ -625,6 +884,7 @@ object FirebaseRoomRepository {
             "activeMusicArtist" to room.activeMusicArtist,
             "isMusicActive" to room.isMusicActive,
             "musicStartedBy" to room.musicStartedBy,
+            "musicStartedByUid" to room.musicStartedByUid,
             "wallpaperUrl" to room.wallpaperUrl,
             "adminIds" to moderation.adminIds.map { if (it == RoomController.LOCAL_USER_ID) authUid else it }.distinct()
         )
@@ -797,7 +1057,8 @@ object FirebaseRoomRepository {
         title: String,
         artist: String,
         isPlaying: Boolean,
-        startedBy: String
+        startedBy: String,
+        startedByUid: String = ""
     ) {
         val fs = getFirestore(context) ?: return
         try {
@@ -806,7 +1067,8 @@ object FirebaseRoomRepository {
                     "activeMusicTitle" to title,
                     "activeMusicArtist" to artist,
                     "isMusicActive" to isPlaying,
-                    "musicStartedBy" to startedBy
+                    "musicStartedBy" to startedBy,
+                    "musicStartedByUid" to startedByUid
                 )
             ).await()
         } catch (_: Exception) {
@@ -1019,6 +1281,7 @@ object FirebaseRoomRepository {
             activeMusicArtist = doc.getString("activeMusicArtist").orEmpty(),
             isMusicActive = doc.getBoolean("isMusicActive") ?: false,
             musicStartedBy = doc.getString("musicStartedBy").orEmpty(),
+            musicStartedByUid = doc.getString("musicStartedByUid").orEmpty(),
             wallpaperUrl = doc.getString("wallpaperUrl").orEmpty(),
             memberCount = memberCount,
             createdAt = doc.getLong("createdAt") ?: 0L,
@@ -1440,6 +1703,36 @@ object FirebaseRoomRepository {
         }
     }
 
+    /** Broadcasts one room-entry event so every participant can play the new user's entry once. */
+    suspend fun pushEntryEvent(context: Context, event: RoomEntryEvent) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank() || event.roomId.isBlank()) return
+        try {
+            fs.collection(COL_ROOMS).document(event.roomId)
+                .collection(SUB_ENTRY_EVENTS).document(sanitizeKey(event.id))
+                .set(
+                    mapOf(
+                        "id" to event.id,
+                        "senderGoogleUid" to authUid,
+                        "userId" to event.userId,
+                        "userName" to event.userName,
+                        "username" to event.username,
+                        "numericUid" to event.numericUid,
+                        "avatarUrl" to event.avatarUrl,
+                        "avatarIndex" to event.avatarIndex,
+                        "frameId" to event.frameId.orEmpty(),
+                        "giftPattiUrl" to event.giftPattiUrl.orEmpty(),
+                        "entryUrl" to event.entryUrl.orEmpty(),
+                        "entryMediaType" to event.entryMediaType.orEmpty(),
+                        "level" to event.level,
+                        "createdAt" to (event.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+                    )
+                ).await()
+        } catch (_: Exception) {
+        }
+    }
+
     /** Plays an animated emoji on the occupant's profile; every phone in the room sees it once. */
     suspend fun writeSeatEmoji(
         context: Context,
@@ -1592,8 +1885,10 @@ object FirebaseRoomRepository {
                         "recipientName" to banner.recipientName,
                         "count" to banner.count,
                         "giftPattiUrl" to banner.giftPattiUrl.orEmpty(),
-                        "createdAt" to System.currentTimeMillis()
-                    )
+                        "createdAt" to System.currentTimeMillis(),
+                        "updatedAt" to System.currentTimeMillis()
+                    ),
+                    SetOptions.merge()
                 ).await()
         } catch (_: Exception) {
         }
@@ -1665,6 +1960,7 @@ object FirebaseRoomRepository {
         var blockedUsers = emptyList<RoomParticipant>()
         var kickedTimestamps = emptyMap<String, Long>()
         var giftBanners = emptyList<RoomGiftBannerEvent>()
+        var entryEvents = emptyList<RoomEntryEvent>()
 
         fun emit() {
             // Audience & seat documents in Firestore are the single source of truth.
@@ -1691,7 +1987,8 @@ object FirebaseRoomRepository {
                     blockedUsers = blockedUsers,
                     kickedTimestamps = kickedTimestamps,
                     chatClearedAt = chatClearedAt,
-                    giftBanners = giftBanners
+                    giftBanners = giftBanners,
+                    entryEvents = entryEvents
                 )
             )
         }
@@ -1851,6 +2148,31 @@ object FirebaseRoomRepository {
                             recipientName = d.getString("recipientName").orEmpty(),
                             count = (d.getLong("count") ?: 1L).toInt().coerceAtLeast(1),
                             giftPattiUrl = d.getString("giftPattiUrl")?.ifBlank { null },
+                            createdAt = createdAt
+                        )
+                    }.sortedBy { it.createdAt }.takeLast(40)
+                    emit()
+                }
+            }
+
+            regs += roomRef.collection(SUB_ENTRY_EVENTS).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    entryEvents = snap.documents.mapNotNull { d ->
+                        val createdAt = d.getLong("createdAt") ?: return@mapNotNull null
+                        RoomEntryEvent(
+                            id = d.getString("id") ?: d.id,
+                            roomId = roomId,
+                            userId = d.getString("userId") ?: d.getString("senderGoogleUid").orEmpty(),
+                            userName = d.getString("userName").orEmpty().ifBlank { "User" },
+                            username = d.getString("username").orEmpty(),
+                            numericUid = d.getString("numericUid").orEmpty(),
+                            avatarUrl = d.getString("avatarUrl").orEmpty(),
+                            avatarIndex = (d.getLong("avatarIndex") ?: 0L).toInt(),
+                            frameId = d.getString("frameId")?.ifBlank { null },
+                            giftPattiUrl = d.getString("giftPattiUrl")?.ifBlank { null },
+                            entryUrl = d.getString("entryUrl")?.ifBlank { null },
+                            entryMediaType = d.getString("entryMediaType")?.ifBlank { null },
+                            level = (d.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
                             createdAt = createdAt
                         )
                     }.sortedBy { it.createdAt }.takeLast(40)

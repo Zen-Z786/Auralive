@@ -149,8 +149,10 @@ import com.auralive.app.ui.screens.VipScreen
 import com.auralive.app.ui.screens.WalletScreen
 import com.auralive.app.ui.screens.WealthLevelScreen
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ActiveGiftComboState(
     val id: Long,
@@ -334,7 +336,7 @@ fun AuraNavGraph(
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
     var activeVipBanner by remember { mutableStateOf<VipGiftBannerEvent?>(null) }
     var vipBannerQueue by remember { mutableStateOf<List<VipGiftBannerEvent>>(emptyList()) }
-    var playedGiftBannerIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var playedGiftBannerCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var giftBannerInitializedRoomId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vipBannerQueue, activeVipBanner) {
@@ -352,34 +354,55 @@ fun AuraNavGraph(
         val banners = session.giftBanners
         if (giftBannerInitializedRoomId != roomId) {
             giftBannerInitializedRoomId = roomId
-            playedGiftBannerIds = banners.map { it.id }.toSet()
+            playedGiftBannerCounts = banners.associate { it.id to it.count }
             return@LaunchedEffect
         }
         val cutoff = System.currentTimeMillis() - 60_000L
-        val fresh = banners.filter { it.id !in playedGiftBannerIds && it.createdAt >= cutoff }
-        if (fresh.isEmpty()) return@LaunchedEffect
-        playedGiftBannerIds = playedGiftBannerIds + fresh.map { it.id }
-        vipBannerQueue = vipBannerQueue + fresh.map { banner ->
-            val now = System.nanoTime()
-            VipGiftBannerEvent(
-                id = now,
-                roomId = banner.roomId,
-                comboGroupId = null,
-                revision = now,
-                senderName = banner.senderName,
-                senderAvatarIndex = banner.senderAvatarIndex,
-                senderAvatarUrl = banner.senderPhotoUrl,
-                senderFrameSvga = ProfileStoreData.frameSvgaForId(banner.senderFrameId),
-                vipLevel = banner.senderVipLevel,
-                wealthLevel = banner.senderWealthLevel,
-                giftName = banner.giftName,
-                giftEmoji = banner.giftEmoji,
-                giftIconUrl = banner.giftIconUrl,
-                count = banner.count,
-                recipientName = banner.recipientName,
-                giftPattiUrl = banner.giftPattiUrl
-            )
+        val updatedCounts = playedGiftBannerCounts.toMutableMap()
+        for (banner in banners) {
+            if (banner.createdAt < cutoff) continue
+            val previousCount = updatedCounts[banner.id]
+            if (previousCount == null) {
+                // First time this patti arrives: queue it exactly once.
+                updatedCounts[banner.id] = banner.count
+                vipBannerQueue = vipBannerQueue + VipGiftBannerEvent(
+                    id = System.nanoTime(),
+                    roomId = banner.roomId,
+                    sourceBannerId = banner.id,
+                    comboGroupId = null,
+                    revision = System.nanoTime(),
+                    senderName = banner.senderName,
+                    senderAvatarIndex = banner.senderAvatarIndex,
+                    senderAvatarUrl = banner.senderPhotoUrl,
+                    senderFrameSvga = ProfileStoreData.frameSvgaForId(banner.senderFrameId),
+                    vipLevel = banner.senderVipLevel,
+                    wealthLevel = banner.senderWealthLevel,
+                    giftName = banner.giftName,
+                    giftEmoji = banner.giftEmoji,
+                    giftIconUrl = banner.giftIconUrl,
+                    count = banner.count,
+                    recipientName = banner.recipientName,
+                    giftPattiUrl = banner.giftPattiUrl
+                )
+            } else if (banner.count > previousCount) {
+                // Combo continued on the SAME patti: just bump the count (x79), never a second patti.
+                updatedCounts[banner.id] = banner.count
+                val now = System.nanoTime()
+                val active = activeVipBanner
+                if (active != null && active.sourceBannerId == banner.id) {
+                    activeVipBanner = active.copy(count = banner.count, revision = now)
+                } else {
+                    vipBannerQueue = vipBannerQueue.map { queued ->
+                        if (queued.sourceBannerId == banner.id) {
+                            queued.copy(count = banner.count, revision = now)
+                        } else {
+                            queued
+                        }
+                    }
+                }
+            }
         }
+        playedGiftBannerCounts = updatedCounts
     }
 
     fun pushRoomGiftBanner(
@@ -389,11 +412,17 @@ fun AuraNavGraph(
         giftIconUrl: String?,
         recipientName: String,
         count: Int = 1,
+        comboGroupId: Long? = null,
         targetRoomId: String = activeRoomSession?.room?.id.orEmpty()
     ) {
         if (targetRoomId.isBlank()) return
         val event = com.auralive.app.room.RoomGiftBannerEvent(
-            id = "gb_${currentProfile.uid}_${System.currentTimeMillis()}_${System.nanoTime()}",
+            // Combo taps update the SAME patti document so the count grows (x79) on one patti.
+            id = if (comboGroupId != null) {
+                "gb_combo_${senderProfile.uid}_$comboGroupId"
+            } else {
+                "gb_${senderProfile.uid}_${System.currentTimeMillis()}_${System.nanoTime()}"
+            },
             roomId = targetRoomId,
             senderName = senderProfile.name.ifBlank { runtimeStr("You", "आप") },
             senderPhotoUrl = senderProfile.avatarUrl,
@@ -520,7 +549,21 @@ fun AuraNavGraph(
         }
     }
 
-    val latestChatThreads by rememberUpdatedState(chatThreads)
+    // Firebase-backed DM threads (realtime across phones) merged with local threads.
+    val myAuthUid = com.auralive.app.auth.AuthManager.currentAuthUid()
+    var remoteChatThreads by remember { mutableStateOf<List<ChatThread>>(emptyList()) }
+    DisposableEffect(myAuthUid) {
+        val registration = FirebaseRoomRepository.observeMyDirectChatThreads(
+            context = context,
+            myUid = myAuthUid
+        ) { threads -> remoteChatThreads = threads }
+        onDispose { registration?.remove() }
+    }
+    val allChatThreads = remember(chatThreads, remoteChatThreads) {
+        (remoteChatThreads + chatThreads).distinctBy { it.userId }
+    }
+
+    val latestChatThreads by rememberUpdatedState(allChatThreads)
     val latestModerationMap by rememberUpdatedState(roomModerationMap)
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
@@ -528,8 +571,8 @@ fun AuraNavGraph(
     val latestRoute by rememberUpdatedState(currentRoute)
     val latestChatUserId by rememberUpdatedState(currentChatUserId)
 
-    val unreadChatsCount = remember(chatThreads) {
-        chatThreads.count { it.unreadCount > 0 }
+    val unreadChatsCount = remember(allChatThreads) {
+        allChatThreads.count { it.unreadCount > 0 }
     }
 
     LaunchedEffect(Unit) {
@@ -704,6 +747,25 @@ fun AuraNavGraph(
         }
     }
 
+    fun toggleFollowEverywhere(targetUserId: String, targetName: String) {
+        if (targetUserId.isBlank() || targetUserId == RoomController.LOCAL_USER_ID) return
+        val willFollow = !followedUserIds.contains(targetUserId)
+        coroutineScope.launch {
+            userPreferences.toggleFollowUser(targetUserId)
+            FirebaseRoomRepository.setFollowingRemote(
+                context = context,
+                targetUid = targetUserId,
+                targetName = targetName,
+                follow = willFollow
+            )
+            if (willFollow && activeRoomSession != null) {
+                roomController.postSystemNotice(
+                    "${currentProfile.name.ifBlank { "User" }} followed $targetName"
+                )
+            }
+        }
+    }
+
     fun persistRoomChanges(updated: LiveRoom) {
         rooms = rooms.map { if (it.id == updated.id) updated else it }
         coroutineScope.launch {
@@ -737,32 +799,84 @@ fun AuraNavGraph(
         }
     }
 
+    var mixingSongId by remember { mutableStateOf<Long?>(null) }
+    var mixingPaused by remember { mutableStateOf(false) }
+
     LaunchedEffect(
         currentSong?.id,
         currentSong?.title,
         currentSong?.artist,
         isMusicPlaying,
-        activeRoomSession?.room?.id
+        activeRoomSession?.room?.id,
+        activeRoomSession?.room?.musicStartedByUid,
+        activeRoomSession?.room?.isMusicActive
     ) {
-        val room = activeRoomSession?.room ?: return@LaunchedEffect
-        val song = currentSong
-        if (song != null) {
-            val starter = currentProfile.name.ifBlank { "Host" }
-            roomController.updateRoomMusic(
-                title = song.title,
-                artist = song.artist,
-                isPlaying = isMusicPlaying,
-                startedBy = starter
-            )
-            FirebaseRoomRepository.setRoomMusicState(
-                context = context,
-                roomId = room.id,
-                title = song.title,
-                artist = song.artist,
-                isPlaying = isMusicPlaying,
-                startedBy = starter
-            )
+        val session = activeRoomSession
+        if (session == null) {
+            voiceEngine.stopAudioMixing()
+            mixingSongId = null
+            mixingPaused = false
+            return@LaunchedEffect
         }
+        val room = session.room
+        val song = currentSong
+        val myAuthUid = com.auralive.app.auth.AuthManager.currentAuthUid()
+        val seated = session.seatNumberOf(RoomController.LOCAL_USER_ID) != null
+
+        // Another user is playing room music: my device must not keep mixing anything.
+        val remoteOwnsMusic = room.isMusicActive &&
+            room.musicStartedByUid.isNotBlank() &&
+            room.musicStartedByUid != myAuthUid
+        if (remoteOwnsMusic) {
+            voiceEngine.stopAudioMixing()
+            mixingSongId = null
+            mixingPaused = false
+            musicPlayer.stopAndClear()
+            return@LaunchedEffect
+        }
+
+        if (song == null || !seated) {
+            if (song != null && !seated) musicPlayer.stopAndClear()
+            voiceEngine.stopAudioMixing()
+            mixingSongId = null
+            mixingPaused = false
+            return@LaunchedEffect
+        }
+
+        if (mixingSongId != song.id) {
+            // Copy the MediaStore song to app cache because Agora needs an absolute file path.
+            val localPath = withContext(Dispatchers.IO) { musicPlayer.localFilePathFor(song) }
+            if (localPath != null) {
+                voiceEngine.startAudioMixing(localPath, loop = false)
+                mixingSongId = song.id
+                mixingPaused = false
+            }
+        } else if (isMusicPlaying && mixingPaused) {
+            voiceEngine.resumeAudioMixing()
+            mixingPaused = false
+        } else if (!isMusicPlaying && !mixingPaused) {
+            voiceEngine.pauseAudioMixing()
+            mixingPaused = true
+        }
+        voiceEngine.setAudioMixingVolume((musicVolume * 100).toInt())
+
+        val starter = currentProfile.name.ifBlank { "Host" }
+        roomController.updateRoomMusic(
+            title = song.title,
+            artist = song.artist,
+            isPlaying = isMusicPlaying,
+            startedBy = starter,
+            startedByUid = myAuthUid
+        )
+        FirebaseRoomRepository.setRoomMusicState(
+            context = context,
+            roomId = room.id,
+            title = song.title,
+            artist = song.artist,
+            isPlaying = isMusicPlaying,
+            startedBy = starter,
+            startedByUid = myAuthUid
+        )
     }
 
     fun closeActiveRoomCompletely() {
@@ -802,7 +916,7 @@ fun AuraNavGraph(
         activeGiftCombo = null
         activeVipBanner = null
         vipBannerQueue = emptyList()
-        playedGiftBannerIds = emptySet()
+        playedGiftBannerCounts = emptyMap()
         giftBannerInitializedRoomId = null
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
@@ -1471,9 +1585,10 @@ fun AuraNavGraph(
                         navController.navigate(Screen.Ranking.createRoute(option.id))
                     },
                     onToggleFollow = { userId ->
-                        coroutineScope.launch {
-                            userPreferences.toggleFollowUser(userId)
-                        }
+                        toggleFollowEverywhere(
+                            targetUserId = userId,
+                            targetName = DiscoverCatalog.findUserById(userId)?.name ?: "User"
+                        )
                     },
                     onOpenOwnProfile = {
                         navController.navigate(Screen.Profile.route)
@@ -1598,7 +1713,7 @@ fun AuraNavGraph(
 
             composable(Screen.Messages.route) {
                 MessagesScreen(
-                    threads = chatThreads,
+                    threads = allChatThreads,
                     listState = messagesListState,
                     unreadMessagesCount = unreadChatsCount,
                     onChatClick = { thread -> openExistingThread(thread) },
@@ -1690,7 +1805,26 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onRechargePack = { pack ->
                         coroutineScope.launch {
-                            userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
+                            val (newDiamonds, newXp, newLevel) =
+                                userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
+                            // Firestore is the source of truth on next launch, so the top-up
+                            // must be saved there too (in a transaction), else it resets.
+                            val saved = FirebaseRoomRepository.rechargeDiamondsInFirestore(
+                                context = context,
+                                amount = pack.diamonds,
+                                newLevel = newLevel,
+                                newWealthXp = newXp
+                            )
+                            if (!saved) {
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        "Diamonds added on this phone, but cloud save failed.",
+                                        "डायमंड इस फोन पर जुड़े, लेकिन क्लाउड सेव नहीं हुआ।"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 )
@@ -2135,6 +2269,18 @@ fun AuraNavGraph(
                         }
                     },
                     onOpenMusic = {
+                        // Only seated users can play music into the room (audience cannot).
+                        if (activeRoomSession?.seatNumberOf(RoomController.LOCAL_USER_ID) == null) {
+                            Toast.makeText(
+                                context,
+                                runtimeStr(
+                                    "Only seated users can play music",
+                                    "सिर्फ सीट पर बैठे यूज़र ही गाना चला सकते हैं"
+                                ),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@RoomScreen
+                        }
                         val granted = ContextCompat.checkSelfPermission(
                             context,
                             audioPermission
@@ -2160,7 +2306,13 @@ fun AuraNavGraph(
                         musicPlayer.playNext()
                     },
                     onHideMusicBar = { isMusicBarVisible = false },
-                    onMusicVolumeChange = { vol -> musicPlayer.setVolume(vol) },
+                    onMusicVolumeChange = { vol ->
+                        musicPlayer.setVolume(vol)
+                        voiceEngine.setAudioMixingVolume((vol * 100).toInt())
+                    },
+                    onVoiceVolumeChange = { vol ->
+                        voiceEngine.setVoicePlaybackVolume((vol * 100).toInt())
+                    },
                     onOpenRoomEdit = {
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
                             navController.navigate(Screen.RoomEdit.route)
@@ -2201,6 +2353,48 @@ fun AuraNavGraph(
                     },
                     onConsumeEntryBanner = { bannerId ->
                         roomController.consumeEntryBanner(bannerId)
+                    },
+                    ownedWallpaperIds = backpackItemIds,
+                    myDiamonds = currentProfile.diamonds,
+                    onBuyWallpaper = { wp ->
+                        val price = wp.priceDiamonds.coerceAtLeast(0)
+                        if (currentProfile.diamonds < price) {
+                            Toast.makeText(
+                                context,
+                                runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            coroutineScope.launch {
+                                val paid = userPreferences.spendDiamondsForRoomGift(
+                                    totalCost = price,
+                                    giftTitle = "Wallpaper: ${wp.name}"
+                                )
+                                if (!paid) {
+                                    Toast.makeText(
+                                        context,
+                                        runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                } else {
+                                    userPreferences.addBackpackItem(wp.itemId)
+                                    FirebaseRoomRepository.spendDiamondsInFirestore(
+                                        context = context,
+                                        amount = price,
+                                        newLevel = currentProfile.level,
+                                        newWealthXp = currentProfile.wealthXp + price
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        runtimeStr(
+                                            "Wallpaper bought! Tap it again to Equip.",
+                                            "वॉलपेपर खरीदा गया! लगाने के लिए दोबारा दबाएं।"
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
                     },
                     onSelectWallpaper = { wallpaperUrl ->
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
@@ -2367,14 +2561,18 @@ fun AuraNavGraph(
                                         combo.gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA ||
                                         combo.gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
                                     ) combo.gift.mediaUrl else null,
-                                    count = 1,
+                                    count = nextCount,
+                                    comboGroupId = combo.id,
                                     recipientName = combo.targetLabel
                                 )
-                                // Combo tap flies directly from sender profile to target(s) simultaneously per tap wave
-                                flyWaveQueue = flyWaveQueue + PendingFlyWave(
+                                // Combo tap flies immediately (never waits for the previous wave)
+                                currentFlyWave = FlyGiftBurst(
+                                    id = System.nanoTime(),
                                     gift = combo.gift,
                                     fromSenderDirect = true,
-                                    recipients = combo.recipients
+                                    targetSeatNumbers = combo.recipients.map { recipient ->
+                                        activeRoomSession?.seatNumberOf(recipient.userId)
+                                    }
                                 )
                             }
                         }
@@ -2551,14 +2749,19 @@ fun AuraNavGraph(
                     LaunchedEffect(Unit) { navController.popBackStack() }
                     return@composable
                 }
+                var followCounts by remember(user.id) { mutableStateOf<Pair<Int, Int>?>(null) }
+                LaunchedEffect(user.id, followedUserIds.contains(user.id)) {
+                    followCounts = FirebaseRoomRepository.fetchFollowCounts(context, user.id)
+                }
+                val shownUser = followCounts?.let {
+                    user.copy(followersCount = it.first, followingCount = it.second)
+                } ?: user
                 UserProfileScreen(
-                    user = user,
+                    user = shownUser,
                     isFollowing = followedUserIds.contains(user.id),
                     onBack = { navController.popBackStack() },
                     onToggleFollow = {
-                        coroutineScope.launch {
-                            userPreferences.toggleFollowUser(user.id)
-                        }
+                        toggleFollowEverywhere(targetUserId = user.id, targetName = user.name)
                     },
                     onMessageClick = {
                         openChatWithUser(user)
@@ -2573,7 +2776,7 @@ fun AuraNavGraph(
                 )
             ) { backStackEntry ->
                 val userId = backStackEntry.arguments?.getString("userId").orEmpty()
-                val thread = chatThreads.firstOrNull { it.userId == userId }
+                val thread = allChatThreads.firstOrNull { it.userId == userId }
                     ?: DiscoverCatalog.findUserById(userId)?.let { user ->
                         ChatThread(
                             userId = user.id,
@@ -2596,12 +2799,50 @@ fun AuraNavGraph(
                     ?.colorHexList
                     ?.map { androidx.compose.ui.graphics.Color(it) }
 
+                var remoteMessages by remember(thread.userId) {
+                    mutableStateOf<List<ChatMessage>>(emptyList())
+                }
+                DisposableEffect(thread.userId, myAuthUid) {
+                    val registration = FirebaseRoomRepository.observeDirectMessages(
+                        context = context,
+                        myUid = myAuthUid,
+                        otherUid = thread.userId
+                    ) { messages -> remoteMessages = messages }
+                    onDispose { registration?.remove() }
+                }
+                val displayThread = if (remoteMessages.isNotEmpty()) {
+                    thread.copy(messages = remoteMessages)
+                } else {
+                    thread
+                }
+
                 ChatScreen(
-                    thread = thread,
+                    thread = displayThread,
                     equippedBubbleColors = bubbleColors,
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
                         sendMessageToUser(userId = thread.userId, text = text)
+                        coroutineScope.launch {
+                            val sent = FirebaseRoomRepository.sendDirectMessage(
+                                context = context,
+                                myUid = myAuthUid,
+                                myName = currentProfile.name.ifBlank { "User" },
+                                myPhoto = currentProfile.avatarUrl,
+                                otherUid = thread.userId,
+                                otherName = thread.userName,
+                                text = text
+                            )
+                            if (!sent) {
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        "Message not sent (user may have blocked you)",
+                                        "मैसेज नहीं गया (यूज़र ने ब्लॉक किया हो सकता है)"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
                 )
             }
@@ -2677,6 +2918,21 @@ fun AuraNavGraph(
             },
             onRemoveFromSeat = {
                 val msg = if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
+                    // Leaving the seat stops the music I was playing for the room.
+                    musicPlayer.stopAndClear()
+                    activeRoomSession?.room?.id?.let { rid ->
+                        coroutineScope.launch {
+                            FirebaseRoomRepository.setRoomMusicState(
+                                context = context,
+                                roomId = rid,
+                                title = "",
+                                artist = "",
+                                isPlaying = false,
+                                startedBy = "",
+                                startedByUid = ""
+                            )
+                        }
+                    }
                     roomController.stepDownFromSeat()
                 } else {
                     roomController.removeFromSeat(freshTarget.userId)
@@ -3015,8 +3271,17 @@ fun AuraNavGraph(
                 context.startActivity(intent)
             },
             onSelectSong = { song ->
-                isMusicBarVisible = true
-                musicPlayer.playSong(song)
+                if (activeRoomSession?.seatNumberOf(RoomController.LOCAL_USER_ID) == null) {
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Only seated users can play music", "सिर्फ सीट पर बैठे यूज़र ही गाना चला सकते हैं"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else {
+                    isMusicBarVisible = true
+                    // Ek time par ek hi gaana: naya lagte hi purana mixing band ho jata hai.
+                    musicPlayer.playSong(song)
+                }
             },
             onDismiss = { showMusicPickerSheet = false }
         )
@@ -3234,6 +3499,7 @@ fun AuraNavGraph(
                             gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
                         ) gift.mediaUrl else null,
                         count = 1,
+                        comboGroupId = if (gift.mediaType != com.auralive.app.data.GiftMediaType.MP4) now else null,
                         recipientName = targetLabel
                     )
                     // Heavy MP4 gifts do NOT show COMBO

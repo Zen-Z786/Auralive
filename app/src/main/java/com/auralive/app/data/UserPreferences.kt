@@ -307,7 +307,9 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    suspend fun rechargeDiamonds(amount: Int, packLabel: String) {
+    /** Returns (newDiamondBalance, newWealthXp, newLevel) so the same values can be saved to Firestore. */
+    suspend fun rechargeDiamonds(amount: Int, packLabel: String): Triple<Int, Int, Int> {
+        var result = Triple(0, 0, 1)
         context.auraDataStore.edit { prefs ->
             val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
             prefs[Keys.DIAMONDS] = currentDiamonds + amount
@@ -315,12 +317,14 @@ class UserPreferences(private val context: Context) {
             val newXp = currentXp + amount
             prefs[Keys.WEALTH_XP] = newXp
             prefs[Keys.LEVEL] = computeLevelForXp(newXp)
+            result = Triple(currentDiamonds + amount, newXp, computeLevelForXp(newXp))
             appendWalletTransaction(
                 prefs = prefs,
                 title = "Recharge ($packLabel)",
                 amountDelta = amount
             )
         }
+        return result
     }
 
     suspend fun purchaseVip(vipTier: VipTier): Boolean {
@@ -418,6 +422,15 @@ class UserPreferences(private val context: Context) {
             }
         }
         return success
+    }
+
+    suspend fun addBackpackItem(itemId: String) {
+        if (itemId.isBlank()) return
+        context.auraDataStore.edit { prefs ->
+            val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+            owned.add(itemId)
+            prefs[Keys.BACKPACK_ITEM_IDS] = owned
+        }
     }
 
     suspend fun equipBackpackItem(item: ShopItem) {

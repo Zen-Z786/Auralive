@@ -26,11 +26,17 @@ data class RoomWallpaper(
     val name: String,
     val url: String,
     val mediaType: String = "image",
-    val size: Long = 0L
+    val size: Long = 0L,
+    val fileName: String = "",
+    val priceDiamonds: Int = 0,
+    val isPaid: Boolean = false
 ) {
     val isVideo: Boolean
         get() = mediaType.equals("video", ignoreCase = true) ||
             CloudflareR2Uploader.isVideoWallpaperUrl(url)
+
+    val itemId: String
+        get() = key.ifBlank { url }
 }
 
 data class R2CatalogItem(
@@ -195,7 +201,10 @@ object CloudflareR2Uploader {
                                     name = o.optString("name", "Wallpaper ${i + 1}"),
                                     url = url,
                                     mediaType = typeRaw,
-                                    size = o.optLong("size", 0L)
+                                    size = o.optLong("size", 0L),
+                                    fileName = o.optString("fileName"),
+                                    priceDiamonds = o.optInt("priceDiamonds", 0),
+                                    isPaid = o.optBoolean("isPaid", typeRaw == "video")
                                 )
                             )
                         }
