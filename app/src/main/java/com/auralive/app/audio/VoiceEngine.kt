@@ -1,27 +1,91 @@
 package com.auralive.app.audio
 
 import android.content.Context
+import android.net.Uri
+import android.util.Log
 import io.agora.rtc2.ChannelMediaOptions
 import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
 
 /**
- * Provides Agora App ID and token retrieval hook.
- * Never store Agora App Certificate inside the client app.
- * Replace [fetchTokenForChannel] with a backend API request when deploying token auth.
+ * Fetches Agora RTC AccessToken2 from the Cloudflare Worker.
+ * The Agora Primary Certificate is stored only as a worker secret (AGORA_APP_CERTIFICATE),
+ * never inside the Android app.
  */
 object AgoraTokenProvider {
+    private const val TAG = "AgoraTokenProvider"
     const val APP_ID: String = "4288d3bebadb4e94b4eef3b3fe609d88"
+    private const val TOKEN_ENDPOINT = "https://auralive-upload.dangerking0d.workers.dev/agora-token"
+    private const val DEFAULT_TTL_SECONDS = 86400L
+    private const val REFRESH_MARGIN_SECONDS = 300L
 
-    fun fetchTokenForChannel(channelName: String, uid: Int): String? {
-        // Hook for future backend RTC token server response.
-        // Returns null when using App ID without token certificate enforcement.
-        return null
+    private val httpClient = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+
+    private val tokenCache = ConcurrentHashMap<String, CachedToken>()
+
+    private data class CachedToken(val token: String, val expireAtSeconds: Long)
+
+    fun invalidate(channelName: String, uid: Int) {
+        tokenCache.remove("${channelName.trim()}|$uid")
+    }
+
+    suspend fun fetchTokenForChannel(
+        channelName: String,
+        uid: Int,
+        forceRefresh: Boolean = false
+    ): String? = withContext(Dispatchers.IO) {
+        val cleanChannel = channelName.trim()
+        if (cleanChannel.isBlank()) return@withContext null
+
+        val cacheKey = "$cleanChannel|$uid"
+        val nowSeconds = System.currentTimeMillis() / 1000L
+        if (!forceRefresh) {
+            val cached = tokenCache[cacheKey]
+            if (cached != null && cached.expireAtSeconds - nowSeconds > REFRESH_MARGIN_SECONDS) {
+                return@withContext cached.token
+            }
+        }
+
+        val endpoint = "$TOKEN_ENDPOINT?channel=${Uri.encode(cleanChannel)}&uid=$uid&ttl=$DEFAULT_TTL_SECONDS"
+        val request = Request.Builder().url(endpoint).get().build()
+        runCatching {
+            httpClient.newCall(request).execute().use { response ->
+                val rawBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    Log.w(TAG, "Agora token endpoint returned ${response.code}: $rawBody")
+                    return@withContext null
+                }
+                val json = JSONObject(rawBody)
+                val token = json.optString("token").orEmpty()
+                if (token.isBlank()) {
+                    Log.w(TAG, "Agora token endpoint returned an empty token")
+                    return@withContext null
+                }
+                val expireAt = json.optLong("expireAt", nowSeconds + DEFAULT_TTL_SECONDS)
+                tokenCache[cacheKey] = CachedToken(token, expireAt)
+                token
+            }
+        }.onFailure { error ->
+            Log.w(TAG, "Agora token fetch failed", error)
+        }.getOrNull()
     }
 }
 
@@ -80,6 +144,12 @@ class AgoraVoiceEngine(
     private val _lastVoiceError = MutableStateFlow<String?>(null)
     override val lastVoiceError: StateFlow<String?> = _lastVoiceError.asStateFlow()
 
+    private val joinScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var joinGeneration = 0
+    private var activeChannelName = ""
+    private var activeUid = 0
+    private var tokenRetryCount = 0
+
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
     private var localNumericUid: Int = 0
@@ -118,6 +188,7 @@ class AgoraVoiceEngine(
         }
 
         override fun onJoinChannelSuccess(channel: String?, uid: Int, elapsed: Int) {
+            tokenRetryCount = 0
             _isChannelJoined.value = true
             _lastVoiceError.value = null
             runCatching {
@@ -127,7 +198,10 @@ class AgoraVoiceEngine(
 
         override fun onError(err: Int) {
             _lastVoiceError.value = when (err) {
-                109, 110, 119 -> "Agora token required or expired (Error $err)"
+                109, 110, 119 -> {
+                    retryJoinWithFreshToken()
+                    "Agora token required or expired (Error $err)"
+                }
                 101 -> "Invalid Agora App ID (Error 101)"
                 17 -> null // Ignore benign duplicate join check
                 else -> "Agora voice error ($err)"
@@ -174,6 +248,11 @@ class AgoraVoiceEngine(
         initialMicOn: Boolean
     ) {
         val engine = ensureEngine() ?: return
+        val cleanChannel = channelName.trim()
+        if (cleanChannel.isBlank()) return
+
+        joinGeneration += 1
+        joinScope.coroutineContext.cancelChildren()
         if (isInChannel) {
             runCatching { engine.leaveChannel() }
         }
@@ -181,43 +260,94 @@ class AgoraVoiceEngine(
         this.localParticipantId = localParticipantId
         this.localNumericUid = localUid
         this.isBroadcaster = initialBroadcaster
+        activeChannelName = cleanChannel
+        activeUid = localUid
+        tokenRetryCount = 0
+        isInChannel = true
+        _isChannelJoined.value = false
+        _lastVoiceError.value = null
         _isLocalMicOn.value = initialBroadcaster && initialMicOn
         _isSpeakerOn.value = true
         _speakerLevels.value = emptyMap()
         _activeSpeakers.value = emptySet()
 
-        val cleanChannel = channelName.trim()
-        if (cleanChannel.isBlank()) return
-        val token = AgoraTokenProvider.fetchTokenForChannel(cleanChannel, localUid)
         val role = if (initialBroadcaster) {
             Constants.CLIENT_ROLE_BROADCASTER
         } else {
             Constants.CLIENT_ROLE_AUDIENCE
         }
+        joinWithToken(
+            engine = engine,
+            generation = joinGeneration,
+            channelName = cleanChannel,
+            uid = localUid,
+            role = role,
+            publishMic = initialBroadcaster && initialMicOn,
+            forceRefresh = false
+        )
+    }
 
-        runCatching {
-            engine.disableVideo()
-            engine.setClientRole(role)
-            engine.muteLocalAudioStream(!(initialBroadcaster && initialMicOn))
-            engine.muteAllRemoteAudioStreams(false)
-            engine.setEnableSpeakerphone(true)
+    private fun joinWithToken(
+        engine: RtcEngine,
+        generation: Int,
+        channelName: String,
+        uid: Int,
+        role: Int,
+        publishMic: Boolean,
+        forceRefresh: Boolean
+    ) {
+        joinScope.launch {
+            val token = AgoraTokenProvider.fetchTokenForChannel(
+                channelName = channelName,
+                uid = uid,
+                forceRefresh = forceRefresh
+            )
+            if (generation != joinGeneration || !isInChannel) return@launch
+            runCatching {
+                engine.disableVideo()
+                engine.setClientRole(role)
+                engine.muteLocalAudioStream(!publishMic)
+                engine.muteAllRemoteAudioStreams(false)
+                engine.setEnableSpeakerphone(true)
 
-            val options = ChannelMediaOptions().apply {
-                channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
-                clientRoleType = role
-                publishMicrophoneTrack = initialBroadcaster && initialMicOn
-                autoSubscribeAudio = true
-                autoSubscribeVideo = false
+                val options = ChannelMediaOptions().apply {
+                    channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
+                    clientRoleType = role
+                    publishMicrophoneTrack = publishMic
+                    autoSubscribeAudio = true
+                    autoSubscribeVideo = false
+                }
+                engine.joinChannel(token, channelName, uid, options)
             }
-            engine.joinChannel(token, cleanChannel, localUid, options)
-            isInChannel = true
         }
     }
 
+    private fun retryJoinWithFreshToken() {
+        val engine = rtcEngine ?: return
+        if (!isInChannel || activeChannelName.isBlank() || tokenRetryCount >= 1) return
+        tokenRetryCount += 1
+        AgoraTokenProvider.invalidate(activeChannelName, activeUid)
+        joinGeneration += 1
+        joinWithToken(
+            engine = engine,
+            generation = joinGeneration,
+            channelName = activeChannelName,
+            uid = activeUid,
+            role = if (isBroadcaster) Constants.CLIENT_ROLE_BROADCASTER else Constants.CLIENT_ROLE_AUDIENCE,
+            publishMic = isBroadcaster && _isLocalMicOn.value,
+            forceRefresh = true
+        )
+    }
+
     override fun leaveChannel() {
+        joinGeneration += 1
+        joinScope.coroutineContext.cancelChildren()
         runCatching { rtcEngine?.leaveChannel() }
         isInChannel = false
         isBroadcaster = false
+        activeChannelName = ""
+        activeUid = 0
+        tokenRetryCount = 0
         uidMap = emptyMap()
         _isChannelJoined.value = false
         _lastVoiceError.value = null

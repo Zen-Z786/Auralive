@@ -349,6 +349,197 @@ async function handleServeMedia(request, env, rawKey) {
   return new Response(request.method === "HEAD" ? null : obj.body, { status, headers });
 }
 
+// ---- Agora RTC AccessToken2 (version 007) ----
+// Implements AgoraIO/Tools/AgoraDynamicKey/nodejs/src/AccessToken2.js using
+// Web Crypto + CompressionStream("deflate") so no npm packages are needed.
+const DEFAULT_AGORA_APP_ID = "4288d3bebadb4e94b4eef3b3fe609d88";
+const AGORA_RTC_SERVICE_TYPE = 1;
+const AGORA_PRIVILEGE_JOIN_CHANNEL = 1;
+const AGORA_PRIVILEGE_PUBLISH_AUDIO_STREAM = 2;
+const AGORA_PRIVILEGE_PUBLISH_VIDEO_STREAM = 3;
+const AGORA_PRIVILEGE_PUBLISH_DATA_STREAM = 4;
+const AGORA_TOKEN_TTL_SECONDS = 24 * 60 * 60;
+const AGORA_TOKEN_MIN_TTL_SECONDS = 60 * 60;
+const textEncoder = new TextEncoder();
+const uuidRe = /^[0-9a-fA-F]{32}$/;
+
+function u16(value) {
+  const bytes = new Uint8Array(2);
+  new DataView(bytes.buffer).setUint16(0, value & 0xffff, true);
+  return bytes;
+}
+
+function u32(value) {
+  const bytes = new Uint8Array(4);
+  new DataView(bytes.buffer).setUint32(0, value >>> 0, true);
+  return bytes;
+}
+
+function concatBytes(...parts) {
+  const total = parts.reduce((sum, part) => sum + part.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const part of parts) {
+    out.set(part, offset);
+    offset += part.length;
+  }
+  return out;
+}
+
+function putBytes(bytes) {
+  return concatBytes(u16(bytes.length), bytes);
+}
+
+function putString(value) {
+  return putBytes(textEncoder.encode(String(value ?? "")));
+}
+
+async function hmacSha256(keyBytes, messageBytes) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, messageBytes));
+}
+
+async function zlibDeflate(bytes) {
+  const stream = new CompressionStream("deflate");
+  const writer = stream.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  return new Uint8Array(await new Response(stream.readable).arrayBuffer());
+}
+
+function base64FromBytes(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+async function buildAgoraRtcToken({ appId, appCertificate, channelName, uid, ttlSeconds }) {
+  const issueTs = Math.floor(Date.now() / 1000);
+  const expire = issueTs + ttlSeconds;
+  const salt = Math.floor(Math.random() * 99999999) + 1;
+
+  // __signing(): HMAC(uint32(issueTs), appCertificate) -> HMAC(uint32(salt), signing)
+  let signing = await hmacSha256(u32(issueTs), textEncoder.encode(appCertificate));
+  signing = await hmacSha256(u32(salt), signing);
+
+  // ServiceRtc.pack(): type + privileges(ordered map) + channelName + uidString
+  // Grant all RTC privileges so audience -> broadcaster role switches never drop authentication.
+  const privileges = [
+    [AGORA_PRIVILEGE_JOIN_CHANNEL, expire],
+    [AGORA_PRIVILEGE_PUBLISH_AUDIO_STREAM, expire],
+    [AGORA_PRIVILEGE_PUBLISH_VIDEO_STREAM, expire],
+    [AGORA_PRIVILEGE_PUBLISH_DATA_STREAM, expire]
+  ];
+  const privilegeParts = [u16(privileges.length)];
+  for (const [privilege, privilegeExpire] of privileges) {
+    privilegeParts.push(u16(privilege), u32(privilegeExpire));
+  }
+  const rtcService = concatBytes(
+    u16(AGORA_RTC_SERVICE_TYPE),
+    ...privilegeParts,
+    putString(channelName),
+    putString(uid === 0 ? "" : String(uid))
+  );
+
+  const signingInfo = concatBytes(
+    putString(appId),
+    u32(issueTs),
+    u32(expire),
+    u32(salt),
+    u16(1),
+    rtcService
+  );
+  const signature = await hmacSha256(signing, signingInfo);
+  const content = concatBytes(putBytes(signature), signingInfo);
+  const compressed = await zlibDeflate(content);
+  return {
+    token: `007${base64FromBytes(compressed)}`,
+    issueTs,
+    expire
+  };
+}
+
+function agoraCertificateConfigured(env) {
+  const cert = String(env?.AGORA_APP_CERTIFICATE || env?.AGORA_CERTIFICATE || "").trim();
+  return uuidRe.test(cert);
+}
+
+async function handleAgoraToken(request, env, url) {
+  const params = new URLSearchParams(url.search);
+  if (request.method === "POST") {
+    try {
+      const body = await request.json();
+      if (body && typeof body === "object") {
+        for (const [key, value] of Object.entries(body)) {
+          if (value !== undefined && value !== null) {
+            params.set(key, String(value));
+          }
+        }
+      }
+    } catch (_) {
+      return jsonResponse({ ok: false, error: "Expected JSON body for POST" }, 400);
+    }
+  }
+
+  const channelName = (params.get("channelName") || params.get("channel") || "").trim();
+  const channelBytes = textEncoder.encode(channelName).length;
+  if (!channelName || channelBytes > 64) {
+    return jsonResponse({ ok: false, error: "Valid channelName (1-64 bytes) is required" }, 400);
+  }
+
+  const uidRaw = (params.get("uid") || "0").trim();
+  if (!/^\d+$/.test(uidRaw)) {
+    return jsonResponse({ ok: false, error: "uid must be a non-negative integer" }, 400);
+  }
+  const uid = Number(uidRaw);
+  if (!Number.isSafeInteger(uid) || uid > 4294967295) {
+    return jsonResponse({ ok: false, error: "uid out of uint32 range" }, 400);
+  }
+
+  const appId = String(env?.AGORA_APP_ID || DEFAULT_AGORA_APP_ID).trim();
+  const appCertificate = String(env?.AGORA_APP_CERTIFICATE || env?.AGORA_CERTIFICATE || "").trim();
+  if (!uuidRe.test(appId) || !uuidRe.test(appCertificate)) {
+    return jsonResponse({
+      ok: false,
+      error: "AGORA_APP_CERTIFICATE secret (32-char Primary Certificate) is not configured on this worker",
+      appId,
+      configured: false
+    }, 503);
+  }
+
+  const ttlRaw = Number(params.get("ttl") || AGORA_TOKEN_TTL_SECONDS);
+  const ttlSeconds = Number.isFinite(ttlRaw)
+    ? Math.min(AGORA_TOKEN_TTL_SECONDS, Math.max(AGORA_TOKEN_MIN_TTL_SECONDS, Math.floor(ttlRaw)))
+    : AGORA_TOKEN_TTL_SECONDS;
+
+  const built = await buildAgoraRtcToken({
+    appId,
+    appCertificate,
+    channelName,
+    uid,
+    ttlSeconds
+  });
+
+  return jsonResponse({
+    ok: true,
+    appId,
+    channelName,
+    uid,
+    token: built.token,
+    issueTs: built.issueTs,
+    expireAt: built.expire,
+    ttlSeconds
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -363,8 +554,13 @@ export default {
         service: WORKER_NAME,
         projectId: env?.FIREBASE_PROJECT_ID || "aura-live-19050",
         bucket: "auralive-media",
-        bucketBound: !!env.MEDIA_BUCKET
+        bucketBound: !!env.MEDIA_BUCKET,
+        agoraTokenConfigured: agoraCertificateConfigured(env)
       });
+    }
+
+    if (url.pathname === "/agora-token" && (request.method === "GET" || request.method === "POST")) {
+      return handleAgoraToken(request, env, url);
     }
 
     if ((url.pathname === "/" || url.pathname === "/upload") && request.method === "POST") {
@@ -388,6 +584,7 @@ export default {
           upload: "POST / or POST /upload (multipart file + name/uid/userName/folder)",
           wallpapers: "GET /wallpapers (lists uploaded image & video wallpapers in auralive-media)",
           catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
+          agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           media: "GET /media/<key>",
           health: "GET /health"
         }
