@@ -47,8 +47,8 @@ class RoomController(
         val myName = currentUser.name.ifBlank { runtimeStr("You", "आप") }
         val myUid = currentUser.uid.ifBlank { "1001" }
         val isLocalOwner = room.ownerId == LOCAL_USER_ID ||
-            (myUid.isNotBlank() && room.ownerUid == myUid) ||
-            room.isUserCreated
+            room.isUserCreated ||
+            (!room.ownerId.startsWith("owner_") && myUid.isNotBlank() && room.ownerUid == myUid)
 
         // User enters every room as Audience with Mic OFF and all seats empty.
         val meParticipant = RoomParticipant(

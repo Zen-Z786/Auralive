@@ -493,8 +493,14 @@ fun AuraNavGraph(
         chatThreads.count { it.unreadCount > 0 }
     }
 
-    LaunchedEffect(savedRooms) {
-        if (savedRooms.isNotEmpty()) {
+    LaunchedEffect(currentProfile.isLoggedIn) {
+        if (!currentProfile.isLoggedIn) {
+            rooms = emptyList()
+        }
+    }
+
+    LaunchedEffect(savedRooms, currentProfile.isLoggedIn) {
+        if (currentProfile.isLoggedIn && savedRooms.isNotEmpty()) {
             val missing = savedRooms.filter { sr -> rooms.none { it.id == sr.id } }
             if (missing.isNotEmpty()) {
                 rooms = (rooms + missing).distinctBy { it.id }
@@ -511,6 +517,24 @@ fun AuraNavGraph(
 
     LaunchedEffect(currentProfile.isLoggedIn, currentProfile.uid) {
         if (!currentProfile.isLoggedIn) return@LaunchedEffect
+        val authUid = AuthManager.currentAuthUid()
+        val verifiedUid = FirebaseRoomRepository.allocateOrFetchUserUid(
+            context = context,
+            email = currentProfile.email,
+            preferredUid = currentProfile.uid
+        )
+        if (verifiedUid.isNotBlank() && verifiedUid != currentProfile.uid) {
+            userPreferences.setUserUid(verifiedUid, cacheKeyAuthUid = authUid)
+            FirebaseRoomRepository.saveUserProfile(
+                context = context,
+                ownerUid = verifiedUid,
+                name = currentProfile.name,
+                avatarUrl = currentProfile.avatarUrl,
+                equippedFrameId = currentProfile.equippedFrameId
+            )
+            roomController.updateLocalUserProfile(currentProfile.copy(uid = verifiedUid))
+        }
+        val effectiveUid = verifiedUid.ifBlank { currentProfile.uid }
         FirebaseRoomRepository.fetchUserProfile(context)?.let { fbProfile ->
             if (fbProfile.grantedItemIds.isNotEmpty() ||
                 !fbProfile.grantedSpecialUid.isNullOrBlank() ||
@@ -523,10 +547,18 @@ fun AuraNavGraph(
                 )
             }
         }
-        val snap = FirebaseRoomRepository.fetchSnapshot(context, currentProfile.uid)
+        val snap = FirebaseRoomRepository.fetchSnapshot(context, effectiveUid)
         if (snap != null) {
+            val staleOwnedByOther = currentProfile.myRoomId.isNotBlank() &&
+                snap.rooms.any {
+                    it.id == currentProfile.myRoomId &&
+                        it.ownerId != RoomController.LOCAL_USER_ID &&
+                        !it.isUserCreated
+                }
             if (snap.myRoomId.isNotBlank() && currentProfile.myRoomId != snap.myRoomId) {
                 userPreferences.setMyRoomId(snap.myRoomId)
+            } else if (staleOwnedByOther && snap.myRoomId.isBlank()) {
+                userPreferences.setMyRoomId("")
             }
             if (snap.rooms.isNotEmpty()) {
                 val merged = (snap.rooms + rooms.filter { local -> snap.rooms.none { it.id == local.id } })
@@ -577,20 +609,22 @@ fun AuraNavGraph(
 
     fun findMyRoom(): LiveRoom? {
         val byProfileId = currentProfile.myRoomId.takeIf { it.isNotBlank() }
-            ?.let { rid -> rooms.firstOrNull { it.id == rid } }
+            ?.let { rid ->
+                rooms.firstOrNull {
+                    it.id == rid && (it.ownerId == RoomController.LOCAL_USER_ID || it.isUserCreated)
+                }
+            }
         if (byProfileId != null) return byProfileId
-        val myUid = currentProfile.uid.ifBlank { "1001" }
         return rooms.firstOrNull {
-            it.ownerId == RoomController.LOCAL_USER_ID || it.ownerUid == myUid || it.isUserCreated
+            it.ownerId == RoomController.LOCAL_USER_ID || it.isUserCreated
         }
     }
 
     fun deactivateOwnedRoomIfNeeded(session: RoomSessionState?) {
         val closingRoom = session?.room ?: return
-        val myUid = currentProfile.uid.ifBlank { "1001" }
         val isOwnedByMe = closingRoom.ownerId == RoomController.LOCAL_USER_ID ||
-            closingRoom.ownerUid == myUid ||
-            closingRoom.id == currentProfile.myRoomId
+            closingRoom.isUserCreated ||
+            (closingRoom.id == currentProfile.myRoomId && !closingRoom.ownerId.startsWith("owner_"))
         if (!isOwnedByMe) return
 
         val updatedMod = RoomModerationState(
@@ -981,9 +1015,14 @@ fun AuraNavGraph(
                             val resolvedName = remoteUser?.name?.ifBlank { null }
                                 ?: displayName.ifBlank { null }
                                 ?: cachedAccount?.name.orEmpty()
-                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null }
+                            val candidateUid = remoteUser?.ownerUid?.ifBlank { null }
                                 ?: cachedAccount?.uid?.ifBlank { null }
-                                ?: "1001"
+                            val resolvedUid = remoteUser?.ownerUid?.ifBlank { null }
+                                ?: FirebaseRoomRepository.allocateOrFetchUserUid(
+                                    context = context,
+                                    email = email,
+                                    preferredUid = candidateUid
+                                )
                             val resolvedAvatarUrl = remoteUser?.avatarUrl?.ifBlank { null }
                                 ?: cachedAccount?.avatarUrl?.ifBlank { null }
                                 ?: authPhotoUrl
@@ -1115,8 +1154,11 @@ fun AuraNavGraph(
                                 currentProfile.uid.ifBlank { "1001" }
                             } else {
                                 remoteUser?.ownerUid?.ifBlank { null }
-                                    ?: cachedAccount?.uid?.ifBlank { null }
-                                    ?: "1001"
+                                    ?: FirebaseRoomRepository.allocateOrFetchUserUid(
+                                        context = context,
+                                        email = email,
+                                        preferredUid = cachedAccount?.uid?.ifBlank { null }
+                                    )
                             }
                             userPreferences.saveProfile(
                                 email = if (isEdit) currentProfile.email else email,
@@ -2814,7 +2856,9 @@ fun AuraNavGraph(
                     return@CreateRoomSheet
                 }
                 val myUid = currentProfile.uid.ifBlank { "1001" }
-                val newRoomId = "room_$myUid"
+                val authUid = AuthManager.currentAuthUid()
+                    .replace(Regex("[.#$\\[\\]/]"), "_")
+                val newRoomId = if (authUid.isNotBlank()) "room_$authUid" else "room_$myUid"
                 val ownerMember = RoomParticipant(
                     userId = RoomController.LOCAL_USER_ID,
                     name = currentProfile.name.ifBlank { "Aura Host" },

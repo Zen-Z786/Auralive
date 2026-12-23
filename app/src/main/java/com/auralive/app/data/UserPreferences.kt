@@ -565,6 +565,24 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun setUserUid(uid: String, cacheKeyAuthUid: String = "") {
+        val cleanUid = uid.trim()
+        if (cleanUid.isBlank()) return
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.UID] = cleanUid
+            val map = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}").toMutableMap()
+            val emailKey = prefs[Keys.EMAIL].orEmpty().trim().lowercase()
+            if (emailKey.isNotBlank()) {
+                map[emailKey]?.let { map[emailKey] = it.copy(uid = cleanUid) }
+            }
+            if (cacheKeyAuthUid.isNotBlank()) {
+                val authKey = "auth_$cacheKeyAuthUid"
+                map[authKey]?.let { map[authKey] = it.copy(uid = cleanUid) }
+            }
+            prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(map)
+        }
+    }
+
     suspend fun setMyRoomId(roomId: String) {
         context.auraDataStore.edit { prefs ->
             prefs[Keys.MY_ROOM_ID] = roomId

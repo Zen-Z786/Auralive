@@ -9,8 +9,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.MutableData
 import com.google.firebase.database.ServerValue
+import com.google.firebase.database.Transaction
 import com.google.firebase.database.ValueEventListener
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.tasks.await
 
 data class FirebaseRoomsSnapshot(
@@ -38,6 +41,9 @@ object FirebaseRoomRepository {
     private const val NODE_ROOMS = "rooms"
     private const val NODE_USERS = "users"
     private const val NODE_USERS_BY_UID = "usersByUid"
+    private const val NODE_COUNTERS = "counters"
+    private const val KEY_NEXT_USER_UID = "nextUserUid"
+    private const val START_USER_UID = 1001L
 
     private fun getDatabase(context: Context): FirebaseDatabase? {
         if (!AuthManager.isFirebaseConfigured(context)) return null
@@ -83,6 +89,7 @@ object FirebaseRoomRepository {
         val db = getDatabase(context) ?: return
         val cleanUid = ownerUid.ifBlank { "1001" }
         val userKey = resolveUserKey(cleanUid)
+        val authUid = currentAuthUid()
         try {
             val updates = mutableMapOf<String, Any?>(
                 "$NODE_USERS/$userKey/ownerUid" to cleanUid,
@@ -91,6 +98,9 @@ object FirebaseRoomRepository {
                 "$NODE_USERS_BY_UID/$cleanUid/name" to name.trim(),
                 "$NODE_USERS_BY_UID/$cleanUid/avatarUrl" to avatarUrl.trim()
             )
+            if (authUid.isNotBlank()) {
+                updates["$NODE_USERS_BY_UID/$cleanUid/authUid"] = authUid
+            }
             if (equippedFrameId != null) {
                 updates["$NODE_USERS/$userKey/equippedFrameId"] = equippedFrameId
                 updates["$NODE_USERS_BY_UID/$cleanUid/equippedFrameId"] = equippedFrameId
@@ -187,15 +197,18 @@ object FirebaseRoomRepository {
             var grantedSpecialUid = if (snap.exists()) snap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null } else null
             var grantedVip = if (snap.exists()) snap.child("vipLevel").getValue(Int::class.java) else null
 
-            val uidToCheck = ownerUid.ifBlank { "1001" }
-            val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(uidToCheck).get().await()
-            if (byUidSnap.exists()) {
-                grantedIds = grantedIds + parseGrantedIds(byUidSnap)
-                if (grantedSpecialUid.isNullOrBlank()) {
-                    grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
-                }
-                if (grantedVip == null) {
-                    grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
+            val uidToCheck = ownerUid.trim()
+            if (uidToCheck.isNotBlank()) {
+                val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(uidToCheck).get().await()
+                val byUidAuth = byUidSnap.child("authUid").getValue(String::class.java).orEmpty()
+                if (byUidSnap.exists() && (byUidAuth.isBlank() || byUidAuth == authUid)) {
+                    grantedIds = grantedIds + parseGrantedIds(byUidSnap)
+                    if (grantedSpecialUid.isNullOrBlank()) {
+                        grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
+                    }
+                    if (grantedVip == null) {
+                        grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
+                    }
                 }
             }
 
@@ -208,7 +221,9 @@ object FirebaseRoomRepository {
                 for (child in roomsSnap.children) {
                     val rAuth = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
                     val rUid = child.child("ownerUid").getValue(String::class.java).orEmpty()
-                    if (rAuth == authUid || (ownerUid.isNotBlank() && rUid == ownerUid)) {
+                    val isOwnedRoom = rAuth == authUid ||
+                        (rAuth.isBlank() && ownerUid.isNotBlank() && rUid == ownerUid)
+                    if (isOwnedRoom) {
                         if (myRoomId.isBlank()) myRoomId = child.child("id").getValue(String::class.java) ?: child.key.orEmpty()
                         if (fallbackOwnerUid.isBlank()) fallbackOwnerUid = rUid
                         if (fallbackName.isBlank()) fallbackName = child.child("hostName").getValue(String::class.java).orEmpty()
@@ -217,6 +232,20 @@ object FirebaseRoomRepository {
                             fallbackFrameId = child.child("hostFrameId").getValue(String::class.java).orEmpty().ifBlank { null }
                         }
                         break
+                    }
+                }
+            }
+
+            if (fallbackOwnerUid.isNotBlank() && fallbackOwnerUid != ownerUid) {
+                val byUidSnap = db.reference.child(NODE_USERS_BY_UID).child(fallbackOwnerUid).get().await()
+                val byUidAuth = byUidSnap.child("authUid").getValue(String::class.java).orEmpty()
+                if (byUidSnap.exists() && (byUidAuth.isBlank() || byUidAuth == authUid)) {
+                    grantedIds = grantedIds + parseGrantedIds(byUidSnap)
+                    if (grantedSpecialUid.isNullOrBlank()) {
+                        grantedSpecialUid = byUidSnap.child("grantedSpecialUid").getValue(String::class.java)?.trim()?.ifBlank { null }
+                    }
+                    if (grantedVip == null) {
+                        grantedVip = byUidSnap.child("vipLevel").getValue(Int::class.java)
                     }
                 }
             }
@@ -240,6 +269,139 @@ object FirebaseRoomRepository {
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun fallbackDeterministicUid(seed: String): String {
+        val cleanSeed = seed.trim()
+        if (cleanSeed.isBlank()) return "1001"
+        val positiveHash = cleanSeed.hashCode().toLong() and 0x7FFFFFFFL
+        return ((positiveHash % 899999L) + 100001L).toString()
+    }
+
+    /**
+     * Returns an existing numeric UID for the signed-in Firebase user, or atomically allocates
+     * the next unique sequential numeric UID starting at 1001 so every account gets its own UID.
+     */
+    suspend fun allocateOrFetchUserUid(
+        context: Context,
+        email: String = "",
+        preferredUid: String? = null
+    ): String {
+        val authUid = currentAuthUid()
+        val seed = authUid.ifBlank { email.trim().lowercase() }
+        val cleanPreferred = preferredUid?.trim().orEmpty()
+        val db = getDatabase(context)
+        if (db == null) {
+            return cleanPreferred.ifBlank { fallbackDeterministicUid(seed) }
+        }
+
+        return try {
+            if (authUid.isNotBlank()) {
+                val existingUserSnap = db.reference.child(NODE_USERS).child(authUid).get().await()
+                val existingUid = existingUserSnap.child("ownerUid").getValue(String::class.java)?.trim().orEmpty()
+                if (existingUid.isNotBlank()) {
+                    db.reference.child(NODE_USERS_BY_UID).child(existingUid).child("authUid")
+                        .setValue(authUid).await()
+                    return existingUid
+                }
+            }
+
+            // Check if this authUid already owns a room and inherit its ownerUid
+            if (authUid.isNotBlank()) {
+                val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
+                for (child in roomsSnap.children) {
+                    val rAuth = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
+                    val rUid = child.child("ownerUid").getValue(String::class.java)?.trim().orEmpty()
+                    if (rAuth == authUid && rUid.isNotBlank()) {
+                        db.reference.updateChildren(
+                            mapOf(
+                                "$NODE_USERS/$authUid/ownerUid" to rUid,
+                                "$NODE_USERS_BY_UID/$rUid/authUid" to authUid
+                            )
+                        ).await()
+                        return rUid
+                    }
+                }
+            }
+
+            // Collect all numeric UIDs already claimed across users, usersByUid, and rooms
+            val usedUids = mutableSetOf<Long>()
+            var maxUid = START_USER_UID - 1L
+            fun recordUid(raw: String?, ownerAuth: String?) {
+                val num = raw?.trim()?.toLongOrNull() ?: return
+                if (num > maxUid && num < 100000L) maxUid = num
+                if (ownerAuth.isNullOrBlank() || ownerAuth != authUid) {
+                    usedUids.add(num)
+                }
+            }
+
+            val usersSnap = db.reference.child(NODE_USERS).get().await()
+            for (uChild in usersSnap.children) {
+                recordUid(uChild.child("ownerUid").getValue(String::class.java), uChild.key)
+            }
+            val byUidSnap = db.reference.child(NODE_USERS_BY_UID).get().await()
+            for (bChild in byUidSnap.children) {
+                recordUid(bChild.key, bChild.child("authUid").getValue(String::class.java))
+            }
+            val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
+            for (rChild in roomsSnap.children) {
+                recordUid(
+                    rChild.child("ownerUid").getValue(String::class.java),
+                    rChild.child("ownerAuthUid").getValue(String::class.java)
+                )
+            }
+
+            val preferredNum = cleanPreferred.toLongOrNull()
+            val chosenUid = if (preferredNum != null && !usedUids.contains(preferredNum)) {
+                preferredNum.toString()
+            } else {
+                val minNext = maxOf(START_USER_UID, maxUid + 1L)
+                val allocated = CompletableDeferred<Long>()
+                db.reference.child(NODE_COUNTERS).child(KEY_NEXT_USER_UID)
+                    .runTransaction(object : Transaction.Handler {
+                        override fun doTransaction(currentData: MutableData): Transaction.Result {
+                            val currentVal = (currentData.value as? Number)?.toLong() ?: START_USER_UID
+                            var candidate = maxOf(currentVal, minNext)
+                            while (usedUids.contains(candidate)) {
+                                candidate++
+                            }
+                            currentData.value = candidate + 1L
+                            return Transaction.success(currentData)
+                        }
+
+                        override fun onComplete(
+                            error: DatabaseError?,
+                            committed: Boolean,
+                            currentData: DataSnapshot?
+                        ) {
+                            val after = (currentData?.value as? Number)?.toLong()
+                            if (error == null && committed && after != null) {
+                                allocated.complete(after - 1L)
+                            } else {
+                                var fallbackCandidate = minNext
+                                while (usedUids.contains(fallbackCandidate)) {
+                                    fallbackCandidate++
+                                }
+                                allocated.complete(fallbackCandidate)
+                            }
+                        }
+                    })
+                allocated.await().toString()
+            }
+
+            if (authUid.isNotBlank()) {
+                db.reference.updateChildren(
+                    mapOf(
+                        "$NODE_USERS/$authUid/ownerUid" to chosenUid,
+                        "$NODE_USERS_BY_UID/$chosenUid/authUid" to authUid
+                    )
+                ).await()
+            }
+            chosenUid
+        } catch (_: Exception) {
+            cleanPreferred.takeIf { it.isNotBlank() && it != "1001" }
+                ?: fallbackDeterministicUid(seed)
         }
     }
 
@@ -432,10 +594,15 @@ object FirebaseRoomRepository {
         val authUid = currentAuthUid()
 
         return try {
-            var myRoomId = db.reference.child(NODE_USERS).child(userKey).child("myRoomId")
-                .get().await().getValue(String::class.java).orEmpty()
+            var myRoomId = if (authUid.isNotBlank()) {
+                db.reference.child(NODE_USERS).child(authUid).child("myRoomId")
+                    .get().await().getValue(String::class.java).orEmpty()
+            } else {
+                db.reference.child(NODE_USERS).child(userKey).child("myRoomId")
+                    .get().await().getValue(String::class.java).orEmpty()
+            }
 
-            if (myRoomId.isBlank()) {
+            if (myRoomId.isBlank() && authUid.isBlank()) {
                 myRoomId = db.reference.child(NODE_USERS_BY_UID).child(cleanOwnerUid).child("myRoomId")
                     .get().await().getValue(String::class.java).orEmpty()
             }
@@ -443,9 +610,17 @@ object FirebaseRoomRepository {
             val roomsSnap = db.reference.child(NODE_ROOMS).get().await()
             val (rooms, modMap) = parseRoomsSnapshot(roomsSnap, cleanOwnerUid, authUid)
 
+            // Ensure myRoomId is not pointing at a room owned by a different user
+            val matchedStored = myRoomId.takeIf { it.isNotBlank() }?.let { id ->
+                rooms.firstOrNull { it.id == id }
+            }
+            if (matchedStored != null && matchedStored.ownerId != RoomController.LOCAL_USER_ID && !matchedStored.isUserCreated) {
+                myRoomId = ""
+            }
+
             if (myRoomId.isBlank()) {
                 myRoomId = rooms.firstOrNull {
-                    it.ownerId == RoomController.LOCAL_USER_ID || it.ownerUid == cleanOwnerUid
+                    it.ownerId == RoomController.LOCAL_USER_ID || it.isUserCreated
                 }?.id.orEmpty()
             }
 
@@ -536,13 +711,17 @@ object FirebaseRoomRepository {
             val ownerAuthUid = child.child("ownerAuthUid").getValue(String::class.java).orEmpty()
             val storedOwnerId = child.child("ownerId").getValue(String::class.java).orEmpty()
 
-            val isMine = (currentAuthUid.isNotBlank() && ownerAuthUid == currentAuthUid) ||
-                (currentOwnerUid.isNotBlank() && ownerUid == currentOwnerUid)
+            val isMine = when {
+                currentAuthUid.isNotBlank() && ownerAuthUid.isNotBlank() -> ownerAuthUid == currentAuthUid
+                else -> currentOwnerUid.isNotBlank() && ownerUid == currentOwnerUid
+            }
             val resolvedOwnerId = if (isMine) {
                 RoomController.LOCAL_USER_ID
             } else {
-                storedOwnerId.takeIf { it.isNotBlank() && it != RoomController.LOCAL_USER_ID }
-                    ?: "owner_$ownerUid"
+                val safeOwner = ownerAuthUid.ifBlank { ownerUid }
+                storedOwnerId.takeIf {
+                    it.isNotBlank() && it != RoomController.LOCAL_USER_ID
+                } ?: "owner_$safeOwner"
             }
 
             val photoRaw = child.child("photoPath").getValue(String::class.java).orEmpty()
