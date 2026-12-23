@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Groups
@@ -2849,11 +2850,13 @@ private fun RoomWallpaperSheet(
     onDismiss: () -> Unit
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
     var wallpapers by remember { mutableStateOf<List<RoomWallpaper>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var reloadTick by remember { mutableIntStateOf(0) }
     var previewWallpaper by remember { mutableStateOf<RoomWallpaper?>(null) }
     val ownedIds = ownedWallpaperIds
+    val lowDiamondMsg = appStr("Not enough Diamonds", "डायमंड कम हैं")
 
     LaunchedEffect(reloadTick) {
         isLoading = true
@@ -3050,7 +3053,7 @@ private fun RoomWallpaperSheet(
                     if (!previewOwned && myDiamonds < preview.priceDiamonds) {
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = appStr("Not enough Diamonds", "डायमंड कम हैं"),
+                            text = lowDiamondMsg,
                             color = colors.error,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -3067,8 +3070,8 @@ private fun RoomWallpaperSheet(
                             onBuyWallpaper(preview)
                         } else {
                             Toast.makeText(
-                                LocalContext.current,
-                                appStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                context,
+                                lowDiamondMsg,
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
