@@ -513,7 +513,7 @@ object FirebaseRoomRepository {
         if (authUid.isBlank()) return
         try {
             val updates = mutableMapOf<String, Any>(
-                "backpackItemIds" to backpackItemIds.sortedList()
+                "backpackItemIds" to backpackItemIds.sorted()
             )
             if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
             if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
