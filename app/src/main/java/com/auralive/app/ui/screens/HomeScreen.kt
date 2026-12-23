@@ -39,7 +39,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -127,16 +126,17 @@ fun HomeScreen(
             .filter { room ->
                 val sameCountry = myCountry.isBlank() || room.country.isBlank() ||
                     room.country.equals(myCountry, ignoreCase = true)
-                room.isLive && sameCountry && !room.isPrivateRoom && (
+                sameCountry && !room.isPrivateRoom && (
                     selectedCategory == "All" ||
                         room.category.equals(selectedCategory, ignoreCase = true)
                     )
             }
             .sortedWith(
-                compareByDescending<LiveRoom> { room ->
-                    val activeUsers = RoomCatalog.parseListenerCount(room.listenerCount).coerceAtLeast(1L)
-                    (activeUsers * 100L) + room.giftScoreToday + (room.giftScoreTotal / 10L)
-                }
+                compareByDescending<LiveRoom> { it.isLive }
+                    .thenByDescending { room ->
+                        val activeUsers = RoomCatalog.parseListenerCount(room.listenerCount).coerceAtLeast(1L)
+                        (activeUsers * 100L) + room.giftScoreToday + (room.giftScoreTotal / 10L)
+                    }
                     .thenByDescending { it.giftScoreTotal }
                     .thenByDescending { it.isUserCreated }
             )
@@ -163,23 +163,12 @@ fun HomeScreen(
                     .padding(bottom = innerPadding.calculateBottomPadding())
             ) {
                 HomeTopBar(
-                    diamonds = profile.diamonds,
                     hasMyRoom = myRoom != null,
                     onSearchClick = onOpenSearch,
                     onNotificationClick = {
                         Toast.makeText(
                             context,
                             runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    onDiamondsClick = {
-                        Toast.makeText(
-                            context,
-                            runtimeStr(
-                                "You have ${profile.diamonds} Diamonds",
-                                "आपके पास ${profile.diamonds} डायमंड हैं"
-                            ),
                             Toast.LENGTH_SHORT
                         ).show()
                     },
@@ -224,7 +213,7 @@ fun HomeScreen(
                         }
 
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            LiveRoomsHeading(roomCount = filteredRooms.size)
+                            LiveRoomsHeading(roomCount = filteredRooms.count { it.isLive })
                         }
 
                         if (filteredRooms.isEmpty()) {
@@ -267,11 +256,9 @@ fun HomeScreen(
 
 @Composable
 private fun HomeTopBar(
-    diamonds: Int,
     hasMyRoom: Boolean,
     onSearchClick: () -> Unit,
     onNotificationClick: () -> Unit,
-    onDiamondsClick: () -> Unit,
     onRoomButtonClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -379,35 +366,6 @@ private fun HomeTopBar(
                 }
             }
 
-            // Diamonds Pill Button (No Coins)
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(onClick = onDiamondsClick),
-                shape = RoundedCornerShape(50),
-                color = colors.cardBackground,
-                shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-                border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.55f))
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Diamond,
-                        contentDescription = "Diamonds",
-                        tint = colors.accentCyan,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = diamonds.toString(),
-                        color = colors.textPrimary,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
         }
     }
 }

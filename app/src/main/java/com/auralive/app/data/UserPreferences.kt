@@ -37,6 +37,7 @@ data class UserProfile(
     val email: String = "",
     val loginMethod: String = "email",
     val name: String = "",
+    val username: String = "",
     val bio: String = "",
     val uid: String = "",
     val country: String = "",
@@ -125,6 +126,7 @@ class UserPreferences(private val context: Context) {
         val EMAIL = stringPreferencesKey("email")
         val LOGIN_METHOD = stringPreferencesKey("login_method")
         val NAME = stringPreferencesKey("name")
+        val USERNAME = stringPreferencesKey("username")
         val BIO = stringPreferencesKey("bio")
         val UID = stringPreferencesKey("aura_id")
         val INTERESTS = stringSetPreferencesKey("interests")
@@ -267,6 +269,7 @@ class UserPreferences(private val context: Context) {
             email = prefs[Keys.EMAIL] ?: "",
             loginMethod = prefs[Keys.LOGIN_METHOD] ?: "email",
             name = prefs[Keys.NAME] ?: "",
+            username = prefs[Keys.USERNAME] ?: "",
             bio = prefs[Keys.BIO] ?: "",
             uid = rawUid,
             country = prefs[Keys.COUNTRY] ?: "",
@@ -711,12 +714,14 @@ class UserPreferences(private val context: Context) {
         equippedFrameId: String?,
         equippedEntryId: String?,
         equippedBubbleId: String?,
-        equippedGiftPattiId: String?
+        equippedGiftPattiId: String?,
+        username: String = ""
     ) {
         context.auraDataStore.edit { prefs ->
             if (uid.isNotBlank()) prefs[Keys.UID] = uid
             if (country.isNotBlank()) prefs[Keys.COUNTRY] = country
             if (name.isNotBlank()) prefs[Keys.NAME] = name
+            if (username.isNotBlank()) prefs[Keys.USERNAME] = username
             if (avatarUrl.isNotBlank()) prefs[Keys.AVATAR_URL] = avatarUrl
             prefs[Keys.COINS] = coins.toString()
             prefs[Keys.DIAMONDS] = diamonds

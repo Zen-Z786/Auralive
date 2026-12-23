@@ -45,6 +45,7 @@ import kotlin.math.roundToInt
 
 data class VipGiftBannerEvent(
     val id: Long,
+    val roomId: String = "",
     val comboGroupId: Long? = null,
     val revision: Long,
     val senderName: String,

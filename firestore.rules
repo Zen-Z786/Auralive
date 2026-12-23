@@ -111,9 +111,11 @@ service cloud.firestore {
     }
 
     // Rooms Collection:
-    // - Only room owner can create, update, or delete their room
+    // - Only room owner can create, update room settings, or delete their room
     // - Room ID must match formula: 100000 + (ownerUidNumber - 1001)
     // - Room country must match owner's fixed country
+    // - Any occupant present in audience may update only isLive + liveAudienceCount so the
+    //   room stays LIVE after owner leaves and turns OFF when the last occupant leaves.
     match /rooms/{roomId} {
       allow read: if isSignedIn();
 
@@ -125,17 +127,28 @@ service cloud.firestore {
         && request.resource.data.ownerNumericUid == myUserData().uid
         && request.resource.data.country == myUserData().country;
 
-      allow update: if isRoomOwner(roomId)
+      allow update: if (
+        isRoomOwner(roomId)
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.roomId == resource.data.roomId
         && request.resource.data.ownerNumericUid == resource.data.ownerNumericUid
-        && request.resource.data.country == resource.data.country;
+        && request.resource.data.country == resource.data.country
+      ) || (
+        isSignedIn()
+        && isNotBanned()
+        && exists(/databases/$(database)/documents/rooms/$(roomId)/audience/$(request.auth.uid))
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isLive', 'liveAudienceCount'])
+        && request.resource.data.liveAudienceCount is int
+        && request.resource.data.liveAudienceCount >= 0
+        && request.resource.data.isLive == (request.resource.data.liveAudienceCount > 0)
+      );
 
       allow delete: if false;
 
       // Seats inside room:
       // - User can ONLY sit/update/vacate themselves (never seat another user)
       // - Owner/Admin can vacate, mute, or lock/unlock any seat
+      // - Seat 1 is reserved strictly for the room owner
       match /seats/{seatId} {
         allow read: if isSignedIn();
 
@@ -152,6 +165,10 @@ service cloud.firestore {
               || (resource != null && request.resource.data.occupantUid == resource.data.occupantUid)
             )
           )
+        ) && (
+          seatId != '1'
+          || request.resource.data.occupantUid == null
+          || request.resource.data.occupantUid == roomData(roomId).ownerUid
         );
 
         allow delete: if isSignedIn() && (
@@ -180,6 +197,17 @@ service cloud.firestore {
           && request.resource.data.senderGoogleUid == request.auth.uid
           && request.resource.data.senderName == myUserData().name
           && request.resource.data.senderUid == string(myUserData().uid);
+        allow update: if false;
+        allow delete: if isOwnerOrAdmin(roomId);
+      }
+
+      // Gift Patti announcements: one document per gift, visible to everyone in the room
+      match /giftBanners/{bannerId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+          && !isBlockedInRoom(roomId, request.auth.uid)
+          && request.resource.data.senderGoogleUid == request.auth.uid
+          && request.resource.data.senderName == myUserData().name;
         allow update: if false;
         allow delete: if isOwnerOrAdmin(roomId);
       }

@@ -29,6 +29,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -149,7 +150,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -275,7 +281,7 @@ fun RoomScreen(
     val chatFocusRequester = remember { FocusRequester() }
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
-    var chatInput by remember { mutableStateOf("") }
+    var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showWallpaperSheet by remember { mutableStateOf(false) }
     var showAudienceSheet by remember { mutableStateOf(false) }
@@ -319,9 +325,14 @@ fun RoomScreen(
     }
 
     LaunchedEffect(pendingMentionName) {
-        val targetName = pendingMentionName
-        if (!targetName.isNullOrBlank()) {
-            chatInput = "@${targetName.trim()} "
+        val targetUsername = pendingMentionName?.trim().orEmpty()
+            .replace(Regex("[^A-Za-z0-9_.]"), "")
+        if (targetUsername.isNotBlank()) {
+            val mentionText = "@$targetUsername "
+            chatInput = TextFieldValue(
+                text = mentionText,
+                selection = TextRange(mentionText.length)
+            )
             showChatInput = true
             onMentionConsumed()
         }
@@ -791,8 +802,14 @@ fun RoomScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(vertical = 4.dp)
                     ) {
+                        val mentionLookup = (session.seats.mapNotNull { it.occupant } +
+                            session.audience + session.savedMembers).distinctBy { it.userId }
                         items(session.messages, key = { it.id }) { msg ->
-                            RoomChatRow(message = msg)
+                            RoomChatRow(
+                                message = msg,
+                                participants = mentionLookup,
+                                onOpenMentionedUser = onOpenMemberProfile
+                            )
                         }
                     }
 
@@ -818,9 +835,9 @@ fun RoomScreen(
                     keyboardController?.show()
                 }
                 fun submitChatAndClose() {
-                    if (chatInput.isNotBlank()) {
-                        onSendChat(chatInput)
-                        chatInput = ""
+                    if (chatInput.text.isNotBlank()) {
+                        onSendChat(chatInput.text)
+                        chatInput = TextFieldValue("")
                     }
                     showChatInput = false
                     keyboardController?.hide()
@@ -1045,8 +1062,8 @@ fun RoomScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (chatInput.isBlank()) "Say hi..." else chatInput,
-                                color = Color.White.copy(alpha = if (chatInput.isBlank()) 0.68f else 0.94f),
+                                text = if (chatInput.text.isBlank()) "Say hi..." else chatInput.text,
+                                color = Color.White.copy(alpha = if (chatInput.text.isBlank()) 0.68f else 0.94f),
                                 fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2541,7 +2558,11 @@ private fun RoomGridMenuButton(
 }
 
 @Composable
-private fun RoomChatRow(message: RoomChatMessage) {
+private fun RoomChatRow(
+    message: RoomChatMessage,
+    participants: List<RoomParticipant>,
+    onOpenMentionedUser: (RoomParticipant) -> Unit
+) {
     val bubbleItem = remember(message.bubbleId, ProfileStoreData.catalogRevision) {
         ProfileStoreData.shopItemById(message.bubbleId)
     }
@@ -2596,16 +2617,55 @@ private fun RoomChatRow(message: RoomChatMessage) {
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = "${message.senderName}: ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
-                    )
-                    Text(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White
+                    val isStartsWithMention = message.text.startsWith("@")
+                    if (!isStartsWithMention) {
+                        Text(
+                            text = "${message.senderName}: ",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
+                        )
+                    }
+                    val mentionRegex = Regex("@([A-Za-z0-9_.]+)")
+                    val annotatedBody = buildAnnotatedString {
+                        var cursor = 0
+                        for (match in mentionRegex.findAll(message.text)) {
+                            if (match.range.first > cursor) {
+                                append(message.text.substring(cursor, match.range.first))
+                            }
+                            val handle = match.groupValues[1]
+                            pushStringAnnotation(tag = "MENTION", annotation = handle)
+                            withStyle(
+                                SpanStyle(
+                                    color = Color(0xFF38BDF8),
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            ) {
+                                append(match.value)
+                            }
+                            pop()
+                            cursor = match.range.last + 1
+                        }
+                        if (cursor < message.text.length) {
+                            append(message.text.substring(cursor))
+                        }
+                    }
+                    ClickableText(
+                        text = annotatedBody,
+                        style = TextStyle(
+                            color = Color.White,
+                            fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                            fontWeight = MaterialTheme.typography.bodyMedium.fontWeight,
+                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                        ),
+                        onClick = { offset ->
+                            annotatedBody.getStringAnnotations("MENTION", offset, offset)
+                                .firstOrNull()?.let { annotation ->
+                                    participants.firstOrNull {
+                                        it.username.equals(annotation.item, ignoreCase = true)
+                                    }?.let(onOpenMentionedUser)
+                                }
+                        }
                     )
                 }
             }

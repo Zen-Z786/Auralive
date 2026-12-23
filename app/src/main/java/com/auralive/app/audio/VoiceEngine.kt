@@ -113,7 +113,10 @@ interface VoiceEngine {
     fun setBroadcasterRole(enabled: Boolean)
     fun setMicEnabled(enabled: Boolean)
     fun setSpeakerEnabled(enabled: Boolean)
-    fun updateParticipantUidMap(uidToParticipantId: Map<Int, String>)
+    fun updateParticipantUidMap(
+        uidToParticipantId: Map<Int, String>,
+        micOnByParticipantId: Map<String, Boolean> = emptyMap()
+    )
     fun muteRemoteUser(agoraUid: Int, muted: Boolean)
     fun destroy()
 }
@@ -160,6 +163,9 @@ class AgoraVoiceEngine(
     @Volatile
     private var uidMap: Map<Int, String> = emptyMap()
 
+    @Volatile
+    private var micOnByParticipant: Map<String, Boolean> = emptyMap()
+
     private val rtcEventHandler = object : IRtcEngineEventHandler() {
         override fun onAudioVolumeIndication(
             speakers: Array<out AudioVolumeInfo>?,
@@ -173,14 +179,19 @@ class AgoraVoiceEngine(
                 if (info.uid == 0 || (localNumericUid > 0 && info.uid == localNumericUid)) {
                     val isLocalSpeaking = isBroadcaster &&
                         _isLocalMicOn.value &&
-                        info.volume > 10 &&
+                        info.volume > 15 &&
                         info.vad != 0
                     if (isLocalSpeaking) {
                         levels[localParticipantId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
                     }
-                } else if (info.volume > 8) {
-                    val mappedId = currentMap[info.uid] ?: info.uid.toString()
-                    levels[mappedId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
+                } else {
+                    // Only drive the wave for a mapped seat whose mic is actually ON and whose
+                    // Agora VAD reports real speech. Never fall back to raw numeric uid.
+                    val mappedId = currentMap[info.uid] ?: continue
+                    val seatMicOn = micOnByParticipant[mappedId] ?: false
+                    if (seatMicOn && info.volume > 18 && info.vad != 0) {
+                        levels[mappedId] = (info.volume / 255f).coerceIn(0.20f, 1.0f)
+                    }
                 }
             }
 
@@ -362,6 +373,11 @@ class AgoraVoiceEngine(
         isBroadcaster = enabled
         if (!enabled) {
             _isLocalMicOn.value = false
+            if (_speakerLevels.value.containsKey(localParticipantId)) {
+                val updated = _speakerLevels.value - localParticipantId
+                _speakerLevels.value = updated
+                _activeSpeakers.value = updated.keys
+            }
             val updated = _speakerLevels.value - localParticipantId
             _speakerLevels.value = updated
             _activeSpeakers.value = updated.keys
@@ -391,6 +407,11 @@ class AgoraVoiceEngine(
         val effectiveEnabled = enabled && isBroadcaster
         _isLocalMicOn.value = effectiveEnabled
         if (!effectiveEnabled) {
+            if (_speakerLevels.value.containsKey(localParticipantId)) {
+                val updated = _speakerLevels.value - localParticipantId
+                _speakerLevels.value = updated
+                _activeSpeakers.value = updated.keys
+            }
             val updated = _speakerLevels.value - localParticipantId
             _speakerLevels.value = updated
             _activeSpeakers.value = updated.keys
@@ -417,8 +438,12 @@ class AgoraVoiceEngine(
         }
     }
 
-    override fun updateParticipantUidMap(uidToParticipantId: Map<Int, String>) {
+    override fun updateParticipantUidMap(
+        uidToParticipantId: Map<Int, String>,
+        micOnByParticipantId: Map<String, Boolean>
+    ) {
         uidMap = uidToParticipantId
+        micOnByParticipant = micOnByParticipantId
     }
 
     override fun muteRemoteUser(agoraUid: Int, muted: Boolean) {

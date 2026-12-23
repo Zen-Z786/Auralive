@@ -72,11 +72,15 @@ class RoomController(
         val isLocalOwner = room.ownerId == LOCAL_USER_ID ||
             room.isUserCreated ||
             (authUid.isNotBlank() && room.ownerId.removePrefix("owner_") == authUid)
+        val myUsername = currentUser.username.ifBlank {
+            FirebaseRoomRepository.deriveUsername(currentUser.email, myName, myUid)
+        }
 
-        // User enters every room as Audience with Mic OFF and all seats empty.
+        // Owner is auto-seated on Seat 1 with Mic OFF; everyone else enters as Audience.
         val meParticipant = RoomParticipant(
             userId = LOCAL_USER_ID,
             name = myName,
+            username = myUsername,
             uid = myUid,
             avatarIndex = currentUser.avatarIndex,
             avatarUrl = currentUser.avatarUrl,
@@ -91,10 +95,13 @@ class RoomController(
         )
 
         val seats = (1..room.seatCount).map { num ->
-            RoomSeat(seatNumber = num, occupant = null)
+            RoomSeat(
+                seatNumber = num,
+                occupant = if (isLocalOwner && num == 1) meParticipant.copy(isMicOn = false) else null
+            )
         }
 
-        val initialAudience = listOf(meParticipant)
+        val initialAudience = if (isLocalOwner) emptyList() else listOf(meParticipant)
 
         val equippedEntry = ProfileStoreData.shopItems.firstOrNull {
             it.id == currentUser.equippedEntryId
@@ -117,7 +124,7 @@ class RoomController(
             )
         }
         val entryChatMsg = RoomChatMessage(
-            id = "sys_entry_${room.id}_${myUid}_${System.currentTimeMillis()}",
+            id = "sys_entry_${room.id}_${authUid.ifBlank { myUid }}",
             senderName = myName,
             text = entryChatText,
             isSystem = true
@@ -187,9 +194,12 @@ class RoomController(
             channelName = roomChannelName,
             localUid = channelUid,
             localParticipantId = LOCAL_USER_ID,
-            initialBroadcaster = false,
+            initialBroadcaster = isLocalOwner,
             initialMicOn = false
         )
+        if (isLocalOwner) {
+            voiceEngine.setMicEnabled(false)
+        }
         syncVoiceSpeakers(newState)
 
         if (appContext != null) {
@@ -261,6 +271,9 @@ class RoomController(
         }
 
         val myRole = current.roleOf(LOCAL_USER_ID)
+        if (seatNumber == 1 && myRole != RoomRole.OWNER) {
+            return SeatTapResult.Message(runtimeStr("Seat 1 is reserved for the Owner", "सीट 1 सिर्फ ओनर के लिए है"))
+        }
         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
             return SeatTapResult.OpenEmptySeatSheet(targetSeat)
         }
@@ -275,6 +288,9 @@ class RoomController(
         if (targetSeat.occupant != null) return runtimeStr("This seat is already taken", "यह सीट खाली नहीं है")
 
         val myRole = current.roleOf(LOCAL_USER_ID)
+        if (seatNumber == 1 && myRole != RoomRole.OWNER) {
+            return runtimeStr("Seat 1 is reserved for the Owner", "सीट 1 सिर्फ ओनर के लिए है")
+        }
         if (targetSeat.isLocked && myRole == RoomRole.MEMBER) {
             return runtimeStr("This seat is locked", "यह सीट लॉक है")
         }
@@ -396,6 +412,9 @@ class RoomController(
         }
         val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
         if (targetSeat.occupant != null) return runtimeStr("This seat is already taken", "यह सीट खाली नहीं है")
+        if (seatNumber == 1 && current.roleOf(targetUserId) != RoomRole.OWNER) {
+            return runtimeStr("Seat 1 is reserved for the Owner", "सीट 1 सिर्फ ओनर के लिए है")
+        }
 
         val user = current.findParticipant(targetUserId) ?: return null
         val prevSeatNumber = current.seatNumberOf(targetUserId)
@@ -568,6 +587,9 @@ class RoomController(
         }
         val targetSeat = current.seats.firstOrNull { it.seatNumber == seatNumber } ?: return null
         if (targetSeat.occupant != null) return runtimeStr("Seat is already occupied", "सीट पहले से भरी है")
+        if (seatNumber == 1 && current.roleOf(userId) != RoomRole.OWNER) {
+            return runtimeStr("Seat 1 is reserved for the Owner", "सीट 1 सिर्फ ओनर के लिए है")
+        }
         val user = current.findParticipant(userId) ?: return runtimeStr("User not found in room", "यूज़र रूम में नहीं मिला")
         val prevSeatNumber = current.seatNumberOf(userId)
         val seatedUser = user.copy(isMicOn = false)
@@ -1051,6 +1073,7 @@ class RoomController(
             if (p.userId == LOCAL_USER_ID) {
                 p.copy(
                     name = cleanName,
+                    username = profile.username.ifBlank { p.username },
                     uid = profile.uid.ifBlank { p.uid },
                     avatarIndex = profile.avatarIndex,
                     avatarUrl = profile.avatarUrl,
@@ -1295,11 +1318,6 @@ class RoomController(
                 onForcedExit(runtimeStr("You are blocked from this room", "आपको इस रूम में ब्लॉक कर दिया गया"))
                 return
             }
-            if (!snapshot.isLive && now - enteredRoomAtMs > 2500L) {
-                leaveRoom()
-                onForcedExit(runtimeStr("Host ended the room", "होस्ट ने रूम बंद कर दिया"))
-                return
-            }
         }
 
         fun mapId(raw: String): String = if (netId.isNotBlank() && raw == netId) LOCAL_USER_ID else raw
@@ -1448,7 +1466,8 @@ class RoomController(
             messages = mergedMessages,
             adminIds = mappedAdmins,
             blockedUsers = mappedBlocked,
-            entryBannerQueue = current.entryBannerQueue + newEntryBanners
+            entryBannerQueue = current.entryBannerQueue + newEntryBanners,
+            giftBanners = snapshot.giftBanners
         )
         _session.value = next
         syncVoiceSpeakers(next)
@@ -1456,14 +1475,16 @@ class RoomController(
 
     private fun syncVoiceSpeakers(state: RoomSessionState) {
         val uidToParticipant = mutableMapOf<Int, String>()
+        val micOnByParticipant = mutableMapOf<String, Boolean>()
         state.seats.forEach { seat ->
             val occ = seat.occupant ?: return@forEach
+            micOnByParticipant[occ.userId] = occ.isMicOn && !occ.isMutedByMod
             val numericUid = occ.uid.trim().toIntOrNull()
             if (numericUid != null && numericUid > 0) {
                 uidToParticipant[numericUid] = occ.userId
             }
         }
-        voiceEngine.updateParticipantUidMap(uidToParticipant)
+        voiceEngine.updateParticipantUidMap(uidToParticipant, micOnByParticipant)
     }
 }
 

@@ -5,6 +5,7 @@ import android.telephony.TelephonyManager
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
+import com.auralive.app.room.RoomGiftBannerEvent
 import com.auralive.app.room.RoomParticipant
 import com.auralive.app.room.RoomRole
 import com.google.firebase.auth.FirebaseAuth
@@ -32,6 +33,7 @@ data class FirebaseUserProfile(
     val googleUid: String = "",
     val ownerUid: String = "",
     val name: String = "",
+    val username: String = "",
     val avatarUrl: String = "",
     val country: String = "",
     val coin: Long = 0L,
@@ -67,7 +69,8 @@ data class LiveRoomRealtimeSnapshot(
     val adminIds: Set<String>,
     val blockedUsers: List<RoomParticipant>,
     val kickedTimestamps: Map<String, Long>,
-    val chatClearedAt: Long
+    val chatClearedAt: Long,
+    val giftBanners: List<RoomGiftBannerEvent> = emptyList()
 )
 
 data class FirebaseUserRankRecord(
@@ -141,12 +144,12 @@ object FirebaseRoomRepository {
     private const val SUB_MEMBERS = "members"
     private const val SUB_BLOCKED = "blocked"
     private const val SUB_KICKS = "kicks"
+    private const val SUB_GIFT_BANNERS = "giftBanners"
 
     private const val RTDB_PRESENCE = "roomLivePresence"
     private const val RTDB_GRANTS = "usersByUid"
     private const val START_USER_UID = 1001L
     private const val BASE_ROOM_ID = 100000L
-    private const val PRESENCE_GRACE_MS = 4500L
 
     private fun getFirestore(context: Context): FirebaseFirestore? {
         if (!AuthManager.isFirebaseConfigured(context)) return null
@@ -184,6 +187,16 @@ object FirebaseRoomRepository {
 
     private fun sanitizeKey(raw: String): String {
         return raw.replace(Regex("[.#$\\[\\]/]"), "_")
+    }
+
+    /** Stable @handle derived from the email local part or display name (no spaces / no real name). */
+    fun deriveUsername(email: String = "", name: String = "", numericUid: String = ""): String {
+        val fromEmail = email.trim().substringBefore("@")
+            .replace(Regex("[^A-Za-z0-9_.]"), "")
+        val fromName = name.trim().replace(Regex("\\s+"), "")
+            .replace(Regex("[^A-Za-z0-9_.]"), "")
+        val raw = fromEmail.ifBlank { fromName }
+        return raw.ifBlank { "User${numericUid.ifBlank { "1001" }}" }.take(24)
     }
 
     fun computeRoomIdForUid(uid: Long): String {
@@ -263,6 +276,8 @@ object FirebaseRoomRepository {
                     googleUid = authUid,
                     ownerUid = uidStr,
                     name = existingSnap.getString("name").orEmpty(),
+                    username = existingSnap.getString("username").orEmpty()
+                        .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) },
                     avatarUrl = existingSnap.getString("photo").orEmpty(),
                     country = storedCountry,
                     coin = existingSnap.getLong("coin") ?: 0L,
@@ -286,6 +301,7 @@ object FirebaseRoomRepository {
             val resolvedName = fallbackName.trim()
                 .ifBlank { resolvedEmail.substringBefore("@").ifBlank { "Aura User" } }
             val resolvedPhoto = fallbackPhotoUrl.trim()
+            val resolvedUsername = deriveUsername(resolvedEmail, resolvedName, START_USER_UID.toString())
 
             fs.runTransaction { tx ->
                 val userInsideTx = tx.get(userRef)
@@ -295,6 +311,8 @@ object FirebaseRoomRepository {
                         googleUid = authUid,
                         ownerUid = uid.toString(),
                         name = userInsideTx.getString("name").orEmpty(),
+                        username = userInsideTx.getString("username").orEmpty()
+                            .ifBlank { deriveUsername(userInsideTx.getString("email").orEmpty(), userInsideTx.getString("name").orEmpty(), (userInsideTx.getLong("uid") ?: START_USER_UID).toString()) },
                         avatarUrl = userInsideTx.getString("photo").orEmpty(),
                         country = userInsideTx.getString("country").orEmpty().ifBlank { deviceCountry },
                         coin = userInsideTx.getLong("coin") ?: 0L,
@@ -325,6 +343,7 @@ object FirebaseRoomRepository {
                         "uidString" to nextUid.toString(),
                         "email" to resolvedEmail,
                         "name" to resolvedName,
+                        "username" to resolvedUsername,
                         "photo" to resolvedPhoto,
                         "country" to deviceCountry,
                         "coin" to 0L,
@@ -348,6 +367,7 @@ object FirebaseRoomRepository {
                     googleUid = authUid,
                     ownerUid = nextUid.toString(),
                     name = resolvedName,
+                    username = resolvedUsername,
                     avatarUrl = resolvedPhoto,
                     country = deviceCountry,
                     coin = 0L,
@@ -375,6 +395,8 @@ object FirebaseRoomRepository {
                 googleUid = authUid,
                 ownerUid = numUid.toString(),
                 name = snap.getString("name").orEmpty(),
+                username = snap.getString("username").orEmpty()
+                    .ifBlank { deriveUsername(snap.getString("email").orEmpty(), snap.getString("name").orEmpty(), numUid.toString()) },
                 avatarUrl = snap.getString("photo").orEmpty(),
                 country = snap.getString("country").orEmpty(),
                 coin = snap.getLong("coin") ?: 0L,
@@ -608,6 +630,7 @@ object FirebaseRoomRepository {
                     mapOf(
                         "userId" to netId,
                         "name" to member.name,
+                        "username" to member.username,
                         "uid" to member.uid,
                         "avatarIndex" to member.avatarIndex,
                         "avatarUrl" to member.avatarUrl,
@@ -655,6 +678,15 @@ object FirebaseRoomRepository {
         }
     }
 
+    suspend fun updateRoomAudienceCount(context: Context, roomId: String, liveAudienceCount: Int) {
+        val fs = getFirestore(context) ?: return
+        runCatching {
+            fs.collection(COL_ROOMS).document(roomId).update(
+                mapOf("liveAudienceCount" to liveAudienceCount.coerceAtLeast(0))
+            ).await()
+        }
+    }
+
     suspend fun clearLiveSessionData(context: Context, roomId: String) {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
@@ -662,8 +694,8 @@ object FirebaseRoomRepository {
             roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
             val batch = fs.batch()
             listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
-                val docs = roomRef.collection(sub).get().await()
-                docs.documents.forEach { d -> batch.delete(d.reference) }
+                val docs = runCatching { roomRef.collection(sub).get().await().documents }.getOrDefault(emptyList())
+                docs.forEach { d -> batch.delete(d.reference) }
             }
             batch.commit().await()
         } catch (_: Exception) {
@@ -710,6 +742,7 @@ object FirebaseRoomRepository {
                             mapOf(
                                 "userId" to netId,
                                 "name" to member.name,
+                                "username" to member.username,
                                 "uid" to member.uid,
                                 "avatarIndex" to member.avatarIndex,
                                 "avatarUrl" to member.avatarUrl,
@@ -839,6 +872,7 @@ object FirebaseRoomRepository {
                     RoomParticipant(
                         userId = fromNetworkParticipantId(m.getString("userId") ?: m.id, authUid),
                         name = m.getString("name").orEmpty().ifBlank { "Member" },
+                        username = m.getString("username").orEmpty(),
                         uid = m.getString("uid").orEmpty(),
                         avatarIndex = (m.getLong("avatarIndex") ?: 0L).toInt(),
                         avatarUrl = m.getString("avatarUrl").orEmpty(),
@@ -1077,6 +1111,7 @@ object FirebaseRoomRepository {
                     "googleUid" to networkId,
                     "userId" to networkId,
                     "name" to participant.name,
+                    "username" to participant.username,
                     "uid" to participant.uid,
                     "avatarIndex" to participant.avatarIndex,
                     "avatarUrl" to participant.avatarUrl,
@@ -1091,7 +1126,34 @@ object FirebaseRoomRepository {
         } catch (_: Exception) {
         }
 
-        // RTDB connection hook for automatic cleanup if app crashes or internet drops
+        // Room is LIVE whenever at least one real occupant is present.
+        runCatching {
+            val audienceIds = roomRef.collection(SUB_AUDIENCE).get().await().documents
+                .map { it.getString("googleUid") ?: it.id }
+            val seatIds = roomRef.collection(SUB_SEATS).get().await().documents
+                .mapNotNull { it.getString("occupantUid") }
+            val totalLiveCount = (audienceIds + seatIds).distinct().size.coerceAtLeast(1)
+            setRoomLiveState(context, roomId, isLive = true, listenerCount = totalLiveCount.toString())
+        }
+
+        // Owner always takes reserved Seat 1 muted on entry.
+        if (participant.role == RoomRole.OWNER) {
+            runCatching {
+                val ownerSeated = roomRef.collection(SUB_SEATS).document("1")
+                    .get().await().getString("occupantUid")
+                if (ownerSeated != networkId) {
+                    writeSeatOccupant(
+                        context = context,
+                        roomId = roomId,
+                        seatNumber = 1,
+                        occupant = participant.copy(isMicOn = false, isMutedByMod = false),
+                        networkUserId = networkId
+                    )
+                }
+            }
+        }
+
+        // RTDB connection hook kept for legacy clients; presence is NOT filtered by it.
         try {
             val db = getDatabase(context) ?: return
             val ref = db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(networkId))
@@ -1101,7 +1163,6 @@ object FirebaseRoomRepository {
                     "joinedAt" to System.currentTimeMillis()
                 )
             ).await()
-            ref.onDisconnect().removeValue()
         } catch (_: Exception) {
         }
     }
@@ -1115,33 +1176,59 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context)
         val roomRef = fs?.collection(COL_ROOMS)?.document(roomId)
         if (roomRef != null) {
-            runCatching { roomRef.collection(SUB_AUDIENCE).document(networkId).delete().await() }
-            if (seatedNumber != null && seatedNumber > 0) {
-                runCatching {
-                    val seatRef = roomRef.collection(SUB_SEATS).document(seatedNumber.toString())
-                    fs.runTransaction { tx ->
-                        val snap = tx.get(seatRef)
-                        if (snap.exists() && snap.getString("occupantUid") == networkId) {
-                            tx.update(
-                                seatRef,
-                                mapOf(
-                                    "occupantUid" to null,
-                                    "isMicOn" to false,
-                                    "isMutedByMod" to false
-                                )
-                            )
-                        }
-                    }.await()
-                }
+            fun isSelfAudience(id: String, doc: com.google.firebase.firestore.DocumentSnapshot): Boolean {
+                return id == networkId ||
+                    doc.getString("googleUid") == networkId ||
+                    doc.getString("userId") == networkId
+            }
+            val audienceDocs = runCatching { roomRef.collection(SUB_AUDIENCE).get().await().documents }
+                .getOrDefault(emptyList())
+            val seatDocs = runCatching { roomRef.collection(SUB_SEATS).get().await().documents }
+                .getOrDefault(emptyList())
+            val remainingIds = buildSet {
+                audienceDocs.filterNot { isSelfAudience(it.id, it) }
+                    .mapNotNull { it.getString("googleUid") ?: it.id }
+                    .forEach { add(it) }
+                seatDocs.mapNotNull { it.getString("occupantUid") }
+                    .filter { it.isNotBlank() && it != networkId }
+                    .forEach { add(it) }
+            }
+
+            if (remainingIds.isEmpty()) {
+                // Last real occupant left: turn room OFF and clean session while own audience doc still authorizes the write.
+                clearLiveSessionData(context, roomId)
             } else {
-                runCatching {
-                    val occupied = roomRef.collection(SUB_SEATS)
-                        .whereEqualTo("occupantUid", networkId)
-                        .get().await()
-                    occupied.documents.forEach { d ->
-                        d.reference.update(
-                            mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false)
-                        ).await()
+                runCatching { updateRoomAudienceCount(context, roomId, remainingIds.size) }
+                audienceDocs.filter { isSelfAudience(it.id, it) }.forEach { doc ->
+                    runCatching { doc.reference.delete().await() }
+                }
+                if (seatedNumber != null && seatedNumber > 0) {
+                    runCatching {
+                        val seatRef = roomRef.collection(SUB_SEATS).document(seatedNumber.toString())
+                        fs.runTransaction { tx ->
+                            val snap = tx.get(seatRef)
+                            if (snap.exists() && snap.getString("occupantUid") == networkId) {
+                                tx.update(
+                                    seatRef,
+                                    mapOf(
+                                        "occupantUid" to null,
+                                        "isMicOn" to false,
+                                        "isMutedByMod" to false
+                                    )
+                                )
+                            }
+                        }.await()
+                    }
+                } else {
+                    runCatching {
+                        val occupied = roomRef.collection(SUB_SEATS)
+                            .whereEqualTo("occupantUid", networkId)
+                            .get().await()
+                        occupied.documents.forEach { d ->
+                            d.reference.update(
+                                mapOf("occupantUid" to null, "isMicOn" to false, "isMutedByMod" to false)
+                            ).await()
+                        }
                     }
                 }
             }
@@ -1149,7 +1236,6 @@ object FirebaseRoomRepository {
         try {
             val db = getDatabase(context) ?: return
             val ref = db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(networkId))
-            ref.onDisconnect().cancel()
             ref.removeValue().await()
         } catch (_: Exception) {
         }
@@ -1207,6 +1293,7 @@ object FirebaseRoomRepository {
                         "occupantUid" to networkUserId,
                         "occupantNumericUid" to occupant.uid,
                         "occupantName" to occupant.name,
+                        "occupantUsername" to occupant.username,
                         "occupantPhoto" to occupant.avatarUrl,
                         "occupantAvatarIndex" to occupant.avatarIndex,
                         "occupantFrameId" to occupant.frameId.orEmpty(),
@@ -1249,6 +1336,7 @@ object FirebaseRoomRepository {
                     "occupantUid" to networkUserId,
                     "occupantNumericUid" to occupant.uid,
                     "occupantName" to occupant.name,
+                    "occupantUsername" to occupant.username,
                     "occupantPhoto" to occupant.avatarUrl,
                     "occupantAvatarIndex" to occupant.avatarIndex,
                     "occupantFrameId" to occupant.frameId.orEmpty(),
@@ -1387,6 +1475,41 @@ object FirebaseRoomRepository {
         }
     }
 
+    /** Persists one gift announcement so every participant (seated + audience) plays the patti exactly once. */
+    suspend fun pushGiftBanner(
+        context: Context,
+        banner: RoomGiftBannerEvent
+    ) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        try {
+            fs.collection(COL_ROOMS).document(banner.roomId)
+                .collection(SUB_GIFT_BANNERS).document(sanitizeKey(banner.id))
+                .set(
+                    mapOf(
+                        "id" to banner.id,
+                        "senderGoogleUid" to authUid,
+                        "senderName" to banner.senderName,
+                        "senderUsername" to banner.senderUsername,
+                        "senderPhoto" to banner.senderPhotoUrl,
+                        "senderAvatarIndex" to banner.senderAvatarIndex,
+                        "senderFrameId" to banner.senderFrameId.orEmpty(),
+                        "senderVipLevel" to banner.senderVipLevel,
+                        "senderWealthLevel" to banner.senderWealthLevel,
+                        "giftName" to banner.giftName,
+                        "giftEmoji" to banner.giftEmoji,
+                        "giftIconUrl" to banner.giftIconUrl.orEmpty(),
+                        "recipientName" to banner.recipientName,
+                        "count" to banner.count,
+                        "giftPattiUrl" to banner.giftPattiUrl.orEmpty(),
+                        "createdAt" to System.currentTimeMillis()
+                    )
+                ).await()
+        } catch (_: Exception) {
+        }
+    }
+
     suspend fun clearRoomChatRemote(context: Context, roomId: String) {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
@@ -1443,45 +1566,25 @@ object FirebaseRoomRepository {
         var messages = emptyList<RoomChatMessage>()
         var blockedUsers = emptyList<RoomParticipant>()
         var kickedTimestamps = emptyMap<String, Long>()
-        var rtdbConnectedIds: Set<String>? = null
+        var giftBanners = emptyList<RoomGiftBannerEvent>()
 
         fun emit() {
-            val now = System.currentTimeMillis()
-            val connected = rtdbConnectedIds
-            // Filter out users whose RTDB connection dropped cleanly (past short join grace window)
-            val liveFilteredPresence = if (connected == null) {
-                presenceList
-            } else {
-                presenceList.filter { p ->
-                    p.participant.userId == localNetworkId ||
-                        connected.contains(p.participant.userId) ||
-                        (now - p.joinedAt) < PRESENCE_GRACE_MS
-                }
-            }
-            val activeUserIds = liveFilteredPresence.map { it.participant.userId }.toSet()
-            val liveFilteredSeats = if (connected == null) {
-                seatOccupants
-            } else {
-                seatOccupants.filterValues { occ ->
-                    occ.userId == localNetworkId ||
-                        connected.contains(occ.userId) ||
-                        activeUserIds.contains(occ.userId)
-                }
-            }
-
+            // Audience & seat documents in Firestore are the single source of truth.
+            // Network blips or app backgrounding must never eject a seated user.
             onChanged(
                 LiveRoomRealtimeSnapshot(
                     roomId = roomId,
                     isLive = isLive,
                     seatCount = seatCount,
-                    presence = liveFilteredPresence,
-                    seatOccupants = liveFilteredSeats,
+                    presence = presenceList,
+                    seatOccupants = seatOccupants,
                     seatLocks = seatLocks,
                     messages = messages,
                     adminIds = adminIds,
                     blockedUsers = blockedUsers,
                     kickedTimestamps = kickedTimestamps,
-                    chatClearedAt = chatClearedAt
+                    chatClearedAt = chatClearedAt,
+                    giftBanners = giftBanners
                 )
             )
         }
@@ -1508,6 +1611,7 @@ object FirebaseRoomRepository {
                         val p = RoomParticipant(
                             userId = rawUid,
                             name = d.getString("name").orEmpty().ifBlank { "User" },
+                            username = d.getString("username").orEmpty(),
                             uid = d.getString("uid").orEmpty(),
                             avatarIndex = (d.getLong("avatarIndex") ?: 0L).toInt(),
                             avatarUrl = d.getString("avatarUrl").orEmpty(),
@@ -1543,6 +1647,7 @@ object FirebaseRoomRepository {
                             occMap[seatNum] = RoomParticipant(
                                 userId = occUid,
                                 name = d.getString("occupantName").orEmpty().ifBlank { "User" },
+                                username = d.getString("occupantUsername").orEmpty(),
                                 uid = d.getString("occupantNumericUid").orEmpty(),
                                 avatarIndex = (d.getLong("occupantAvatarIndex") ?: 0L).toInt(),
                                 avatarUrl = d.getString("occupantPhoto").orEmpty(),
@@ -1609,25 +1714,34 @@ object FirebaseRoomRepository {
                 }
             }
 
-            // RTDB live connection watcher (cleans up dropped/crashed clients immediately)
-            val rtdbListener = object : ValueEventListener {
-                override fun onDataChange(snapshot: DataSnapshot) {
-                    val active = buildSet {
-                        for (child in snapshot.children) {
-                            val gid = child.child("googleUid").getValue(String::class.java) ?: child.key
-                            if (!gid.isNullOrBlank()) add(gid)
-                        }
-                    }
-                    rtdbConnectedIds = active
+            regs += roomRef.collection(SUB_GIFT_BANNERS).addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    giftBanners = snap.documents.mapNotNull { d ->
+                        val createdAt = d.getLong("createdAt") ?: return@mapNotNull null
+                        RoomGiftBannerEvent(
+                            id = d.getString("id") ?: d.id,
+                            roomId = roomId,
+                            senderName = d.getString("senderName").orEmpty().ifBlank { "User" },
+                            senderPhotoUrl = d.getString("senderPhoto").orEmpty(),
+                            senderAvatarIndex = (d.getLong("senderAvatarIndex") ?: 0L).toInt(),
+                            senderFrameId = d.getString("senderFrameId")?.ifBlank { null },
+                            senderVipLevel = (d.getLong("senderVipLevel") ?: 0L).toInt(),
+                            senderWealthLevel = (d.getLong("senderWealthLevel") ?: 1L).toInt().coerceAtLeast(1),
+                            senderUsername = d.getString("senderUsername").orEmpty(),
+                            giftName = d.getString("giftName").orEmpty(),
+                            giftEmoji = d.getString("giftEmoji").orEmpty(),
+                            giftIconUrl = d.getString("giftIconUrl")?.ifBlank { null },
+                            recipientName = d.getString("recipientName").orEmpty(),
+                            count = (d.getLong("count") ?: 1L).toInt().coerceAtLeast(1),
+                            giftPattiUrl = d.getString("giftPattiUrl")?.ifBlank { null },
+                            createdAt = createdAt
+                        )
+                    }.sortedBy { it.createdAt }.takeLast(40)
                     emit()
                 }
-
-                override fun onCancelled(error: DatabaseError) {}
             }
-            val db = getDatabase(context)
-            db?.reference?.child(RTDB_PRESENCE)?.child(roomId)?.addValueEventListener(rtdbListener)
 
-            return LiveRoomObserverHandle(roomId, regs, rtdbListener)
+            return LiveRoomObserverHandle(roomId, regs, null)
         } catch (_: Exception) {
             regs.forEach { runCatching { it.remove() } }
             return null
