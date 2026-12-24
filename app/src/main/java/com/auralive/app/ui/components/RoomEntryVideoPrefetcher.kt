@@ -13,16 +13,18 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Downloads equipped entry videos into app cache ahead of time so the entry
- * plays immediately when the user joins a room.
+ * Downloads equipped entry media (MP4 or SVGA) into app cache ahead of time so
+ * the entry starts immediately when the user joins a room.
  */
 object RoomEntryVideoPrefetcher {
     private const val TAG = "RoomEntryVideo"
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .build()
     private val inFlight = ConcurrentHashMap<String, Boolean>()
+
+    private fun fileNameFor(url: String): String = "entry_${url.trim().hashCode()}.media"
 
     fun prefetch(context: Context, url: String) {
         val clean = url.trim()
@@ -32,34 +34,34 @@ object RoomEntryVideoPrefetcher {
             try {
                 val cached = cachedFile(context, clean)
                 if (cached != null && cached.length() > 0L) {
-                    Log.d(TAG, "Entry video already cached: ${cached.absolutePath}")
+                    Log.d(TAG, "Entry media already cached: ${cached.absolutePath}")
                     return@launch
                 }
                 val request = Request.Builder().url(clean).get().build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful || response.body == null) {
-                        Log.e(TAG, "Entry video download failed HTTP ${response.code}: $clean")
+                        Log.e(TAG, "Entry media download failed HTTP ${response.code}: $clean")
                         return@launch
                     }
                     val dir = File(context.cacheDir, "entry_videos").apply { mkdirs() }
-                    val tmp = File(dir, "dl_${clean.hashCode()}.mp4")
+                    val tmp = File(dir, "dl_${clean.hashCode()}.media")
                     tmp.outputStream().use { out ->
                         response.body!!.byteStream().copyTo(out)
                     }
-                    val finalFile = File(dir, "entry_${clean.hashCode()}.mp4")
+                    val finalFile = File(dir, fileNameFor(clean))
                     if (finalFile.exists()) finalFile.delete()
                     tmp.renameTo(finalFile)
-                    Log.d(TAG, "Entry video cached: ${finalFile.absolutePath} (${finalFile.length()} bytes)")
+                    Log.d(TAG, "Entry media cached: ${finalFile.absolutePath} (${finalFile.length()} bytes)")
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Entry video prefetch error for $clean", e)
+                Log.e(TAG, "Entry media prefetch error for $clean", e)
             } finally {
                 inFlight.remove(clean)
             }
         }
     }
 
-    /** Returns a local file path if the video has already been downloaded. */
+    /** Returns a local file path if the media has already been downloaded. */
     suspend fun cachedPath(context: Context, url: String): String? = withContext(Dispatchers.IO) {
         val clean = url.trim()
         if (clean.isBlank()) return@withContext null
@@ -69,7 +71,7 @@ object RoomEntryVideoPrefetcher {
 
     private fun cachedFile(context: Context, url: String): File? {
         return try {
-            val file = File(File(context.cacheDir, "entry_videos"), "entry_${url.trim().hashCode()}.mp4")
+            val file = File(File(context.cacheDir, "entry_videos"), fileNameFor(url))
             if (file.exists() && file.length() > 0L) file else null
         } catch (_: Exception) {
             null

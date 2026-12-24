@@ -618,6 +618,34 @@ fun AuraNavGraph(
                 }
                 return@LaunchedEffect
             }
+            // Auto-repair legacy profiles where equippedEntryId exists but URL was never saved.
+            var resolvedEntryUrl = fbUser.equippedEntryUrl
+            var resolvedEntryType = fbUser.equippedEntryType
+            if (resolvedEntryUrl.isBlank() && !fbUser.equippedEntryId.isNullOrBlank()) {
+                val catalog = CloudflareR2Uploader.fetchR2Catalog()
+                if (catalog != null) ProfileStoreData.mergeRemoteCatalog(catalog)
+                resolvedEntryUrl = ProfileStoreData.entryUrlForId(fbUser.equippedEntryId).orEmpty()
+                resolvedEntryType = if (
+                    resolvedEntryUrl.endsWith(".mp4", true) ||
+                    resolvedEntryUrl.endsWith(".webm", true) ||
+                    resolvedEntryUrl.endsWith(".m4v", true)
+                ) "mp4" else if (resolvedEntryUrl.isNotBlank()) "svga" else ""
+                if (resolvedEntryUrl.isNotBlank()) {
+                    FirebaseRoomRepository.saveUserProfile(
+                        context = context,
+                        ownerUid = fbUser.ownerUid,
+                        name = fbUser.name,
+                        avatarUrl = fbUser.avatarUrl,
+                        equippedEntryId = fbUser.equippedEntryId.orEmpty(),
+                        equippedEntryUrl = resolvedEntryUrl,
+                        equippedEntryType = resolvedEntryType
+                    )
+                    android.util.Log.d(
+                        "AuraEntryEvent",
+                        "Repaired missing equipped entry URL: id=${fbUser.equippedEntryId}, url=$resolvedEntryUrl"
+                    )
+                }
+            }
             userPreferences.applyRemoteFirestoreSnapshot(
                 uid = fbUser.ownerUid,
                 country = fbUser.country,
@@ -634,12 +662,10 @@ fun AuraNavGraph(
                 equippedBubbleId = fbUser.equippedBubbleId,
                 equippedGiftPattiId = fbUser.equippedGiftPattiId,
                 username = fbUser.username,
-                equippedEntryUrl = fbUser.equippedEntryUrl,
-                equippedEntryType = fbUser.equippedEntryType
+                equippedEntryUrl = resolvedEntryUrl,
+                equippedEntryType = resolvedEntryType
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
-            // Purane accounts me equipped item ka ID backpack me na ho to bhi use backpack me add karein,
-            // warna profile par frame laga dikhta hai par backpack khali reh jata hai.
             val equippedIds = setOfNotNull(
                 fbUser.equippedFrameId,
                 fbUser.equippedEntryId,
@@ -650,9 +676,9 @@ fun AuraNavGraph(
             if (equippedIds.isNotEmpty()) {
                 FirebaseRoomRepository.addBackpackItemsToFirestore(context, equippedIds)
             }
-            // Preload equipped entry video before the user enters a room so it starts instantly.
-            if (fbUser.equippedEntryUrl.isNotBlank()) {
-                RoomEntryVideoPrefetcher.prefetch(context, fbUser.equippedEntryUrl)
+            // Preload equipped entry media before the user enters a room so it starts instantly.
+            if (resolvedEntryUrl.isNotBlank()) {
+                RoomEntryVideoPrefetcher.prefetch(context, resolvedEntryUrl)
             }
             val snap = FirebaseRoomRepository.fetchSnapshot(
                 context = context,
@@ -1953,18 +1979,35 @@ fun AuraNavGraph(
                                 )
                                 ShopCategory.ENTRY -> {
                                     val isUnequip = currentProfile.equippedEntryId == item.id
-                                    val url = if (isUnequip) "" else item.frameAssetName.orEmpty().trim()
+                                    // Always resolve the real URL from the LIVE Cloudflare R2 catalog,
+                                    // never rely on a stale in-memory ShopItem (frameAssetName can be null).
+                                    val freshCatalog = CloudflareR2Uploader.fetchR2Catalog()
+                                    if (freshCatalog != null) {
+                                        ProfileStoreData.mergeRemoteCatalog(freshCatalog)
+                                    }
+                                    val resolvedUrl = if (isUnequip) {
+                                        ""
+                                    } else {
+                                        ProfileStoreData.entryUrlForId(item.id)
+                                            ?: item.frameAssetName.orEmpty().trim()
+                                    }
                                     val type = when {
-                                        isUnequip || url.isBlank() -> ""
-                                        url.endsWith(".mp4", true) || url.endsWith(".webm", true) || url.endsWith(".m4v", true) -> "mp4"
+                                        isUnequip || resolvedUrl.isBlank() -> ""
+                                        resolvedUrl.endsWith(".mp4", true) ||
+                                            resolvedUrl.endsWith(".webm", true) ||
+                                            resolvedUrl.endsWith(".m4v", true) -> "mp4"
                                         else -> "svga"
                                     }
-                                    if (url.isNotBlank()) {
-                                        RoomEntryVideoPrefetcher.prefetch(context, url)
+                                    android.util.Log.d(
+                                        "AuraEntryEvent",
+                                        "Equip entry: id=${item.id}, url=$resolvedUrl, type=$type, unequip=$isUnequip"
+                                    )
+                                    if (resolvedUrl.isNotBlank()) {
+                                        RoomEntryVideoPrefetcher.prefetch(context, resolvedUrl)
                                     }
                                     currentProfile.copy(
                                         equippedEntryId = if (isUnequip) null else item.id,
-                                        equippedEntryUrl = url,
+                                        equippedEntryUrl = resolvedUrl,
                                         equippedEntryType = type
                                     )
                                 }

@@ -126,9 +126,7 @@ fun RoomEntryFullscreenOverlay(
                             playbackError = "SVGA load failed: $failed"
                             Log.e(TAG, "Entry SVGA failed: $failed")
                         },
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 110.dp, bottom = 80.dp)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }

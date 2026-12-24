@@ -371,6 +371,11 @@ object ProfileStoreData {
         return shopItems.firstOrNull { it.id == id }
     }
 
+    fun entryUrlForId(id: String?): String? {
+        if (id.isNullOrBlank()) return null
+        return shopItemById(id)?.frameAssetName?.trim()?.takeIf { it.isNotBlank() }
+    }
+
     fun svgaFrameById(id: String?): FrameItem? {
         if (id.isNullOrBlank()) return null
         val mappedId = when (id) {
