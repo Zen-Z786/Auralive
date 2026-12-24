@@ -47,6 +47,8 @@ data class FirebaseUserProfile(
     val myRoomId: String = "",
     val equippedFrameId: String? = null,
     val equippedEntryId: String? = null,
+    val equippedEntryUrl: String = "",
+    val equippedEntryType: String = "",
     val equippedBubbleId: String? = null,
     val equippedGiftPattiId: String? = null,
     val grantedItemIds: Set<String> = emptySet(),
@@ -316,6 +318,8 @@ object FirebaseRoomRepository {
                     myRoomId = storedRoomId,
                     equippedFrameId = existingSnap.getString("equippedFrameId")?.ifBlank { null },
                     equippedEntryId = existingSnap.getString("equippedEntryId")?.ifBlank { null },
+                    equippedEntryUrl = existingSnap.getString("equippedEntryUrl").orEmpty(),
+                    equippedEntryType = existingSnap.getString("equippedEntryType").orEmpty(),
                     equippedBubbleId = existingSnap.getString("equippedBubbleId")?.ifBlank { null },
                     equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
                     grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
@@ -353,6 +357,8 @@ object FirebaseRoomRepository {
                             .ifBlank { computeRoomIdForUid(uid) },
                         equippedFrameId = userInsideTx.getString("equippedFrameId")?.ifBlank { null },
                         equippedEntryId = userInsideTx.getString("equippedEntryId")?.ifBlank { null },
+                        equippedEntryUrl = userInsideTx.getString("equippedEntryUrl").orEmpty(),
+                        equippedEntryType = userInsideTx.getString("equippedEntryType").orEmpty(),
                         equippedBubbleId = userInsideTx.getString("equippedBubbleId")?.ifBlank { null },
                         equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null },
                         backpackItemIds = readStringSet(userInsideTx, "backpackItemIds")
@@ -438,6 +444,8 @@ object FirebaseRoomRepository {
                 myRoomId = snap.getString("myRoomId").orEmpty().ifBlank { computeRoomIdForUid(numUid) },
                 equippedFrameId = snap.getString("equippedFrameId")?.ifBlank { null },
                 equippedEntryId = snap.getString("equippedEntryId")?.ifBlank { null },
+                equippedEntryUrl = snap.getString("equippedEntryUrl").orEmpty(),
+                equippedEntryType = snap.getString("equippedEntryType").orEmpty(),
                 equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
                 equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
                 grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
@@ -470,7 +478,9 @@ object FirebaseRoomRepository {
         equippedFrameId: String? = null,
         equippedEntryId: String? = null,
         equippedBubbleId: String? = null,
-        equippedGiftPattiId: String? = null
+        equippedGiftPattiId: String? = null,
+        equippedEntryUrl: String = "",
+        equippedEntryType: String = ""
     ) {
         val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
@@ -483,7 +493,9 @@ object FirebaseRoomRepository {
                 "photo" to cleanPhoto
             )
             if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
-            if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
+            updates["equippedEntryId"] = equippedEntryId.orEmpty()
+            updates["equippedEntryUrl"] = equippedEntryUrl
+            updates["equippedEntryType"] = equippedEntryType
             if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
             if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
             fs.collection(COL_USERS).document(authUid).update(updates).await()
@@ -1790,7 +1802,13 @@ object FirebaseRoomRepository {
                         "createdAt" to (event.createdAt.takeIf { it > 0L } ?: System.currentTimeMillis())
                     )
                 ).await()
-        } catch (_: Exception) {
+            android.util.Log.d(
+                "AuraEntryEvent",
+                "Pushed entry event: room=${event.roomId}, uid=${event.numericUid}, " +
+                    "name=${event.userName}, entryUrl=${event.entryUrl}, type=${event.entryMediaType}, time=${event.createdAt}"
+            )
+        } catch (e: Exception) {
+            android.util.Log.e("AuraEntryEvent", "Failed to push entry event", e)
         }
     }
 
@@ -2230,7 +2248,10 @@ object FirebaseRoomRepository {
                 }
             }
 
-            regs += roomRef.collection(SUB_ENTRY_EVENTS).addSnapshotListener { snap, _ ->
+            regs += roomRef.collection(SUB_ENTRY_EVENTS).addSnapshotListener { snap, err ->
+                if (err != null) {
+                    android.util.Log.e("AuraEntryEvent", "Entry events listener error", err)
+                }
                 if (snap != null) {
                     entryEvents = snap.documents.mapNotNull { d ->
                         val createdAt = d.getLong("createdAt") ?: return@mapNotNull null
@@ -2251,6 +2272,10 @@ object FirebaseRoomRepository {
                             createdAt = createdAt
                         )
                     }.sortedBy { it.createdAt }.takeLast(40)
+                    android.util.Log.d(
+                        "AuraEntryEvent",
+                        "Entry events snapshot count=${entryEvents.size}, urls=${entryEvents.map { it.entryUrl }}"
+                    )
                     emit()
                 }
             }

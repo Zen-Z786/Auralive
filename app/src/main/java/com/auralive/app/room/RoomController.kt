@@ -215,12 +215,27 @@ class RoomController(
             ) { snapshot ->
                 applyRealtimeSnapshot(snapshot)
             }
-            val equippedEntryItem = ProfileStoreData.shopItemById(currentUser.equippedEntryId)
-            val entryMediaUrl = equippedEntryItem?.frameAssetName?.trim().orEmpty().ifBlank { null }
-            val entryMediaType = when {
-                entryMediaUrl == null -> null
-                entryMediaUrl.endsWith(".mp4", true) || entryMediaUrl.endsWith(".webm", true) -> "mp4"
-                else -> "svga"
+            // Direct URL from the equipped profile (Firestore/DataStore), NOT from in-memory catalog.
+            // Catalog may be empty right after login/reinstall; profile URL is authoritative.
+            val entryMediaUrl = currentUser.equippedEntryUrl.trim().ifBlank {
+                ProfileStoreData.shopItemById(currentUser.equippedEntryId)?.frameAssetName?.trim()
+            }.ifBlank { null }
+            val entryMediaType = currentUser.equippedEntryType.trim().ifBlank {
+                when {
+                    entryMediaUrl == null -> ""
+                    entryMediaUrl.endsWith(".mp4", true) ||
+                        entryMediaUrl.endsWith(".webm", true) ||
+                        entryMediaUrl.endsWith(".m4v", true) -> "mp4"
+                    else -> "svga"
+                }
+            }
+            android.util.Log.d(
+                "AuraEntryEvent",
+                "Building entry event: equippedEntryId=${currentUser.equippedEntryId}, " +
+                    "url=$entryMediaUrl, type=$entryMediaType, room=${room.id}"
+            )
+            if (entryMediaUrl != null && entryMediaType == "mp4") {
+                com.auralive.app.ui.components.RoomEntryVideoPrefetcher.prefetch(appContext, entryMediaUrl)
             }
             val entryEvent = RoomEntryEvent(
                 id = "entry_${authUid.ifBlank { myUid }}_${System.currentTimeMillis()}",

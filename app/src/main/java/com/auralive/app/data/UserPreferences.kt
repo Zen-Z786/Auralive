@@ -53,6 +53,8 @@ data class UserProfile(
     val ownedVipLevels: Set<Int> = emptySet(),
     val equippedFrameId: String? = null,
     val equippedEntryId: String? = null,
+    val equippedEntryUrl: String = "",
+    val equippedEntryType: String = "",
     val equippedBubbleId: String? = null,
     val equippedGiftPattiId: String? = null,
     val followers: Int = 0,
@@ -139,6 +141,8 @@ class UserPreferences(private val context: Context) {
         val OWNED_VIP_LEVELS = stringSetPreferencesKey("owned_vip_levels")
         val EQUIPPED_FRAME_ID = stringPreferencesKey("equipped_frame_id")
         val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
+        val EQUIPPED_ENTRY_URL = stringPreferencesKey("equipped_entry_url")
+        val EQUIPPED_ENTRY_TYPE = stringPreferencesKey("equipped_entry_type")
         val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
         val EQUIPPED_PATTI_ID = stringPreferencesKey("equipped_patti_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
@@ -285,6 +289,8 @@ class UserPreferences(private val context: Context) {
             ownedVipLevels = ownedVips,
             equippedFrameId = resolvedEquippedFrame,
             equippedEntryId = prefs[Keys.EQUIPPED_ENTRY_ID],
+            equippedEntryUrl = prefs[Keys.EQUIPPED_ENTRY_URL] ?: "",
+            equippedEntryType = prefs[Keys.EQUIPPED_ENTRY_TYPE] ?: "",
             equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
             equippedGiftPattiId = prefs[Keys.EQUIPPED_PATTI_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
@@ -458,8 +464,17 @@ class UserPreferences(private val context: Context) {
                     val current = prefs[Keys.EQUIPPED_ENTRY_ID]
                     if (current == item.id) {
                         prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+                        prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                        prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
                     } else {
                         prefs[Keys.EQUIPPED_ENTRY_ID] = item.id
+                        val url = item.frameAssetName.orEmpty().trim()
+                        val type = when {
+                            url.endsWith(".mp4", true) || url.endsWith(".webm", true) || url.endsWith(".m4v", true) -> "mp4"
+                            else -> "svga"
+                        }
+                        prefs[Keys.EQUIPPED_ENTRY_URL] = url
+                        prefs[Keys.EQUIPPED_ENTRY_TYPE] = type
                     }
                 }
                 ShopCategory.CHAT_BUBBLE -> {
@@ -738,7 +753,9 @@ class UserPreferences(private val context: Context) {
         equippedEntryId: String?,
         equippedBubbleId: String?,
         equippedGiftPattiId: String?,
-        username: String = ""
+        username: String = "",
+        equippedEntryUrl: String = "",
+        equippedEntryType: String = ""
     ) {
         context.auraDataStore.edit { prefs ->
             if (uid.isNotBlank()) prefs[Keys.UID] = uid
@@ -754,6 +771,11 @@ class UserPreferences(private val context: Context) {
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
             if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
             if (!equippedEntryId.isNullOrBlank()) prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
+            else prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+            if (equippedEntryUrl.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_URL] = equippedEntryUrl
+            else prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+            if (equippedEntryType.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_TYPE] = equippedEntryType
+            else prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
             if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
         }
@@ -1045,6 +1067,8 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.OWNED_VIP_LEVELS)
             prefs.remove(Keys.EQUIPPED_FRAME_ID)
             prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+            prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+            prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
             prefs.remove(Keys.EQUIPPED_PATTI_ID)
             prefs.remove(Keys.BACKPACK_ITEM_IDS)

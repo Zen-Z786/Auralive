@@ -632,7 +632,9 @@ fun AuraNavGraph(
                 equippedEntryId = fbUser.equippedEntryId,
                 equippedBubbleId = fbUser.equippedBubbleId,
                 equippedGiftPattiId = fbUser.equippedGiftPattiId,
-                username = fbUser.username
+                username = fbUser.username,
+                equippedEntryUrl = fbUser.equippedEntryUrl,
+                equippedEntryType = fbUser.equippedEntryType
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
             // Purane accounts me equipped item ka ID backpack me na ho to bhi use backpack me add karein,
@@ -646,6 +648,10 @@ fun AuraNavGraph(
             userPreferences.mergeBackpackItems(fbUser.backpackItemIds + equippedIds)
             if (equippedIds.isNotEmpty()) {
                 FirebaseRoomRepository.addBackpackItemsToFirestore(context, equippedIds)
+            }
+            // Preload equipped entry video before the user enters a room so it starts instantly.
+            if (fbUser.equippedEntryUrl.isNotBlank()) {
+                RoomEntryVideoPrefetcher.prefetch(context, fbUser.equippedEntryUrl)
             }
             val snap = FirebaseRoomRepository.fetchSnapshot(
                 context = context,
@@ -1944,9 +1950,23 @@ fun AuraNavGraph(
                                 ShopCategory.FRAME -> currentProfile.copy(
                                     equippedFrameId = if (currentProfile.equippedFrameId == item.id) null else item.id
                                 )
-                                ShopCategory.ENTRY -> currentProfile.copy(
-                                    equippedEntryId = if (currentProfile.equippedEntryId == item.id) null else item.id
-                                )
+                                ShopCategory.ENTRY -> {
+                                    val isUnequip = currentProfile.equippedEntryId == item.id
+                                    val url = if (isUnequip) "" else item.frameAssetName.orEmpty().trim()
+                                    val type = when {
+                                        isUnequip || url.isBlank() -> ""
+                                        url.endsWith(".mp4", true) || url.endsWith(".webm", true) || url.endsWith(".m4v", true) -> "mp4"
+                                        else -> "svga"
+                                    }
+                                    if (url.isNotBlank()) {
+                                        RoomEntryVideoPrefetcher.prefetch(context, url)
+                                    }
+                                    currentProfile.copy(
+                                        equippedEntryId = if (isUnequip) null else item.id,
+                                        equippedEntryUrl = url,
+                                        equippedEntryType = type
+                                    )
+                                }
                                 ShopCategory.CHAT_BUBBLE -> currentProfile.copy(
                                     equippedBubbleId = if (currentProfile.equippedBubbleId == item.id) null else item.id
                                 )
@@ -1965,7 +1985,9 @@ fun AuraNavGraph(
                                 equippedFrameId = updatedProfile.equippedFrameId.orEmpty(),
                                 equippedEntryId = updatedProfile.equippedEntryId.orEmpty(),
                                 equippedBubbleId = updatedProfile.equippedBubbleId.orEmpty(),
-                                equippedGiftPattiId = updatedProfile.equippedGiftPattiId.orEmpty()
+                                equippedGiftPattiId = updatedProfile.equippedGiftPattiId.orEmpty(),
+                                equippedEntryUrl = updatedProfile.equippedEntryUrl,
+                                equippedEntryType = updatedProfile.equippedEntryType
                             )
                         }
                         if (item.category == ShopCategory.FRAME) {
