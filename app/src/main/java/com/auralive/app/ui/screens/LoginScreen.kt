@@ -502,26 +502,24 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            AuraGlassButton(
+            AuraGradientButton(
                 text = if (isGoogleLoading) {
                     appStr("Signing in with Google...", "गूगल से लॉगिन हो रहा है...")
                 } else {
-                    appStr("Continue with Google", "गूगल से लॉगिन करें")
+                    appStr("Sign in with Google", "गूगल से साइन इन करें")
                 },
                 onClick = { startGoogleLogin() },
-                borderColor = colors.accentPink.copy(alpha = 0.45f),
-                contentColor = colors.textPrimary,
                 leadingIcon = {
                     if (isGoogleLoading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp,
-                            color = colors.accentPink
+                            color = colors.onGradient
                         )
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(26.dp)
+                                .size(28.dp)
                                 .background(colors.googleBadgeBackground, CircleShape)
                                 .padding(4.dp),
                             contentAlignment = Alignment.Center

@@ -198,14 +198,12 @@ service cloud.firestore {
         allow delete: if isSignedIn() && (request.auth.uid == audUid || isOwnerOrAdmin(roomId));
       }
 
-      // Room Chat: user can only send messages under their own auth UID, name, and numeric UID
+      // Room Chat: user can only send messages under their own auth UID
       match /chat/{msgId} {
         allow read: if isSignedIn();
         allow create: if isSignedIn()
           && !isBlockedInRoom(roomId, request.auth.uid)
-          && request.resource.data.senderGoogleUid == request.auth.uid
-          && request.resource.data.senderName == myUserData().name
-          && request.resource.data.senderUid == string(myUserData().uid);
+          && request.resource.data.senderGoogleUid == request.auth.uid;
         allow update: if false;
         allow delete: if isOwnerOrAdmin(roomId);
       }

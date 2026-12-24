@@ -125,7 +125,8 @@ sealed interface SeatTransactionOutcome {
 class LiveRoomObserverHandle(
     val roomId: String,
     val registrations: List<ListenerRegistration>,
-    val rtdbPresenceListener: ValueEventListener?
+    val rtdbPresenceListener: ValueEventListener?,
+    val emitJob: Job?
 )
 
 class LeaderboardObserverHandle(
@@ -1485,7 +1486,7 @@ object FirebaseRoomRepository {
             }
         }
 
-        // RTDB connection hook kept for legacy clients; presence is NOT filtered by it.
+        // RTDB onDisconnect hook: cleans up audience + seat docs when app is killed/crashed.
         try {
             val db = getDatabase(context) ?: return
             val ref = db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(networkId))
@@ -1495,6 +1496,7 @@ object FirebaseRoomRepository {
                     "joinedAt" to System.currentTimeMillis()
                 )
             ).await()
+            ref.onDisconnect().removeValue()
         } catch (_: Exception) {
         }
     }
@@ -2049,6 +2051,16 @@ object FirebaseRoomRepository {
             )
         }
 
+        // Periodic re-emit so stale seats/audience are filtered even when no Firestore
+        // writes happen (e.g. app closed/killed, heartbeat stops).
+        var emitActive = true
+        val emitJob = CoroutineScope(Dispatchers.Main).launch {
+            while (emitActive) {
+                delay(30_000L)
+                if (emitActive) emit()
+            }
+        }
+
         val regs = mutableListOf<ListenerRegistration>()
         try {
             regs += roomRef.addSnapshotListener { snap, _ ->
@@ -2236,8 +2248,9 @@ object FirebaseRoomRepository {
                 }
             }
 
-            return LiveRoomObserverHandle(roomId, regs, null)
+            return LiveRoomObserverHandle(roomId, regs, null, emitJob)
         } catch (_: Exception) {
+            emitJob?.cancel()
             regs.forEach { runCatching { it.remove() } }
             return null
         }
@@ -2245,6 +2258,7 @@ object FirebaseRoomRepository {
 
     fun removeLiveRoomObserver(context: Context, handle: LiveRoomObserverHandle?) {
         if (handle == null) return
+        handle.emitJob?.cancel()
         handle.registrations.forEach { runCatching { it.remove() } }
         val rtdbListener = handle.rtdbPresenceListener ?: return
         val db = getDatabase(context) ?: return

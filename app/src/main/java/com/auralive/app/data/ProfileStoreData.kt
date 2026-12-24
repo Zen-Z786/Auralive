@@ -260,13 +260,13 @@ object ProfileStoreData {
 
     private val builtInNonFrameItems: List<ShopItem> = listOf(
 
-        // Entry Effects (6)
-        ShopItem("entry_meteor", "Meteor Entry", ShopCategory.ENTRY, 80, "Star Trail", "☄️", listOf(0xFF6366F1, 0xFFEC4899)),
-        ShopItem("entry_carpet", "Royal Carpet", ShopCategory.ENTRY, 140, "VIP Walk", "🟥", listOf(0xFFDC2626, 0xFFF59E0B)),
-        ShopItem("entry_thunder", "Thunder Strike", ShopCategory.ENTRY, 110, "Bolt Flash", "⚡", listOf(0xFF0EA5E9, 0xFF8B5CF6)),
-        ShopItem("entry_sakura", "Rose Petals", ShopCategory.ENTRY, 95, "Flower Rain", "🌸", listOf(0xFFF472B6, 0xFFFB7185)),
-        ShopItem("entry_dragon", "Dragon Fire", ShopCategory.ENTRY, 240, "Flame Aura", "🐉", listOf(0xFFEA580C, 0xFFFACC15)),
-        ShopItem("entry_galaxy", "Galaxy Portal", ShopCategory.ENTRY, 300, "Warp Gate", "🪐", listOf(0xFF7C3AED, 0xFF06B6D4)),
+        // Entry Effects (6) - with Cloudflare entry folder URLs
+        ShopItem("entry_meteor", "Meteor Entry", ShopCategory.ENTRY, 80, "Star Trail", "☄️", listOf(0xFF6366F1, 0xFFEC4899), "https://auralive-upload.dangerking0d.workers.dev/media/entry/meteor.mp4"),
+        ShopItem("entry_carpet", "Royal Carpet", ShopCategory.ENTRY, 140, "VIP Walk", "🟥", listOf(0xFFDC2626, 0xFFF59E0B), "https://auralive-upload.dangerking0d.workers.dev/media/entry/carpet.mp4"),
+        ShopItem("entry_thunder", "Thunder Strike", ShopCategory.ENTRY, 110, "Bolt Flash", "⚡", listOf(0xFF0EA5E9, 0xFF8B5CF6), "https://auralive-upload.dangerking0d.workers.dev/media/entry/thunder.mp4"),
+        ShopItem("entry_sakura", "Rose Petals", ShopCategory.ENTRY, 95, "Flower Rain", "🌸", listOf(0xFFF472B6, 0xFFFB7185), "https://auralive-upload.dangerking0d.workers.dev/media/entry/sakura.mp4"),
+        ShopItem("entry_dragon", "Dragon Fire", ShopCategory.ENTRY, 240, "Flame Aura", "🐉", listOf(0xFFEA580C, 0xFFFACC15), "https://auralive-upload.dangerking0d.workers.dev/media/entry/dragon.mp4"),
+        ShopItem("entry_galaxy", "Galaxy Portal", ShopCategory.ENTRY, 300, "Warp Gate", "🪐", listOf(0xFF7C3AED, 0xFF06B6D4), "https://auralive-upload.dangerking0d.workers.dev/media/entry/galaxy.mp4"),
 
         // Chat Bubbles (6)
         ShopItem("bubble_sunset", "Sunset Glow", ShopCategory.CHAT_BUBBLE, 50, "Orange-Pink", "🌅", listOf(0xFFF97316, 0xFFEC4899)),
