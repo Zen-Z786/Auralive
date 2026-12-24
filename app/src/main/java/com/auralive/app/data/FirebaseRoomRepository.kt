@@ -18,10 +18,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.tasks.await
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -130,7 +128,8 @@ class LiveRoomObserverHandle(
     val roomId: String,
     val registrations: List<ListenerRegistration>,
     val rtdbPresenceListener: ValueEventListener?,
-    val emitJob: Job?
+    val emitHandler: Handler?,
+    val emitRunnable: Runnable?
 )
 
 class LeaderboardObserverHandle(
@@ -2058,12 +2057,16 @@ object FirebaseRoomRepository {
         // Periodic re-emit so stale seats/audience are filtered even when no Firestore
         // writes happen (e.g. app closed/killed, heartbeat stops).
         var emitActive = true
-        val emitJob = CoroutineScope(Dispatchers.Main).launch {
-            while (emitActive) {
-                delay(30_000L)
-                if (emitActive) emit()
+        val emitHandler = Handler(Looper.getMainLooper())
+        val emitRunnable = object : Runnable {
+            override fun run() {
+                if (emitActive) {
+                    emit()
+                    emitHandler.postDelayed(this, 30_000L)
+                }
             }
         }
+        emitHandler.postDelayed(emitRunnable, 30_000L)
 
         val regs = mutableListOf<ListenerRegistration>()
         try {
@@ -2252,9 +2255,9 @@ object FirebaseRoomRepository {
                 }
             }
 
-            return LiveRoomObserverHandle(roomId, regs, null, emitJob)
+            return LiveRoomObserverHandle(roomId, regs, null, emitHandler, emitRunnable)
         } catch (_: Exception) {
-            emitJob?.cancel()
+            emitHandler.removeCallbacks(emitRunnable)
             regs.forEach { runCatching { it.remove() } }
             return null
         }
@@ -2262,7 +2265,7 @@ object FirebaseRoomRepository {
 
     fun removeLiveRoomObserver(context: Context, handle: LiveRoomObserverHandle?) {
         if (handle == null) return
-        handle.emitJob?.cancel()
+        handle.emitHandler?.removeCallbacks(handle.emitRunnable)
         handle.registrations.forEach { runCatching { it.remove() } }
         val rtdbListener = handle.rtdbPresenceListener ?: return
         val db = getDatabase(context) ?: return
