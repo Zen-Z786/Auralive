@@ -635,7 +635,18 @@ fun AuraNavGraph(
                 username = fbUser.username
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
-            userPreferences.mergeBackpackItems(fbUser.backpackItemIds)
+            // Purane accounts me equipped item ka ID backpack me na ho to bhi use backpack me add karein,
+            // warna profile par frame laga dikhta hai par backpack khali reh jata hai.
+            val equippedIds = setOfNotNull(
+                fbUser.equippedFrameId,
+                fbUser.equippedEntryId,
+                fbUser.equippedBubbleId,
+                fbUser.equippedGiftPattiId
+            ).filter { it.isNotBlank() }.toSet()
+            userPreferences.mergeBackpackItems(fbUser.backpackItemIds + equippedIds)
+            if (equippedIds.isNotEmpty()) {
+                FirebaseRoomRepository.addBackpackItemsToFirestore(context, equippedIds)
+            }
             val snap = FirebaseRoomRepository.fetchSnapshot(
                 context = context,
                 ownerUid = fbUser.ownerUid,
@@ -2832,11 +2843,9 @@ fun AuraNavGraph(
                     ) { messages -> remoteMessages = messages }
                     onDispose { registration?.remove() }
                 }
-                val displayThread = if (remoteMessages.isNotEmpty()) {
-                    thread.copy(messages = remoteMessages)
-                } else {
-                    thread
-                }
+                val localMessages = chatThreads.firstOrNull { it.userId == thread.userId }?.messages.orEmpty()
+                val mergedMessages = (remoteMessages + localMessages).distinctBy { it.id }
+                val displayThread = thread.copy(messages = mergedMessages)
 
                 ChatScreen(
                     thread = displayThread,

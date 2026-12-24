@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.auralive.app.room.RoomEntryEvent
 import kotlinx.coroutines.delay
@@ -52,35 +53,49 @@ fun RoomEntryFullscreenOverlay(
     }
 
     val entryUrl = event.entryUrl?.trim().orEmpty()
+    val isVideo = event.entryMediaType.equals("mp4", ignoreCase = true) ||
+        entryUrl.endsWith(".mp4", ignoreCase = true) ||
+        entryUrl.endsWith(".webm", ignoreCase = true)
     LaunchedEffect(event.id) {
         // Safety timeout: a broken media file must never block the entry queue.
-        delay(if (entryUrl.isBlank()) 2600L else 9000L)
+        // Name plate + video run for at least ~4.5s even if the media fails to load.
+        delay(if (entryUrl.isBlank()) 3000L else 9000L)
         finishOnce()
     }
 
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.30f)),
-        contentAlignment = Alignment.Center
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
+        // Entry video/SVGA is played separately over the seat/room stage area,
+        // not used as the background of the name plate.
         if (entryUrl.isNotBlank()) {
-            if (event.entryMediaType.equals("mp4", ignoreCase = true)) {
-                Mp4GiftTexturePlayer(
-                    mp4Source = entryUrl,
-                    fallbackEmoji = "✨",
-                    modifier = Modifier.fillMaxSize(),
-                    onFinished = { finishOnce() }
-                )
-            } else {
-                SvgaFrameView(
-                    svgaSource = entryUrl,
-                    loops = 1,
-                    onFinished = { finishOnce() },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 20.dp)
-                )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 148.dp)
+                    .zIndex(2f),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isVideo) {
+                    Mp4GiftTexturePlayer(
+                        mp4Source = entryUrl,
+                        fallbackEmoji = "✨",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp),
+                        onFinished = { finishOnce() }
+                    )
+                } else {
+                    SvgaFrameView(
+                        svgaSource = entryUrl,
+                        loops = 1,
+                        onFinished = { finishOnce() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                    )
+                }
             }
         }
 
@@ -89,6 +104,7 @@ fun RoomEntryFullscreenOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = 84.dp)
+                .zIndex(3f)
         )
     }
 }

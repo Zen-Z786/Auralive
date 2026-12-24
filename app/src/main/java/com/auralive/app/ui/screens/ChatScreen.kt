@@ -33,10 +33,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mood
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -103,14 +101,6 @@ fun ChatScreen(
         }
     }
 
-    fun showCallToast() {
-        Toast.makeText(
-            context,
-            runtimeStr("Voice & video calls coming soon", "कॉल सुविधा जल्द आ रही है"),
-            Toast.LENGTH_SHORT
-        ).show()
-    }
-
     AuraBackground {
         Column(
             modifier = Modifier
@@ -174,37 +164,6 @@ fun ChatScreen(
                         )
                     }
 
-                    IconButton(
-                        onClick = { showCallToast() },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(colors.statContainerBackground, CircleShape)
-                            .border(1.dp, colors.cardBorder, CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Call,
-                            contentDescription = "Voice Call",
-                            tint = colors.accentPink,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    IconButton(
-                        onClick = { showCallToast() },
-                        modifier = Modifier
-                            .size(38.dp)
-                            .background(colors.statContainerBackground, CircleShape)
-                            .border(1.dp, colors.cardBorder, CircleShape)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Videocam,
-                            contentDescription = "Video Call",
-                            tint = colors.accentPurple,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
                 }
             }
 

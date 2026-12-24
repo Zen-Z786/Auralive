@@ -392,7 +392,6 @@ fun Mp4GiftTexturePlayer(
                                 }
                                 mp.setOnErrorListener { _, _, _ ->
                                     videoReady = false
-                                    onFinished?.invoke()
                                     true
                                 }
                                 mp.prepareAsync()

@@ -2226,10 +2226,11 @@ private fun RoomMicSeatItem(
 ) {
     val colors = AuraTheme.colors
     val occupant = seat.occupant
-    val itemWidth = if (compactMode) 62.dp else 80.dp
-    val avatarBoxSize = if (compactMode) 60.dp else 80.dp
-    val frameBoxSize = if (compactMode) 72.dp else 96.dp
-    val emptyCircleSize = avatarBoxSize * 0.92f
+    val itemWidth = if (compactMode) 55.dp else 68.dp
+    // Seat photo = 65% of original, frame overlay = 85% of original.
+    val avatarBoxSize = if (compactMode) 39.dp else 52.dp
+    val frameBoxSize = if (compactMode) 61.dp else 82.dp
+    val emptyCircleSize = avatarBoxSize * 0.98f
     val micBadgeSize = if (compactMode) 20.dp else 24.dp
     val micIconSize = if (compactMode) 13.dp else 16.dp
 
@@ -2280,7 +2281,7 @@ private fun RoomMicSeatItem(
                     photoBorderWidth = 1.5.dp,
                     photoBorderColor = Color.White.copy(alpha = 0.85f),
                     avatarUrl = occupant.avatarUrl,
-                    photoScale = 0.8f
+                    photoScale = if (frameAssetName.isNullOrBlank()) 0.92f else 0.63f
                 )
 
                 if (occupant.role == RoomRole.ADMIN) {
