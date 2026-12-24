@@ -2184,37 +2184,7 @@ object FirebaseRoomRepository {
                 }
             }
 
-            regs += roomRef.collection(SUB_ENTRY_EVENTS).addSnapshotListener { snap, err ->
-                if (err != null) {
-                    android.util.Log.e("AuraEntryEvent", "Entry events listener error", err)
-                }
-                if (snap != null) {
-                    entryEvents = snap.documents.mapNotNull { d ->
-                        val createdAt = d.getLong("createdAt") ?: return@mapNotNull null
-                        RoomEntryEvent(
-                            id = d.getString("id") ?: d.id,
-                            roomId = roomId,
-                            userId = d.getString("userId") ?: d.getString("senderGoogleUid").orEmpty(),
-                            userName = d.getString("userName").orEmpty().ifBlank { "User" },
-                            username = d.getString("username").orEmpty(),
-                            numericUid = d.getString("numericUid").orEmpty(),
-                            avatarUrl = d.getString("avatarUrl").orEmpty(),
-                            avatarIndex = (d.getLong("avatarIndex") ?: 0L).toInt(),
-                            frameId = d.getString("frameId")?.ifBlank { null },
-                            giftPattiUrl = d.getString("giftPattiUrl")?.ifBlank { null },
-                            entryUrl = d.getString("entryUrl")?.ifBlank { null },
-                            entryMediaType = d.getString("entryMediaType")?.ifBlank { null },
-                            level = (d.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
-                            createdAt = createdAt
-                        )
-                    }.sortedBy { it.createdAt }.takeLast(40)
-                    android.util.Log.d(
-                        "AuraEntryEvent",
-                        "Entry events snapshot count=${entryEvents.size}, urls=${entryEvents.map { it.entryUrl }}"
-                    )
-                    emit()
-                }
-            }
+            // Entry events are delivered through Agora Signaling, not Firestore.
 
             return LiveRoomObserverHandle(roomId, regs, null, emitHandler, emitRunnable)
         } catch (_: Exception) {

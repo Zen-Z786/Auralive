@@ -1,0 +1,220 @@
+package com.auralive.app.audio
+
+import android.content.Context
+import android.util.Log
+import io.agora.rtm.ErrorInfo
+import io.agora.rtm.LinkStateEvent
+import io.agora.rtm.MessageEvent
+import io.agora.rtm.PublishOptions
+import io.agora.rtm.ResultCallback
+import io.agora.rtm.RtmClient
+import io.agora.rtm.RtmConfig
+import io.agora.rtm.RtmEventListener
+import io.agora.rtm.SubscribeOptions
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Agora Signaling (RTM 2.x) for ephemeral room events (entry & emoji).
+ * Uses the SAME App ID as voice and an RTM login token from the Cloudflare Worker.
+ * Never writes to Firestore — quota-free, transient messaging.
+ */
+object AuraSignalingManager {
+    private const val TAG = "AuraSignaling"
+    private const val APP_ID = AgoraTokenProvider.APP_ID
+    private const val TOKEN_URL = "https://auralive-upload.dangerking0d.workers.dev/rtm-token"
+
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+
+    private val _isConnected = MutableStateFlow(false)
+    val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    private val _incomingEvents = MutableStateFlow<SignalEvent?>(null)
+    val incomingEvents: StateFlow<SignalEvent?> = _incomingEvents.asStateFlow()
+
+    private var rtmClient: RtmClient? = null
+    private var loggedInUserId: String = ""
+    private var subscribedChannel: String = ""
+    private var activeScope: CoroutineScope? = null
+
+    data class SignalEvent(
+        val type: String,
+        val payload: JSONObject,
+        val publisherId: String,
+        val eventId: String
+    )
+
+    private val eventListener = object : RtmEventListener {
+        override fun onMessageEvent(event: MessageEvent) {
+            val raw = event.message.data ?: return
+            try {
+                val json = JSONObject(raw)
+                val type = json.optString("type")
+                val eventId = json.optString("eventId")
+                val publisher = json.optString("senderUid", event.publisherId ?: "")
+                Log.d(TAG, "onMessageEvent type=$type eventId=$eventId publisher=$publisher channel=${event.channelName}")
+                _incomingEvents.value = SignalEvent(type, json, publisher, eventId)
+            } catch (e: Exception) {
+                Log.w(TAG, "Malformed signaling message: $raw", e)
+            }
+        }
+
+        override fun onLinkStateEvent(event: LinkStateEvent) {
+            val state = event.currentState?.name ?: "UNKNOWN"
+            val reason = event.reason?.name ?: "UNKNOWN"
+            Log.d(TAG, "onLinkStateEvent state=$state reason=$reason")
+            _isConnected.value = state.equals("CONNECTED", true)
+            if (state.equals("FAILED", true) || state.equals("DISCONNECTED", true)) {
+                _statusMessage.value = "Live khabar nahi jud rahi ($reason)"
+            } else if (state.equals("CONNECTED", true)) {
+                _statusMessage.value = null
+            }
+        }
+    }
+
+    /** Connects with the given UID (numeric user UID string) and subscribes to room channel. */
+    fun connect(context: Context, scope: CoroutineScope, userId: String, roomId: String) {
+        if (userId.isBlank() || roomId.isBlank()) return
+        val channelName = "room_$roomId"
+        val existing = rtmClient
+        if (existing != null && loggedInUserId == userId && subscribedChannel == channelName && _isConnected.value) {
+            return
+        }
+        activeScope = scope
+        if (existing != null && (loggedInUserId != userId || subscribedChannel != channelName)) {
+            disconnect()
+        }
+        scope.launch(Dispatchers.IO) {
+            val token = fetchRtmToken(userId)
+            if (token.isNullOrBlank()) {
+                _isConnected.value = false
+                _statusMessage.value = "Live khabar nahi jud rahi (token nahi mila)"
+                Log.e(TAG, "RTM token fetch failed for userId=$userId")
+                return@launch
+            }
+            val config = try {
+                RtmConfig.Builder(APP_ID, userId)
+                    .eventListener(eventListener)
+                    .build()
+            } catch (e: Exception) {
+                Log.e(TAG, "RtmConfig build failed", e)
+                _statusMessage.value = "Live khabar nahi jud rahi (SDK init fail)"
+                return@launch
+            }
+            val rtm = try {
+                RtmClient.create(config)
+            } catch (e: Exception) {
+                Log.e(TAG, "RtmClient.create failed", e)
+                _statusMessage.value = "Live khabar nahi jud rahi (SDK init fail)"
+                return@launch
+            }
+            rtmClient = rtm
+            loggedInUserId = userId
+            rtm.login(token, object : ResultCallback<Void?> {
+                override fun onSuccess(responseInfo: Void?) {
+                    Log.d(TAG, "RTM login success userId=$userId")
+                    val options = SubscribeOptions().apply { withMessage = true }
+                    rtm.subscribe(channelName, options, object : ResultCallback<Void?> {
+                        override fun onSuccess(responseInfo: Void?) {
+                            subscribedChannel = channelName
+                            _isConnected.value = true
+                            _statusMessage.value = null
+                            Log.d(TAG, "RTM subscribed channel=$channelName")
+                        }
+                        override fun onFailure(errorInfo: ErrorInfo) {
+                            _isConnected.value = false
+                            _statusMessage.value = "Live khabar nahi jud rahi (channel fail)"
+                            Log.e(TAG, "RTM subscribe failed: $errorInfo")
+                        }
+                    })
+                }
+                override fun onFailure(errorInfo: ErrorInfo) {
+                    _isConnected.value = false
+                    _statusMessage.value = "Live khabar nahi jud rahi (login fail)"
+                    Log.e(TAG, "RTM login failed: $errorInfo")
+                }
+            })
+        }
+    }
+
+    fun publish(type: String, payload: JSONObject, roomId: String) {
+        val rtm = rtmClient ?: run {
+            Log.w(TAG, "publish skipped: client null (type=$type)")
+            return
+        }
+        if (!_isConnected.value || subscribedChannel != "room_$roomId") {
+            Log.w(TAG, "publish skipped: not connected to room_$roomId (type=$type, state=${_isConnected.value})")
+            return
+        }
+        val message = JSONObject().apply {
+            put("type", type)
+            put("eventId", "${System.currentTimeMillis()}_${(Math.random() * 1_000_000).toInt()}")
+            put("senderUid", loggedInUserId)
+            for (key in payload.keys()) put(key, payload.get(key))
+        }.toString()
+        val options = PublishOptions().apply { customType = "" }
+        rtm.publish(subscribedChannel, message, options, object : ResultCallback<Void?> {
+            override fun onSuccess(responseInfo: Void?) {
+                Log.d(TAG, "publish ok type=$type eventId=${message.hashCode()}")
+            }
+            override fun onFailure(errorInfo: ErrorInfo) {
+                Log.e(TAG, "publish failed type=$type: $errorInfo")
+            }
+        })
+    }
+
+    fun disconnect() {
+        val rtm = rtmClient ?: return
+        try {
+            rtm.logout(object : ResultCallback<Void?> {
+                override fun onSuccess(responseInfo: Void?) = Unit
+                override fun onFailure(errorInfo: ErrorInfo) =
+                    Log.w(TAG, "RTM logout error: $errorInfo")
+            })
+            rtm.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "RTM release error", e)
+        }
+        rtmClient = null
+        loggedInUserId = ""
+        subscribedChannel = ""
+        _isConnected.value = false
+    }
+
+    private suspend fun fetchRtmToken(userId: String): String? = withContext(Dispatchers.IO) {
+        try {
+            val request = Request.Builder()
+                .url("$TOKEN_URL?userId=$userId")
+                .get()
+                .build()
+            client.newCall(request).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    Log.e(TAG, "RTM token HTTP ${resp.code}: $body")
+                    return@withContext null
+                }
+                val token = JSONObject(body).optString("token").orEmpty()
+                if (token.isBlank()) Log.e(TAG, "RTM token empty in response")
+                token
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "RTM token fetch error", e)
+            null
+        }
+    }
+}

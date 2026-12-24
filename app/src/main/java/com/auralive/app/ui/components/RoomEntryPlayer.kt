@@ -44,6 +44,7 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.auralive.app.room.RoomEntryEvent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -104,19 +105,34 @@ fun RoomEntryFullscreenOverlay(
         if (entryUrl.isNotBlank()) {
             key(event.id) {
                 if (isMp4) {
-                    EntryMp4Player(
-                        context = context,
-                        sourceUrl = entryUrl,
-                        onFinished = {
-                            Log.d(TAG, "Entry playback completed: $entryUrl")
-                            finishOnce()
-                        },
-                        onError = { reason ->
-                            playbackError = reason
-                            Log.e(TAG, "Entry MP4 failed: $reason (url=$entryUrl)")
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    var localEntryPath by remember(entryUrl) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(entryUrl) {
+                        localEntryPath = withContext(Dispatchers.IO) {
+                            RoomEntryVideoPrefetcher.cachedPath(context, entryUrl)
+                                ?: RoomEntryVideoPrefetcher.downloadNow(context, entryUrl)
+                        }
+                        Log.d(TAG, "Entry MP4 local source: $localEntryPath")
+                    }
+                    val videoSource = localEntryPath
+                    if (videoSource == null) {
+                        playbackError = "Entry video download failed (check R2 access)"
+                        Log.e(TAG, "Entry MP4 failed to download: $entryUrl")
+                    } else {
+                        // Same player as video wallpaper, with audio enabled & non-looping for entry.
+                        com.auralive.app.ui.screens.RoomVideoWallpaperBackdrop(
+                            videoUrl = videoSource,
+                            withAudio = true,
+                            onFinished = {
+                                Log.d(TAG, "Entry playback completed: $entryUrl")
+                                finishOnce()
+                            },
+                            onError = { reason ->
+                                playbackError = reason
+                                Log.e(TAG, "Entry MP4 failed: $reason (url=$entryUrl)")
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 } else {
                     SvgaFrameView(
                         svgaSource = entryUrl,

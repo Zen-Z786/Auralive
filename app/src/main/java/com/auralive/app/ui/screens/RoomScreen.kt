@@ -3116,15 +3116,18 @@ private fun RoomWallpaperSheet(
 private val videoWallpaperThumbCache = ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
-private fun RoomVideoWallpaperBackdrop(
+fun RoomVideoWallpaperBackdrop(
     videoUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    withAudio: Boolean = false,
+    onFinished: (() -> Unit)? = null,
+    onError: ((String) -> Unit)? = null
 ) {
     val cleanUrl = videoUrl.trim()
     var isVideoReady by remember(cleanUrl) { mutableStateOf(false) }
 
     Box(modifier = modifier) {
-        if (!isVideoReady) {
+        if (!isVideoReady && !withAudio) {
             RoomNightCastleBackdrop(modifier = Modifier.fillMaxSize())
         }
 
@@ -3171,7 +3174,15 @@ private fun RoomVideoWallpaperBackdrop(
                                     val mp = MediaPlayer()
                                     playerRef = mp
                                     mp.setSurface(Surface(st))
-                                    mp.isLooping = true
+                                    mp.isLooping = !withAudio
+                                    if (withAudio) {
+                                        mp.setAudioAttributes(
+                                            android.media.AudioAttributes.Builder()
+                                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
+                                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                .build()
+                                        )
+                                    }
                                     mp.setDataSource(ctx, Uri.parse(cleanUrl))
                                     mp.setOnVideoSizeChangedListener { _, vw, vh ->
                                         videoWidth = vw
@@ -3179,20 +3190,26 @@ private fun RoomVideoWallpaperBackdrop(
                                         applyCenterCrop(width, height)
                                     }
                                     mp.setOnPreparedListener { readyMp ->
-                                        readyMp.setVolume(0f, 0f)
+                                        if (!withAudio) readyMp.setVolume(0f, 0f)
                                         videoWidth = readyMp.videoWidth
                                         videoHeight = readyMp.videoHeight
                                         applyCenterCrop(width, height)
                                         isVideoReady = true
                                         readyMp.start()
                                     }
-                                    mp.setOnErrorListener { _, _, _ ->
+                                    mp.setOnCompletionListener {
                                         isVideoReady = false
+                                        onFinished?.invoke()
+                                    }
+                                    mp.setOnErrorListener { _, what, extra ->
+                                        isVideoReady = false
+                                        onError?.invoke("MediaPlayer error what=$what extra=$extra")
                                         true
                                     }
                                     mp.prepareAsync()
-                                } catch (_: Throwable) {
+                                } catch (e: Throwable) {
                                     isVideoReady = false
+                                    onError?.invoke(e.message ?: "Video setup failed")
                                 }
                             }
 

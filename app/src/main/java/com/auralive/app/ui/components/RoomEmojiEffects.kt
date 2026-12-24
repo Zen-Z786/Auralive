@@ -48,7 +48,24 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
-private const val EMOJI_PLAY_WINDOW_MS = 8000L
+private const val EMOJI_PLAY_WINDOW_MS = 3500L
+
+@Composable
+private fun rememberLottieFile(path: String): com.airbnb.lottie.compose.LottieComposition? {
+    val ctx = LocalContext.current
+    return remember(path) {
+        try {
+            val json = java.io.File(path).readText()
+            var result: com.airbnb.lottie.compose.LottieComposition? = null
+            com.airbnb.lottie.LottieCompositionFactory.fromJsonStringSync(json, null)
+                ?.value?.let { result = it }
+            result
+        } catch (e: Exception) {
+            android.util.Log.e("RoomEmojiEffects", "Lottie parse failed: $path", e)
+            null
+        }
+    }
+}
 
 /**
  * Plays an animated emoji (SVGA or MP4) on a seated user's profile photo.
@@ -85,24 +102,43 @@ fun EmojiProfileOverlay(
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         val source = localPath ?: return@Box
-        if (emojiType.equals("mp4", ignoreCase = true)) {
-            Mp4GiftTexturePlayer(
-                mp4Source = source,
-                fallbackEmoji = "✨",
-                modifier = Modifier.fillMaxSize(),
-                onFinished = { visible = false }
-            )
-        } else {
-            SvgaFrameView(
-                svgaSource = source,
-                loops = 1,
-                onFinished = { visible = false },
-                onError = { failed ->
-                    android.util.Log.e("RoomEmojiEffects", "Emoji SVGA failed: $failed (source=$source)")
-                    visible = false
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+        when {
+            emojiType.equals("mp4", ignoreCase = true) || source.endsWith(".mp4", true) -> {
+                Mp4GiftTexturePlayer(
+                    mp4Source = source,
+                    fallbackEmoji = "✨",
+                    modifier = Modifier.fillMaxSize(),
+                    onFinished = { visible = false }
+                )
+            }
+            source.endsWith(".json", true) -> {
+                // Lottie JSON animated emoji
+                com.airbnb.lottie.compose.LottieAnimation(
+                    composition = rememberLottieFile(source),
+                    iterations = 1,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            source.endsWith(".svg", true) || emojiType.equals("svg", true) -> {
+                coil.compose.AsyncImage(
+                    model = source,
+                    contentDescription = "Emoji",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                SvgaFrameView(
+                    svgaSource = source,
+                    loops = 1,
+                    onFinished = { visible = false },
+                    onError = { failed ->
+                        android.util.Log.e("RoomEmojiEffects", "Emoji SVGA failed: $failed (source=$source)")
+                        visible = false
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 }
@@ -192,13 +228,42 @@ fun RoomEmojiSheet(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (emoji.url.endsWith(".svg", true)) {
-                                    coil.compose.AsyncImage(
-                                        model = emoji.url,
-                                        contentDescription = emoji.name,
-                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                                if (emoji.url.endsWith(".json", true)) {
+                                    val lottie = rememberLottieFile(emoji.url)
+                                    if (lottie != null) {
+                                        com.airbnb.lottie.compose.LottieAnimation(
+                                            composition = lottie,
+                                            iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text("🎬", fontSize = 22.sp)
+                                    }
+                                } else if (emoji.url.endsWith(".svg", true)) {
+                                    // Show real SVG image from local cache (avoids Cloudflare 403).
+                                    val ctx = LocalContext.current
+                                    var localSvg by remember(emoji.url) { mutableStateOf<String?>(null) }
+                                    LaunchedEffect(emoji.url) {
+                                        localSvg = withContext(Dispatchers.IO) {
+                                            RoomEntryVideoPrefetcher.cachedPath(ctx, emoji.url)
+                                                ?: RoomEntryVideoPrefetcher.downloadNow(ctx, emoji.url)
+                                        }
+                                    }
+                                    if (localSvg != null) {
+                                        coil.compose.AsyncImage(
+                                            model = java.io.File(localSvg!!),
+                                            contentDescription = emoji.name,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        coil.compose.AsyncImage(
+                                            model = emoji.url,
+                                            contentDescription = emoji.name,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
                                 } else if (emoji.url.endsWith(".svga", true)) {
                                     SvgaStaticIcon(
                                         svgaSource = emoji.url,

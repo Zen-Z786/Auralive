@@ -265,7 +265,24 @@ class RoomController(
                     entryEffectId = currentUser.equippedEntryId,
                     vipLevel = currentUser.vipLevel
                 )
-                FirebaseRoomRepository.pushEntryEvent(appContext, entryEvent)
+                // Ephemeral entry event via Agora Signaling (no Firestore write/quota).
+                val signalPayload = org.json.JSONObject().apply {
+                    put("numericUid", entryEvent.numericUid)
+                    put("userName", entryEvent.userName)
+                    put("avatarUrl", entryEvent.avatarUrl)
+                    put("avatarIndex", entryEvent.avatarIndex)
+                    put("entryUrl", entryEvent.entryUrl.orEmpty())
+                    put("entryType", entryEvent.entryMediaType.orEmpty())
+                    put("giftPattiUrl", entryEvent.giftPattiUrl.orEmpty())
+                    put("level", entryEvent.level)
+                }
+                com.auralive.app.audio.AuraSignalingManager.publish("entry", signalPayload, room.id)
+                // Apni entry khud ko turant dikhao (apni khabar wapas aane ka intezaar nahi).
+                _session.value?.let { latest ->
+                    if (latest.room.id == room.id) {
+                        _session.value = latest.copy(entryEvents = latest.entryEvents + entryEvent)
+                    }
+                }
                 // Entry animation ke baad hi chat me "entered the room" line aati hai.
                 delay(5200L)
                 FirebaseRoomRepository.pushRoomChatMessage(
@@ -1329,19 +1346,50 @@ class RoomController(
                 if (seat.seatNumber == mySeat.seatNumber) seat.copy(occupant = updatedMe) else seat
             }
         )
-        if (appContext != null && myNetworkId.isNotBlank()) {
-            scope.launch {
-                FirebaseRoomRepository.writeSeatEmoji(
-                    context = appContext,
-                    roomId = current.room.id,
-                    seatNumber = mySeat.seatNumber,
-                    emojiUrl = emoji.url,
-                    emojiType = emoji.mediaType.name.lowercase(),
-                    playedAt = playedAt
-                )
-            }
+        // Ephemeral emoji event via Agora Signaling (no Firestore seat write).
+        val signalPayload = org.json.JSONObject().apply {
+            put("emojiName", emoji.name)
+            put("emojiUrl", emoji.url)
+            put("emojiType", emoji.mediaType.name.lowercase())
+            put("seatNumber", mySeat.seatNumber)
+            put("senderUid", myNumericUid)
+            put("senderPhoto", myPhotoUrl)
+            put("playedAt", playedAt)
         }
+        com.auralive.app.audio.AuraSignalingManager.publish("emoji", signalPayload, current.room.id)
         return null
+    }
+
+    /** Adds an entry event received from Agora Signaling, once per event ID. */
+    fun appendSignalEntry(event: RoomEntryEvent) {
+        val current = _session.value ?: return
+        if (current.room.id != event.roomId) return
+        if (current.entryEvents.any { it.id == event.id }) return
+        _session.value = current.copy(entryEvents = current.entryEvents + event)
+    }
+
+    /** Applies an emoji event received from Agora Signaling onto the sender's seat. */
+    fun applyRemoteEmoji(payload: org.json.JSONObject) {
+        val current = _session.value ?: return
+        val senderUid = payload.optString("senderUid")
+        val emojiUrl = payload.optString("emojiUrl")
+        if (emojiUrl.isBlank()) return
+        val emojiType = payload.optString("emojiType", "svga")
+        val playedAt = payload.optLong("playedAt", System.currentTimeMillis())
+        val seatNum = payload.optInt("seatNumber", -1)
+        val updatedSeats = current.seats.map { seat ->
+            val occ = seat.occupant ?: return@map seat
+            val matches = (senderUid.isNotBlank() && occ.uid == senderUid) ||
+                (seatNum > 0 && seat.seatNumber == seatNum)
+            if (matches) {
+                seat.copy(occupant = occ.copy(
+                    activeEmojiUrl = emojiUrl,
+                    activeEmojiType = emojiType,
+                    activeEmojiAt = playedAt
+                ))
+            } else seat
+        }
+        _session.value = current.copy(seats = updatedSeats)
     }
 
     /** Public system-style notice (e.g. follow) saved to the room chat. */
@@ -1643,8 +1691,8 @@ class RoomController(
             blockedUsers = mappedBlocked,
             entryBannerQueue = current.entryBannerQueue + newEntryBanners,
             giftBanners = snapshot.giftBanners,
-            // Purane entry events kabhi replay na hon: sirf is room-session ke baad wale events.
-            entryEvents = snapshot.entryEvents.filter { it.createdAt >= enteredRoomAtMs - 1000L }
+            // Entry events come ONLY from Agora Signaling (ephemeral, no replay).
+            entryEvents = current.entryEvents
         )
         _session.value = next
         syncVoiceSpeakers(next)

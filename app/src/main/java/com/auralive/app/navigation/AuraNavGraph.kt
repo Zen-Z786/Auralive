@@ -289,9 +289,42 @@ fun AuraNavGraph(
 
     DisposableEffect(Unit) {
         onDispose {
+            com.auralive.app.audio.AuraSignalingManager.disconnect()
             musicPlayer.stopAndClear()
             voiceEngine.destroy()
             RoomFloatingService.stop(context)
+        }
+    }
+
+    val signalingEvent by com.auralive.app.audio.AuraSignalingManager.incomingEvents.collectAsState()
+    val signalingStatus by com.auralive.app.audio.AuraSignalingManager.statusMessage.collectAsState()
+    LaunchedEffect(signalingEvent) {
+        val event = signalingEvent ?: return@LaunchedEffect
+        val session = roomController.session.value ?: return@LaunchedEffect
+        if (event.payload.optString("roomId", session.room.id) != session.room.id) return@LaunchedEffect
+        when (event.type) {
+            "entry" -> {
+                val p = event.payload
+                val entryEvent = com.auralive.app.room.RoomEntryEvent(
+                    id = event.eventId,
+                    roomId = session.room.id,
+                    userId = event.publisherId,
+                    userName = p.optString("userName").ifBlank { "User" },
+                    numericUid = p.optString("numericUid"),
+                    avatarUrl = p.optString("avatarUrl"),
+                    avatarIndex = p.optInt("avatarIndex", 0),
+                    giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null },
+                    entryUrl = p.optString("entryUrl").ifBlank { null },
+                    entryMediaType = p.optString("entryType").ifBlank { null },
+                    level = p.optInt("level", 1),
+                    createdAt = System.currentTimeMillis()
+                )
+                val latest = roomController.session.value ?: return@LaunchedEffect
+                if (latest.room.id == session.room.id) {
+                    roomController.appendSignalEntry(entryEvent)
+                }
+            }
+            "emoji" -> roomController.applyRemoteEmoji(event.payload)
         }
     }
 
@@ -953,6 +986,7 @@ fun AuraNavGraph(
             }
         }
         roomController.leaveRoom()
+        com.auralive.app.audio.AuraSignalingManager.disconnect()
         musicPlayer.stopAndClear()
         isMusicBarVisible = true
         selectedParticipant = null
@@ -1067,6 +1101,14 @@ fun AuraNavGraph(
             return
         }
         RoomFloatingService.stop(context)
+        // Connect to Agora Signaling on the room's channel using our numeric UID.
+        val myNumericUid = currentProfile.uid.ifBlank { com.auralive.app.auth.AuthManager.currentAuthUid() }
+        com.auralive.app.audio.AuraSignalingManager.connect(
+            context = context.applicationContext,
+            scope = coroutineScope,
+            userId = myNumericUid,
+            roomId = room.id
+        )
         roomController.enterRoom(
             room = room,
             currentUser = currentProfile,
@@ -1244,8 +1286,9 @@ fun AuraNavGraph(
     }
 
     val quotaStatus by com.auralive.app.data.QuotaGuard.statusMessage.collectAsState()
+    val activeSignalWarning = signalingStatus?.takeIf { activeRoomSession != null }
     Box(modifier = Modifier.fillMaxSize()) {
-        if (quotaStatus != null) {
+        if (quotaStatus != null || activeSignalWarning != null) {
             androidx.compose.material3.Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1257,7 +1300,7 @@ fun AuraNavGraph(
                 color = Color(0xDD7F1D1D)
             ) {
                 Text(
-                    text = quotaStatus.orEmpty(),
+                    text = quotaStatus ?: activeSignalWarning.orEmpty(),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,

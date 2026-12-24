@@ -363,6 +363,7 @@ async function handleListEmojis(env, url) {
     let mediaType = "";
     if (lower.endsWith(".svga")) mediaType = "svga";
     else if (lower.endsWith(".svg")) mediaType = "svg";
+    else if (lower.endsWith(".json")) mediaType = "lottie";
     else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
     if (!mediaType) continue;
     const cleanTitle = baseName
@@ -549,9 +550,86 @@ async function buildAgoraRtcToken({ appId, appCertificate, channelName, uid, ttl
   };
 }
 
+const AGORA_RTM_SERVICE_TYPE = 2;
+const AGORA_RTM_PRIVILEGE_LOGIN = 1;
+
+/** AccessToken2 with ServiceRtm (RTM 2.x login token), same App ID & certificate as RTC. */
+async function buildAgoraRtmToken({ appId, appCertificate, rtmUserId, ttlSeconds }) {
+  const issueTs = Math.floor(Date.now() / 1000);
+  const expire = issueTs + ttlSeconds;
+  const salt = Math.floor(Math.random() * 99999999) + 1;
+
+  let signing = await hmacSha256(u32(issueTs), textEncoder.encode(appCertificate));
+  signing = await hmacSha256(u32(salt), signing);
+
+  // ServiceRtm.pack(): type (uint16) + privileges map + userId (length-prefixed string)
+  const rtmService = concatBytes(
+    u16(AGORA_RTM_SERVICE_TYPE),
+    u16(1),
+    u16(AGORA_RTM_PRIVILEGE_LOGIN),
+    u32(expire),
+    putString(rtmUserId)
+  );
+  const signingInfo = concatBytes(
+    putString(appId),
+    u32(issueTs),
+    u32(expire),
+    u32(salt),
+    u16(1),
+    rtmService
+  );
+  const signature = await hmacSha256(signing, signingInfo);
+  const content = concatBytes(putBytes(signature), signingInfo);
+  const compressed = await zlibDeflate(content);
+  return {
+    token: `007${base64FromBytes(compressed)}`,
+    issueTs,
+    expire
+  };
+}
+
 function agoraCertificateConfigured(env) {
   const cert = String(env?.AGORA_APP_CERTIFICATE || env?.AGORA_CERTIFICATE || "").trim();
   return uuidRe.test(cert);
+}
+
+async function handleAgoraRtmToken(request, env, url) {
+  const params = new URLSearchParams(url.search);
+  if (request.method === "POST") {
+    try {
+      const body = await request.json();
+      if (body && typeof body === "object") {
+        for (const [key, value] of Object.entries(body)) {
+          if (value !== undefined && value !== null) params.set(key, String(value));
+        }
+      }
+    } catch (_) {
+      return jsonResponse({ ok: false, error: "Expected JSON body for POST" }, 400);
+    }
+  }
+  const rtmUserId = (params.get("userId") || params.get("uid") || "").trim();
+  if (!rtmUserId || rtmUserId.length > 64) {
+    return jsonResponse({ ok: false, error: "Valid userId (1-64 chars) is required" }, 400);
+  }
+  const appId = String(env?.AGORA_APP_ID || DEFAULT_AGORA_APP_ID).trim();
+  const appCertificate = String(env?.AGORA_APP_CERTIFICATE || env?.AGORA_CERTIFICATE || "").trim();
+  if (!uuidRe.test(appId) || !uuidRe.test(appCertificate)) {
+    return jsonResponse({ ok: false, error: "AGORA_APP_CERTIFICATE not configured", configured: false }, 503);
+  }
+  const built = await buildAgoraRtmToken({
+    appId,
+    appCertificate,
+    rtmUserId,
+    ttlSeconds: AGORA_TOKEN_TTL_SECONDS
+  });
+  return jsonResponse({
+    ok: true,
+    appId,
+    userId: rtmUserId,
+    token: built.token,
+    issueTs: built.issueTs,
+    expireAt: built.expire
+  });
 }
 
 async function handleAgoraToken(request, env, url) {
@@ -645,6 +723,10 @@ export default {
       return handleAgoraToken(request, env, url);
     }
 
+    if (url.pathname === "/rtm-token" && (request.method === "GET" || request.method === "POST")) {
+      return handleAgoraRtmToken(request, env, url);
+    }
+
     if ((url.pathname === "/" || url.pathname === "/upload") && request.method === "POST") {
       return handleUpload(request, env, url);
     }
@@ -672,6 +754,7 @@ export default {
           emojis: "GET /emojis (lists emoji/*.svga and emoji/*.mp4 profile emojis in auralive-media)",
           catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
+          rtmToken: "GET|POST /rtm-token?userId=<uid> (Agora Signaling RTM 2.x login token)",
           media: "GET /media/<key>",
           health: "GET /health"
         }
