@@ -117,6 +117,7 @@ import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.InAppFloatingBubble
 import com.auralive.app.ui.components.MusicPickerSheet
 import com.auralive.app.ui.components.ParticipantActionSheet
+import com.auralive.app.ui.components.RoomEntryVideoPrefetcher
 import com.auralive.app.ui.components.RoomGiftSheet
 import com.auralive.app.ui.components.VipGiftAnnouncementOverlay
 import com.auralive.app.ui.components.VipGiftBannerEvent

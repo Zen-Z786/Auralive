@@ -217,10 +217,13 @@ class RoomController(
             }
             // Direct URL from the equipped profile (Firestore/DataStore), NOT from in-memory catalog.
             // Catalog may be empty right after login/reinstall; profile URL is authoritative.
-            val entryMediaUrl = currentUser.equippedEntryUrl.trim().ifBlank {
-                ProfileStoreData.shopItemById(currentUser.equippedEntryId)?.frameAssetName?.trim()
-            }.ifBlank { null }
-            val entryMediaType = currentUser.equippedEntryType.trim().ifBlank {
+            val entryMediaUrl: String? = run {
+                val fromProfile = currentUser.equippedEntryUrl.trim()
+                val fromCatalog = ProfileStoreData.shopItemById(currentUser.equippedEntryId)
+                    ?.frameAssetName?.trim().orEmpty()
+                fromProfile.ifBlank { fromCatalog }.ifBlank { null }
+            }
+            val entryMediaType: String = currentUser.equippedEntryType.trim().ifBlank {
                 when {
                     entryMediaUrl == null -> ""
                     entryMediaUrl.endsWith(".mp4", true) ||
