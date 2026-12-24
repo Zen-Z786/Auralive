@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -43,6 +44,8 @@ import com.auralive.app.data.EmojiMediaType
 import com.auralive.app.data.RoomEmoji
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 
 private const val EMOJI_PLAY_WINDOW_MS = 8000L
@@ -71,18 +74,33 @@ fun EmojiProfileOverlay(
     }
     if (!visible) return
 
+    val context = LocalContext.current
+    var localPath by remember(emojiUrl) { mutableStateOf<String?>(null) }
+    LaunchedEffect(emojiUrl) {
+        localPath = withContext(Dispatchers.IO) {
+            RoomEntryVideoPrefetcher.cachedPath(context, emojiUrl)
+                ?: RoomEntryVideoPrefetcher.downloadNow(context, emojiUrl)
+        }
+    }
+
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        val source = localPath ?: return@Box
         if (emojiType.equals("mp4", ignoreCase = true)) {
             Mp4GiftTexturePlayer(
-                mp4Source = emojiUrl,
+                mp4Source = source,
                 fallbackEmoji = "✨",
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
+                onFinished = { visible = false }
             )
         } else {
             SvgaFrameView(
-                svgaSource = emojiUrl,
+                svgaSource = source,
                 loops = 1,
                 onFinished = { visible = false },
+                onError = { failed ->
+                    android.util.Log.e("RoomEmojiEffects", "Emoji SVGA failed: $failed (source=$source)")
+                    visible = false
+                },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -174,10 +192,25 @@ fun RoomEmojiSheet(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = if (emoji.mediaType == EmojiMediaType.MP4) "🎬" else "✨",
-                                    fontSize = 24.sp
-                                )
+                                if (emoji.url.endsWith(".svg", true)) {
+                                    coil.compose.AsyncImage(
+                                        model = emoji.url,
+                                        contentDescription = emoji.name,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else if (emoji.url.endsWith(".svga", true)) {
+                                    SvgaStaticIcon(
+                                        svgaSource = emoji.url,
+                                        fallbackEmoji = "✨",
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                } else {
+                                    Text(
+                                        text = if (emoji.mediaType == EmojiMediaType.MP4) "🎬" else "✨",
+                                        fontSize = 24.sp
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(

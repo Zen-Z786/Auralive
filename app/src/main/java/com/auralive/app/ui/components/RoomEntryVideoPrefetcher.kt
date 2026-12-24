@@ -37,7 +37,11 @@ object RoomEntryVideoPrefetcher {
                     Log.d(TAG, "Entry media already cached: ${cached.absolutePath}")
                     return@launch
                 }
-                val request = Request.Builder().url(clean).get().build()
+                val request = Request.Builder()
+                    .url(clean)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android) AuraLive/1.0")
+                    .get()
+                    .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful || response.body == null) {
                         Log.e(TAG, "Entry media download failed HTTP ${response.code}: $clean")
@@ -58,6 +62,37 @@ object RoomEntryVideoPrefetcher {
             } finally {
                 inFlight.remove(clean)
             }
+        }
+    }
+
+    /** Downloads immediately on the calling (IO) thread and returns the local path, or null on failure. */
+    fun downloadNow(context: Context, url: String): String? {
+        val clean = url.trim()
+        if (!clean.startsWith("http://", true) && !clean.startsWith("https://", true)) return null
+        return try {
+            cachedFile(context, clean)?.let { return it.absolutePath }
+            val request = Request.Builder()
+                .url(clean)
+                .header("User-Agent", "Mozilla/5.0 (Linux; Android) AuraLive/1.0")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful || response.body == null) {
+                    Log.e(TAG, "downloadNow HTTP ${response.code} for $clean")
+                    return null
+                }
+                val dir = File(context.cacheDir, "entry_videos").apply { mkdirs() }
+                val tmp = File(dir, "dl_${clean.hashCode()}.media")
+                tmp.outputStream().use { out -> response.body!!.byteStream().copyTo(out) }
+                val finalFile = File(dir, fileNameFor(clean))
+                if (finalFile.exists()) finalFile.delete()
+                tmp.renameTo(finalFile)
+                Log.d(TAG, "downloadNow saved ${finalFile.length()} bytes -> ${finalFile.absolutePath}")
+                finalFile.absolutePath
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "downloadNow failed for $clean", e)
+            null
         }
     }
 

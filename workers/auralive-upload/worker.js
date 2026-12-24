@@ -362,6 +362,7 @@ async function handleListEmojis(env, url) {
     const lower = key.toLowerCase();
     let mediaType = "";
     if (lower.endsWith(".svga")) mediaType = "svga";
+    else if (lower.endsWith(".svg")) mediaType = "svg";
     else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
     if (!mediaType) continue;
     const cleanTitle = baseName

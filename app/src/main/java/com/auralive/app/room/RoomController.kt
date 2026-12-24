@@ -287,7 +287,7 @@ class RoomController(
         val context = appContext ?: return
         presenceHeartbeatJob = scope.launch {
             while (isActive) {
-                delay(30_000L)
+                delay(90_000L)
                 val current = _session.value ?: break
                 if (current.room.id != roomId || observingRoomId != roomId) break
                 if (myNetworkId.isBlank()) break
@@ -414,24 +414,69 @@ class RoomController(
                     previousSeatNumber = prevSeatNumber
                 )
                 if (outcome !is SeatTransactionOutcome.Success) {
-                    val latest = _session.value ?: return@launch
-                    if (latest.room.id == current.room.id) {
-                        val revertedSeats = latest.seats.map { s ->
-                            if (s.occupant?.userId == LOCAL_USER_ID) s.copy(occupant = null) else s
+                    val isQuotaOrTransient = outcome is SeatTransactionOutcome.Failed &&
+                        (outcome.message.contains("RESOURCE_EXHAUSTED", true) ||
+                            outcome.message.contains("quota", true) ||
+                            outcome.message.contains("UNAVAILABLE", true) ||
+                            outcome.message.contains("DEADLINE_EXCEEDED", true) ||
+                            outcome.message.contains("network", true))
+                    when {
+                        isQuotaOrTransient -> {
+                            // Firestore quota/network error: do NOT eject the user from their seat.
+                            // Keep the local seat and retry in the background.
+                            android.util.Log.w(
+                                "AuraSeat",
+                                "Seat write transient/quota failure, keeping local seat & retrying: ${outcome.message}"
+                            )
+                            lastLocalSeatEditAtMs = System.currentTimeMillis()
+                            var retryOutcome = outcome
+                            for (attempt in 1..3) {
+                                kotlinx.coroutines.delay(1500L * attempt)
+                                retryOutcome = FirebaseRoomRepository.sitOnSeatTransaction(
+                                    context = appContext,
+                                    roomId = current.room.id,
+                                    seatNumber = seatNumber,
+                                    occupant = updatedOccupant,
+                                    networkUserId = myNetworkId,
+                                    isOwnerOrAdmin = isModOrOwner,
+                                    previousSeatNumber = prevSeatNumber
+                                )
+                                if (retryOutcome is SeatTransactionOutcome.Success) break
+                            }
+                            lastLocalSeatEditAtMs = System.currentTimeMillis()
+                            if (retryOutcome !is SeatTransactionOutcome.Success) {
+                                onSeatAlert(
+                                    runtimeStr(
+                                        "Seat kept locally (cloud busy). Try again shortly.",
+                                        "सीट सेव नहीं हो पाई (सर्वर व्यस्त), कुछ देर बाद कोशिश करें।"
+                                    )
+                                )
+                            }
                         }
-                        val revertedAudience = (listOf(me.copy(isMicOn = false)) +
-                            latest.audience.filterNot { it.userId == LOCAL_USER_ID })
-                        _session.value = latest.copy(seats = revertedSeats, audience = revertedAudience)
-                        voiceEngine.setMicEnabled(false)
-                        voiceEngine.setBroadcasterRole(false)
-                    }
-                    when (outcome) {
-                        SeatTransactionOutcome.SeatFull ->
-                            onSeatAlert(runtimeStr("Seat bhar gayi", "सीट भर गई है"))
-                        SeatTransactionOutcome.SeatLocked ->
-                            onSeatAlert(runtimeStr("This seat is locked", "यह सीट लॉक है"))
-                        is SeatTransactionOutcome.Failed ->
+                        outcome is SeatTransactionOutcome.SeatFull ||
+                            outcome is SeatTransactionOutcome.SeatLocked -> {
+                            val latest = _session.value ?: return@launch
+                            if (latest.room.id == current.room.id) {
+                                val revertedSeats = latest.seats.map { s ->
+                                    if (s.occupant?.userId == LOCAL_USER_ID) s.copy(occupant = null) else s
+                                }
+                                val revertedAudience = (listOf(me.copy(isMicOn = false)) +
+                                    latest.audience.filterNot { it.userId == LOCAL_USER_ID })
+                                _session.value = latest.copy(seats = revertedSeats, audience = revertedAudience)
+                                voiceEngine.setMicEnabled(false)
+                                voiceEngine.setBroadcasterRole(false)
+                            }
+                            when (outcome) {
+                                SeatTransactionOutcome.SeatFull ->
+                                    onSeatAlert(runtimeStr("Seat bhar gayi", "सीट भर गई है"))
+                                SeatTransactionOutcome.SeatLocked ->
+                                    onSeatAlert(runtimeStr("This seat is locked", "यह सीट लॉक है"))
+                                else -> Unit
+                            }
+                        }
+                        is SeatTransactionOutcome.Failed -> {
                             onSeatAlert(outcome.message)
+                        }
                         SeatTransactionOutcome.Success -> Unit
                     }
                 }

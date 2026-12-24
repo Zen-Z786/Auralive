@@ -180,13 +180,10 @@ private fun EntryMp4Player(
     LaunchedEffect(sourceUrl) {
         val cached = withContext(Dispatchers.IO) {
             RoomEntryVideoPrefetcher.cachedPath(context, sourceUrl)
-                ?: run {
-                    RoomEntryVideoPrefetcher.prefetch(context, sourceUrl)
-                    null
-                }
+                ?: RoomEntryVideoPrefetcher.downloadNow(context, sourceUrl)
         }
         resolvedSource = cached
-        Log.d(TAG, "Entry source resolved: cached=${cached != null}, url=$sourceUrl")
+        Log.d(TAG, "Entry source resolved: local=${cached != null}, url=$sourceUrl")
     }
 
     DisposableEffect(Unit) {
@@ -291,10 +288,11 @@ private fun startEntryPlayback(
         }
         if (localPath != null) {
             mp.setDataSource(localPath)
-            Log.d(TAG, "Playing cached entry video: $localPath")
+            Log.d(TAG, "Playing local entry video: $localPath")
         } else {
-            mp.setDataSource(ctx, Uri.parse(sourceUrl))
-            Log.d(TAG, "Playing remote entry video: $sourceUrl")
+            onError("Video download failed (HTTP/403 or network). Check R2 file access.")
+            onPlayerReady(mp)
+            return
         }
         onPlayerReady(mp)
         mp.prepareAsync()
