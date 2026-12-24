@@ -287,7 +287,7 @@ class RoomController(
         val context = appContext ?: return
         presenceHeartbeatJob = scope.launch {
             while (isActive) {
-                delay(90_000L)
+                delay(300_000L) // 5 minutes, only while inside the room
                 val current = _session.value ?: break
                 if (current.room.id != roomId || observingRoomId != roomId) break
                 if (myNetworkId.isBlank()) break
@@ -430,8 +430,10 @@ class RoomController(
                             )
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
                             var retryOutcome = outcome
-                            for (attempt in 1..3) {
-                                kotlinx.coroutines.delay(1500L * attempt)
+                            // Exponential backoff: no rapid retry storm on quota exhaustion.
+                            for (attempt in 1..2) {
+                                if (!com.auralive.app.data.QuotaGuard.shouldAttempt()) break
+                                kotlinx.coroutines.delay(10_000L * attempt)
                                 retryOutcome = FirebaseRoomRepository.sitOnSeatTransaction(
                                     context = appContext,
                                     roomId = current.room.id,
@@ -441,7 +443,13 @@ class RoomController(
                                     isOwnerOrAdmin = isModOrOwner,
                                     previousSeatNumber = prevSeatNumber
                                 )
-                                if (retryOutcome is SeatTransactionOutcome.Success) break
+                                if (retryOutcome is SeatTransactionOutcome.Success) {
+                                    com.auralive.app.data.QuotaGuard.recordSuccess()
+                                    break
+                                }
+                                com.auralive.app.data.QuotaGuard.recordFailure(
+                                    IllegalStateException((retryOutcome as? SeatTransactionOutcome.Failed)?.message)
+                                )
                             }
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
                             if (retryOutcome !is SeatTransactionOutcome.Success) {
@@ -1523,34 +1531,16 @@ class RoomController(
         val localMeSeat = current.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
         val remoteMeSeatEntry = snapshot.seatOccupants.entries.firstOrNull { it.value.userId == netId }
 
+        // IMPORTANT: Never write Firestore from a snapshot listener. That creates a
+        // write -> snapshot -> write loop and burns quota. Here we only reconcile local
+        // UI/Agora state; all Firestore writes happen exclusively from user actions.
         if (!preserveLocalOptimistic) {
             if (localMeSeat == null && remoteMeSeatEntry != null) {
                 voiceEngine.setBroadcasterRole(true)
                 voiceEngine.setMicEnabled(false)
-                if (appContext != null) {
-                    val occ = remoteMeSeatEntry.value.copy(userId = LOCAL_USER_ID)
-                    scope.launch {
-                        FirebaseRoomRepository.writeSeatOccupant(
-                            context = appContext,
-                            roomId = current.room.id,
-                            seatNumber = remoteMeSeatEntry.key,
-                            occupant = occ,
-                            networkUserId = netId
-                        )
-                    }
-                }
             } else if (localMeSeat != null && remoteMeSeatEntry == null) {
                 voiceEngine.setMicEnabled(false)
                 voiceEngine.setBroadcasterRole(false)
-                if (appContext != null) {
-                    scope.launch {
-                        FirebaseRoomRepository.clearSeatOccupant(
-                            context = appContext,
-                            roomId = current.room.id,
-                            seatNumber = localMeSeat.seatNumber
-                        )
-                    }
-                }
             } else if (remoteMeSeatEntry != null && remoteMeSeatEntry.value.isMutedByMod &&
                 localMeSeat?.occupant?.isMicOn == true
             ) {
