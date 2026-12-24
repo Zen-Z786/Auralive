@@ -40,10 +40,8 @@ object QuotaGuard {
         val jitter = Random.nextLong(0, 3000L)
         nextAllowedAt = System.currentTimeMillis() + (base + jitter).coerceAtMost(300_000L)
         _isThrottled.value = true
-        _statusMessage.value = appStr(
-            "Server se abhi jud nahi pa raha (quota / network). Thodi der baad dobara koshish hogi.",
-            "सर्वर से अभी जुड़ नहीं पा रहा (कोटा / नेटवर्क)। कुछ देर बाद दोबारा कोशिश होगी।"
-        )
+        _statusMessage.value =
+            "Server se abhi jud nahi pa raha (quota / network). Thodi der baad dobara koshish hogi."
         return true
     }
 
