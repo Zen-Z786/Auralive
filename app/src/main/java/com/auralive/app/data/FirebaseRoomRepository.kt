@@ -129,7 +129,7 @@ class LiveRoomObserverHandle(
     val registrations: List<ListenerRegistration>,
     val rtdbPresenceListener: ValueEventListener?,
     val emitHandler: Handler?,
-    val emitRunnable: Runnable?
+    val emitRunnable: Runnable
 )
 
 class LeaderboardObserverHandle(
