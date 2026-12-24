@@ -51,15 +51,13 @@ import kotlinx.coroutines.delay
 private const val EMOJI_PLAY_WINDOW_MS = 3500L
 
 @Composable
-private fun rememberLottieFile(path: String): com.airbnb.lottie.compose.LottieComposition? {
-    val ctx = LocalContext.current
+private fun rememberLottieFile(path: String): com.airbnb.lottie.LottieComposition? {
     return remember(path) {
         try {
             val json = java.io.File(path).readText()
-            var result: com.airbnb.lottie.compose.LottieComposition? = null
+            @Suppress("UNCHECKED_CAST")
             com.airbnb.lottie.LottieCompositionFactory.fromJsonStringSync(json, null)
-                ?.value?.let { result = it }
-            result
+                ?.value as? com.airbnb.lottie.LottieComposition
         } catch (e: Exception) {
             android.util.Log.e("RoomEmojiEffects", "Lottie parse failed: $path", e)
             null

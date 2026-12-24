@@ -61,12 +61,17 @@ object AuraSignalingManager {
 
     private val eventListener = object : RtmEventListener {
         override fun onMessageEvent(event: MessageEvent) {
-            val raw = event.message.data ?: return
+            val data = event.message.data ?: return
+            val raw = when (data) {
+                is String -> data
+                is ByteArray -> String(data, Charsets.UTF_8)
+                else -> data.toString()
+            }
             try {
                 val json = JSONObject(raw)
                 val type = json.optString("type")
                 val eventId = json.optString("eventId")
-                val publisher = json.optString("senderUid", event.publisherId ?: "")
+                val publisher = json.optString("senderUid", event.publisherId.orEmpty())
                 Log.d(TAG, "onMessageEvent type=$type eventId=$eventId publisher=$publisher channel=${event.channelName}")
                 _incomingEvents.value = SignalEvent(type, json, publisher, eventId)
             } catch (e: Exception) {
@@ -75,13 +80,13 @@ object AuraSignalingManager {
         }
 
         override fun onLinkStateEvent(event: LinkStateEvent) {
-            val state = event.currentState?.name ?: "UNKNOWN"
-            val reason = event.reason?.name ?: "UNKNOWN"
+            val state = event.currentState?.toString() ?: "UNKNOWN"
+            val reason = event.reason ?: "UNKNOWN"
             Log.d(TAG, "onLinkStateEvent state=$state reason=$reason")
-            _isConnected.value = state.equals("CONNECTED", true)
-            if (state.equals("FAILED", true) || state.equals("DISCONNECTED", true)) {
+            _isConnected.value = state.contains("CONNECTED", true) && !state.contains("DISCONNECTED", true)
+            if (state.contains("FAILED", true) || state.contains("DISCONNECTED", true)) {
                 _statusMessage.value = "Live khabar nahi jud rahi ($reason)"
-            } else if (state.equals("CONNECTED", true)) {
+            } else if (state.contains("CONNECTED", true)) {
                 _statusMessage.value = null
             }
         }
@@ -183,8 +188,9 @@ object AuraSignalingManager {
         try {
             rtm.logout(object : ResultCallback<Void?> {
                 override fun onSuccess(responseInfo: Void?) = Unit
-                override fun onFailure(errorInfo: ErrorInfo) =
+                override fun onFailure(errorInfo: ErrorInfo) {
                     Log.w(TAG, "RTM logout error: $errorInfo")
+                }
             })
             rtm.release()
         } catch (e: Exception) {
