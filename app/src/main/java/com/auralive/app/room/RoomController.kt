@@ -474,10 +474,10 @@ class RoomController(
                                 else -> Unit
                             }
                         }
-                        is SeatTransactionOutcome.Failed -> {
-                            onSeatAlert(outcome.message)
+                        else -> {
+                            val failed = outcome as? SeatTransactionOutcome.Failed
+                            if (failed != null) onSeatAlert(failed.message)
                         }
-                        SeatTransactionOutcome.Success -> Unit
                     }
                 }
             }
