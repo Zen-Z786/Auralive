@@ -190,7 +190,7 @@ object CloudflareR2Uploader {
 
     private const val CACHE_TTL_MS = 60_000L
 
-    private data class CachedHttpResult<T>(
+    private data class CachedHttpResult<out T : Any>(
         val value: T,
         val etag: String?,
         val fetchedAtMs: Long
