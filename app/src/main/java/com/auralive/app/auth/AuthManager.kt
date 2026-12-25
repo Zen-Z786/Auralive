@@ -278,6 +278,7 @@ object AuthManager {
             )
         }
         ensureAuthListener(context)
+        Log.d(TAG, "handleGoogleSignInResult: resultCode=$resultCode hasData=${data != null}")
         if (data == null && resultCode != Activity.RESULT_OK) {
             Log.w(TAG, "GoogleSignIn cancelled by user (resultCode=$resultCode, data=null)")
             return AuthResultState.Cancelled(

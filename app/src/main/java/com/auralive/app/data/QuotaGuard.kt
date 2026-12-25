@@ -49,6 +49,12 @@ object QuotaGuard {
         }
     }
 
+    fun showNotice(message: String) {
+        if (message.isNotBlank()) {
+            _statusMessage.value = message
+        }
+    }
+
     fun dismissBanner() {
         _statusMessage.value = null
     }

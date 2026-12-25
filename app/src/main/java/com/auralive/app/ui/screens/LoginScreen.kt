@@ -151,12 +151,16 @@ fun LoginScreen(
         }
     }
 
+    var isHandlingGoogleResult by remember { mutableStateOf(false) }
+
     val googleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { activityResult ->
+        if (isHandlingGoogleResult) return@rememberLauncherForActivityResult
+        isHandlingGoogleResult = true
+        isSigningIn = true
+        activeAuthMethod = "google"
         coroutineScope.launch(Dispatchers.Main.immediate) {
-            isSigningIn = true
-            activeAuthMethod = "google"
             try {
                 val result = AuthManager.handleGoogleSignInResult(
                     context = context,
@@ -171,6 +175,7 @@ fun LoginScreen(
                     ?: runtimeStr("Google sign-in failed. Please try again.", "गूगल लॉगिन विफल हो गया, दोबारा प्रयास करें")
                 showErrorFeedback(msg)
             } finally {
+                isHandlingGoogleResult = false
                 isSigningIn = false
                 activeAuthMethod = null
             }

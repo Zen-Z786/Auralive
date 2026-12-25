@@ -275,14 +275,19 @@ fun AuraNavGraph(
     var resourcesDestroyed by remember { mutableStateOf(false) }
     var isClosingActiveRoom by remember { mutableStateOf(false) }
 
+    fun performNavigateHome() {
+        authNavInFlightOrDone = true
+        if (navController.currentDestination?.route == Screen.Login.route) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
     fun navigateHomeFromLoginIfReady() {
         if (authNavInFlightOrDone) return
-        if (navController.currentDestination?.route != Screen.Login.route) return
-        authNavInFlightOrDone = true
-        navController.navigate(Screen.Home.route) {
-            popUpTo(0) { inclusive = true }
-            launchSingleTop = true
-        }
+        performNavigateHome()
     }
 
     val authState by AuthManager.authState.collectAsState()
@@ -1855,12 +1860,69 @@ fun AuraNavGraph(
                             val fbUser = fbResult.getOrNull()
                             when {
                                 fbUser == null -> {
-                                    authNavInFlightOrDone = false
-                                    fbResult.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
-                                        ?: runtimeStr(
-                                            "Could not connect to Firestore. Enable Firestore & check rules.",
-                                            "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
+                                    val fbErr = fbResult.exceptionOrNull()
+                                    val errDetail = generateSequence(fbErr) { it.cause }
+                                        .mapNotNull { it.message }
+                                        .joinToString(" ")
+                                    val fsCode = (fbErr as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                                        ?: (fbErr?.cause as? com.google.firebase.firestore.FirebaseFirestoreException)?.code
+                                    val isQuotaOrNetwork = fsCode == com.google.firebase.firestore.FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED ||
+                                        fsCode == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE ||
+                                        fsCode == com.google.firebase.firestore.FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ||
+                                        errDetail.contains("RESOURCE_EXHAUSTED", true) ||
+                                        errDetail.contains("quota", true) ||
+                                        errDetail.contains("UNAVAILABLE", true) ||
+                                        errDetail.contains("DEADLINE_EXCEEDED", true) ||
+                                        errDetail.contains("timed out", true) ||
+                                        errDetail.contains("network", true) ||
+                                        errDetail.contains("offline", true) ||
+                                        errDetail.contains("Unable to resolve host", true)
+                                    val cached = userPreferences.getCachedAccountProfile(email, authUid)
+                                    if (isQuotaOrNetwork && (cached != null || method == "google" || !isNewUser)) {
+                                        val offlineName = cached?.name?.ifBlank { null }
+                                            ?: displayName.ifBlank { null }
+                                            ?: email.substringBefore("@").ifBlank { "Aura User" }
+                                        val offlineUid = cached?.uid?.ifBlank { null }
+                                        val offlineCountry = cached?.country?.ifBlank { null }
+                                            ?: FirebaseRoomRepository.detectDeviceCountry(context)
+                                        val offlineAvatar = cached?.avatarUrl?.ifBlank { null } ?: authPhotoUrl
+                                        val offlineRoomId = cached?.myRoomId?.ifBlank { null }
+                                            ?: offlineUid?.let { FirebaseRoomRepository.computeRoomIdForUidString(it) }
+                                        userPreferences.saveProfile(
+                                            email = email,
+                                            loginMethod = method,
+                                            name = offlineName,
+                                            bio = cached?.bio.orEmpty(),
+                                            interests = emptySet(),
+                                            avatarIndex = cached?.avatarIndex ?: 0,
+                                            avatarUrl = offlineAvatar,
+                                            existingUid = offlineUid,
+                                            cacheKeyAuthUid = authUid,
+                                            country = offlineCountry,
+                                            myRoomId = offlineRoomId
                                         )
+                                        val cachedFrame = cached?.equippedFrameId
+                                        if (!cachedFrame.isNullOrBlank()) {
+                                            userPreferences.equipFrameById(cachedFrame)
+                                        }
+                                        com.auralive.app.data.QuotaGuard.showNotice(
+                                            runtimeStr(
+                                                "Signed in with cached/offline profile (server quota or network issue). Sync will resume automatically.",
+                                                "ऑफ़लाइन/कैश्ड प्रोफ़ाइल से लॉगिन हुआ (सर्वर कोटा या नेटवर्क समस्या)। सिंक अपने आप होगा।"
+                                            )
+                                        )
+                                        withContext(Dispatchers.Main.immediate) {
+                                            performNavigateHome()
+                                        }
+                                        null
+                                    } else {
+                                        authNavInFlightOrDone = false
+                                        fbErr?.localizedMessage?.takeIf { it.isNotBlank() }
+                                            ?: runtimeStr(
+                                                "Could not connect to Firestore. Enable Firestore & check rules.",
+                                                "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
+                                            )
+                                    }
                                 }
                                 fbUser.isBanned -> {
                                     authNavInFlightOrDone = false
@@ -1905,22 +1967,23 @@ fun AuraNavGraph(
                                             userPreferences.equipFrameById(resolvedFrameId)
                                         }
                                         coroutineScope.launch {
-                                            FirebaseRoomRepository.saveUserProfile(
-                                                context = context,
-                                                ownerUid = resolvedUid,
-                                                name = resolvedName,
-                                                avatarUrl = resolvedAvatarUrl,
-                                                equippedFrameId = resolvedFrameId
-                                            )
-                                            AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
-                                        }
-                                        withContext(Dispatchers.Main.immediate) {
-                                            if (navController.currentDestination?.route == Screen.Login.route) {
-                                                navController.navigate(Screen.Home.route) {
-                                                    popUpTo(0) { inclusive = true }
-                                                    launchSingleTop = true
+                                            if (resolvedName != fbUser.name || resolvedAvatarUrl != fbUser.avatarUrl) {
+                                                runCatching {
+                                                    FirebaseRoomRepository.saveUserProfile(
+                                                        context = context,
+                                                        ownerUid = resolvedUid,
+                                                        name = resolvedName,
+                                                        avatarUrl = resolvedAvatarUrl,
+                                                        equippedFrameId = resolvedFrameId
+                                                    )
                                                 }
                                             }
+                                            runCatching {
+                                                AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
+                                            }
+                                        }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            performNavigateHome()
                                         }
                                     } else {
                                         withContext(Dispatchers.Main.immediate) {
