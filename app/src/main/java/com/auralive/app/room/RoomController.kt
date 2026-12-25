@@ -460,24 +460,27 @@ class RoomController(
                     isOwnerOrAdmin = isModOrOwner,
                     previousSeatNumber = prevSeatNumber
                 )
-                if (outcome !is SeatTransactionOutcome.Success) {
+                if (outcome is SeatTransactionOutcome.Success) {
+                    com.auralive.app.data.QuotaGuard.recordSuccess()
+                } else {
                     val isQuotaOrTransient = outcome is SeatTransactionOutcome.Failed &&
                         (outcome.message.contains("RESOURCE_EXHAUSTED", true) ||
                             outcome.message.contains("quota", true) ||
                             outcome.message.contains("UNAVAILABLE", true) ||
+                            outcome.message.contains("ABORTED", true) ||
                             outcome.message.contains("DEADLINE_EXCEEDED", true) ||
                             outcome.message.contains("network", true))
                     when {
                         isQuotaOrTransient -> {
                             android.util.Log.w(
                                 "AuraSeat",
-                                "Seat write transient/quota failure, keeping Signaling seat & retrying: ${outcome.message}"
+                                "Seat write transient/quota failure, retrying fast: ${outcome.message}"
                             )
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
-                            var retryOutcome = outcome
-                            for (attempt in 1..2) {
-                                if (!com.auralive.app.data.QuotaGuard.shouldAttempt()) break
-                                kotlinx.coroutines.delay(10_000L * attempt)
+                            var retryOutcome: SeatTransactionOutcome = outcome
+                            val retryDelays = longArrayOf(700L, 1800L)
+                            for (waitMs in retryDelays) {
+                                kotlinx.coroutines.delay(waitMs)
                                 retryOutcome = FirebaseRoomRepository.sitOnSeatTransaction(
                                     context = appContext,
                                     roomId = current.room.id,
@@ -491,21 +494,21 @@ class RoomController(
                                     com.auralive.app.data.QuotaGuard.recordSuccess()
                                     break
                                 }
+                            }
+                            if (retryOutcome is SeatTransactionOutcome.Failed) {
+                                // Direct offline-capable set so Firestore syncs without transaction aborts.
+                                FirebaseRoomRepository.writeSeatOccupant(
+                                    context = appContext,
+                                    roomId = current.room.id,
+                                    seatNumber = seatNumber,
+                                    occupant = updatedOccupant,
+                                    networkUserId = myNetworkId
+                                )
                                 com.auralive.app.data.QuotaGuard.recordFailure(
-                                    IllegalStateException((retryOutcome as? SeatTransactionOutcome.Failed)?.message)
+                                    IllegalStateException(retryOutcome.message)
                                 )
                             }
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
-                            if (retryOutcome !is SeatTransactionOutcome.Success &&
-                                !com.auralive.app.audio.AuraSignalingManager.isConnected.value
-                            ) {
-                                onSeatAlert(
-                                    runtimeStr(
-                                        "Seat kept locally (cloud busy). Try again shortly.",
-                                        "सीट सेव नहीं हो पाई (सर्वर व्यस्त), कुछ देर बाद कोशिश करें।"
-                                    )
-                                )
-                            }
                         }
                         outcome is SeatTransactionOutcome.SeatFull ||
                             outcome is SeatTransactionOutcome.SeatLocked -> {

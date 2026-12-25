@@ -27,18 +27,19 @@ object QuotaGuard {
         return true
     }
 
-    /** Call when a Firestore operation fails. Returns true if this was a quota/network error. */
+    /** Call when a Firestore operation fails. Returns true only on true quota exhaustion. */
     fun recordFailure(error: Throwable?): Boolean {
         val msg = error?.message.orEmpty()
-        val isQuota = msg.contains("RESOURCE_EXHAUSTED", true) ||
-            msg.contains("quota", true) ||
-            msg.contains("UNAVAILABLE", true) ||
-            msg.contains("DEADLINE_EXCEEDED", true)
-        if (!isQuota) return false
+        val isTrueQuota = msg.contains("RESOURCE_EXHAUSTED", true) ||
+            msg.contains("quota", true)
+        if (!isTrueQuota) {
+            // Transient UNAVAILABLE / ABORTED / DEADLINE_EXCEEDED: allow immediate reconnect.
+            return false
+        }
         attempt += 1
-        val base = (15_000L shl (attempt - 1).coerceAtMost(4)) // 15s, 30s, 60s, 120s, 240s
-        val jitter = Random.nextLong(0, 3000L)
-        nextAllowedAt = System.currentTimeMillis() + (base + jitter).coerceAtMost(300_000L)
+        val base = (3_000L shl (attempt - 1).coerceAtMost(3)) // 3s, 6s, 12s, 24s max
+        val jitter = Random.nextLong(0, 1000L)
+        nextAllowedAt = System.currentTimeMillis() + (base + jitter).coerceAtMost(25_000L)
         _isThrottled.value = true
         _statusMessage.value =
             "Server se abhi jud nahi pa raha (quota / network). Thodi der baad dobara koshish hogi."

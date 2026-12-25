@@ -1392,45 +1392,11 @@ object FirebaseRoomRepository {
 
             val modMap = mutableMapOf<String, RoomModerationState>()
             for (r in parsedRooms) {
-                val roomRef = fs.collection(COL_ROOMS).document(r.id)
-                val blockedDocs = runCatching { roomRef.collection(SUB_BLOCKED).get().await().documents }.getOrDefault(emptyList())
-                val memberDocs = runCatching { roomRef.collection(SUB_MEMBERS).get().await().documents }.getOrDefault(emptyList())
                 val rDoc = roomsDocs.firstOrNull { it.id == r.id }
                 @Suppress("UNCHECKED_CAST")
                 val rawAdmins = (rDoc?.get("adminIds") as? List<String>).orEmpty()
                 val adminIds = rawAdmins.map { fromNetworkParticipantId(it, authUid) }.toSet()
-                val blocked = blockedDocs.map { b ->
-                    RoomParticipant(
-                        userId = fromNetworkParticipantId(b.getString("userId") ?: b.id, authUid),
-                        name = b.getString("name").orEmpty().ifBlank { "User" },
-                        uid = b.getString("uid").orEmpty(),
-                        avatarIndex = (b.getLong("avatarIndex") ?: 0L).toInt(),
-                        avatarUrl = b.getString("avatarUrl").orEmpty(),
-                        role = RoomRole.MEMBER
-                    )
-                }
-                val savedMembers = memberDocs.map { m ->
-                    val roleStr = m.getString("role").orEmpty()
-                    val memberName = m.getString("name").orEmpty().ifBlank { "Member" }
-                    val memberUid = m.getString("uid").orEmpty()
-                    RoomParticipant(
-                        userId = fromNetworkParticipantId(m.getString("userId") ?: m.id, authUid),
-                        name = memberName,
-                        username = m.getString("username").orEmpty()
-                            .ifBlank { deriveUsername("", memberName, memberUid) },
-                        uid = memberUid,
-                        avatarIndex = (m.getLong("avatarIndex") ?: 0L).toInt(),
-                        avatarUrl = m.getString("avatarUrl").orEmpty(),
-                        frameId = m.getString("frameId")?.ifBlank { null },
-                        role = RoomRole.entries.firstOrNull { it.name == roleStr } ?: RoomRole.MEMBER
-                    )
-                }
-                modMap[r.id] = RoomModerationState(
-                    adminIds = adminIds,
-                    blockedUsers = blocked,
-                    joinedMemberIds = savedMembers.map { it.userId }.toSet(),
-                    savedMembers = savedMembers
-                )
+                modMap[r.id] = RoomModerationState(adminIds = adminIds)
             }
 
             QuotaGuard.recordSuccess()
@@ -1480,6 +1446,7 @@ object FirebaseRoomRepository {
             }
             val regRooms = baseQuery.limit(60).addSnapshotListener { snap, _ ->
                 if (snap != null) {
+                    QuotaGuard.recordSuccess()
                     latestRoomDocs = snap.documents
                     emit()
                 }
@@ -1807,6 +1774,7 @@ object FirebaseRoomRepository {
                     SetOptions.merge()
                 )
             }.await()
+            QuotaGuard.recordSuccess()
             SeatTransactionOutcome.Success
         } catch (e: Exception) {
             when {
@@ -1814,6 +1782,8 @@ object FirebaseRoomRepository {
                 e.message == "SEAT_LOCKED" -> SeatTransactionOutcome.SeatLocked
                 e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ->
                     SeatTransactionOutcome.Failed("Permission denied")
+                e is FirebaseFirestoreException ->
+                    SeatTransactionOutcome.Failed("${e.code.name}: ${e.message ?: "Could not take seat"}")
                 else -> SeatTransactionOutcome.Failed(e.message ?: "Could not take seat")
             }
         }
@@ -2337,34 +2307,7 @@ object FirebaseRoomRepository {
                 }
             }
 
-            regs += roomRef.collection(SUB_GIFT_BANNERS).addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    giftBanners = snap.documents.mapNotNull { d ->
-                        val createdAt = d.getLong("createdAt") ?: return@mapNotNull null
-                        RoomGiftBannerEvent(
-                            id = d.getString("id") ?: d.id,
-                            roomId = roomId,
-                            senderName = d.getString("senderName").orEmpty().ifBlank { "User" },
-                            senderPhotoUrl = d.getString("senderPhoto").orEmpty(),
-                            senderAvatarIndex = (d.getLong("senderAvatarIndex") ?: 0L).toInt(),
-                            senderFrameId = d.getString("senderFrameId")?.ifBlank { null },
-                            senderVipLevel = (d.getLong("senderVipLevel") ?: 0L).toInt(),
-                            senderWealthLevel = (d.getLong("senderWealthLevel") ?: 1L).toInt().coerceAtLeast(1),
-                            senderUsername = d.getString("senderUsername").orEmpty(),
-                            giftName = d.getString("giftName").orEmpty(),
-                            giftEmoji = d.getString("giftEmoji").orEmpty(),
-                            giftIconUrl = d.getString("giftIconUrl")?.ifBlank { null },
-                            recipientName = d.getString("recipientName").orEmpty(),
-                            count = (d.getLong("count") ?: 1L).toInt().coerceAtLeast(1),
-                            giftPattiUrl = d.getString("giftPattiUrl")?.ifBlank { null },
-                            createdAt = createdAt
-                        )
-                    }.sortedBy { it.createdAt }.takeLast(40)
-                    emit()
-                }
-            }
-
-            // Entry events are delivered through Agora Signaling, not Firestore.
+            // Gift banners and entry events are delivered through Agora Signaling, not Firestore.
 
             return LiveRoomObserverHandle(roomId, regs, null, emitHandler, emitRunnable)
         } catch (_: Exception) {
