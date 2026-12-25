@@ -2309,8 +2309,11 @@ private fun RoomMicSeatItem(
     Column(
         modifier = Modifier
             .width(itemWidth)
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
             .padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -2340,7 +2343,7 @@ private fun RoomMicSeatItem(
                     photoBorderWidth = 1.5.dp,
                     photoBorderColor = Color.White.copy(alpha = 0.85f),
                     avatarUrl = occupant.avatarUrl,
-                    photoScale = if (frameAssetName.isNullOrBlank()) 0.92f else 0.63f
+                    photoScale = avatarBoxSize.value / frameBoxSize.value
                 )
 
                 if (occupant.role == RoomRole.ADMIN) {
