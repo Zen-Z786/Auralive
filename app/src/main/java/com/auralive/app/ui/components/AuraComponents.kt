@@ -1,9 +1,11 @@
 package com.auralive.app.ui.components
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +50,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +66,9 @@ import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOnlineGreen
 import com.auralive.app.ui.theme.AuraOrange
@@ -641,10 +649,19 @@ fun ShopItemVisualPreview(
             }
             com.auralive.app.data.ShopCategory.ENTRY -> {
                 val asset = frameAssetName?.trim().orEmpty()
+                val context = LocalContext.current
                 var playingEntry by remember(asset) { mutableStateOf(false) }
                 if (asset.isNotEmpty()) {
                     val isMp4 = asset.endsWith(".mp4", ignoreCase = true) ||
-                        asset.endsWith(".webm", ignoreCase = true)
+                        asset.endsWith(".webm", ignoreCase = true) ||
+                        asset.endsWith(".m4v", ignoreCase = true)
+                    val isSvga = asset.endsWith(".svga", ignoreCase = true)
+                    var resolvedLocalPath by remember(asset) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(asset, isMp4) {
+                        if (isMp4) {
+                            resolvedLocalPath = RoomEntryVideoPrefetcher.cachedPath(context, asset)
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(92.dp)
@@ -655,26 +672,57 @@ fun ShopItemVisualPreview(
                         if (playingEntry) {
                             if (isMp4) {
                                 Mp4GiftTexturePlayer(
-                                    mp4Source = asset,
+                                    mp4Source = resolvedLocalPath ?: asset,
                                     fallbackEmoji = emoji,
                                     modifier = Modifier.fillMaxSize(),
                                     onFinished = { playingEntry = false }
                                 )
-                            } else {
+                            } else if (isSvga) {
                                 SvgaFrameView(
                                     svgaSource = asset,
                                     loops = 1,
                                     onFinished = { playingEntry = false },
                                     modifier = Modifier.fillMaxSize()
                                 )
+                            } else {
+                                AsyncImage(
+                                    model = asset,
+                                    contentDescription = previewLabel,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
                             }
                         } else {
-                            Text(text = emoji, fontSize = 34.sp)
+                            when {
+                                isMp4 -> {
+                                    EntryVideoThumbImage(
+                                        videoUrl = asset,
+                                        fallbackEmoji = emoji,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                isSvga -> {
+                                    SvgaStaticIcon(
+                                        svgaSource = asset,
+                                        fallbackEmoji = emoji,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                                else -> {
+                                    AsyncImage(
+                                        model = asset,
+                                        contentDescription = previewLabel,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.BottomEnd)
+                                    .padding(4.dp)
                                     .size(22.dp)
-                                    .background(Color.Black.copy(alpha = 0.55f), androidx.compose.foundation.shape.CircleShape),
+                                    .background(Color.Black.copy(alpha = 0.6f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 androidx.compose.material3.Icon(
@@ -818,5 +866,65 @@ fun ShopItemVisualPreview(
                 }
             }
         }
+    }
+}
+
+private val entryThumbCache = ConcurrentHashMap<String, ImageBitmap>()
+
+@Composable
+private fun EntryVideoThumbImage(
+    videoUrl: String,
+    fallbackEmoji: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val cleanUrl = videoUrl.trim()
+    var thumb by remember(cleanUrl) { mutableStateOf(entryThumbCache[cleanUrl]) }
+
+    LaunchedEffect(cleanUrl) {
+        if (thumb == null && cleanUrl.isNotEmpty()) {
+            val loaded = withContext(Dispatchers.IO) {
+                var retriever: MediaMetadataRetriever? = null
+                try {
+                    val localPath = RoomEntryVideoPrefetcher.cachedPath(context, cleanUrl)
+                        ?: RoomEntryVideoPrefetcher.downloadNow(context, cleanUrl)
+                    retriever = MediaMetadataRetriever()
+                    if (localPath != null) {
+                        retriever.setDataSource(localPath)
+                    } else {
+                        retriever.setDataSource(
+                            cleanUrl,
+                            mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) AuraLive/1.0")
+                        )
+                    }
+                    val bmp = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    bmp?.asImageBitmap()
+                } catch (_: Throwable) {
+                    null
+                } finally {
+                    try {
+                        retriever?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            if (loaded != null) {
+                entryThumbCache[cleanUrl] = loaded
+                thumb = loaded
+            }
+        }
+    }
+
+    val ready = thumb
+    if (ready != null) {
+        Image(
+            bitmap = ready,
+            contentDescription = "Entry preview",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
+    } else {
+        Text(text = fallbackEmoji, fontSize = 34.sp)
     }
 }
