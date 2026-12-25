@@ -17,7 +17,9 @@ import com.auralive.app.data.SeatTransactionOutcome
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.runtimeStr
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -384,28 +386,11 @@ class RoomController(
         val closingRoomId = observingRoomId ?: currentSession?.room?.id
         val mySeatedNum = currentSession?.seatNumberOf(LOCAL_USER_ID)
         val mySeatOcc = mySeatedNum?.let { n -> currentSession.seats.firstOrNull { it.seatNumber == n }?.occupant }
-        if (closingRoomId != null && mySeatedNum != null && mySeatOcc != null) {
-            broadcastSeatState(
-                roomId = closingRoomId,
-                action = "leave",
-                seatNumber = mySeatedNum,
-                participant = mySeatOcc
-            )
-        }
         val netId = myNetworkId
-        if (appContext != null && closingRoomId != null) {
-            FirebaseRoomRepository.removeLiveRoomObserver(appContext, liveRoomListener)
-            if (netId.isNotBlank()) {
-                scope.launch {
-                    FirebaseRoomRepository.leaveRoomPresence(
-                        context = appContext,
-                        roomId = closingRoomId,
-                        networkId = netId,
-                        seatedNumber = mySeatedNum
-                    )
-                }
-            }
-        }
+        val listenerToRemove = liveRoomListener
+        val ctx = appContext
+
+        // Clear UI & local state immediately so navigation back to HomeScreen never stalls.
         liveRoomListener = null
         observingRoomId = null
         knownRemotePresenceIds = null
@@ -413,8 +398,34 @@ class RoomController(
         signalSeatOccupantsBySeat = emptyMap()
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = null
-        voiceEngine.leaveChannel()
         _session.value = null
+
+        scope.launch(Dispatchers.IO + NonCancellable) {
+            if (closingRoomId != null && mySeatedNum != null && mySeatOcc != null) {
+                runCatching {
+                    broadcastSeatState(
+                        roomId = closingRoomId,
+                        action = "leave",
+                        seatNumber = mySeatedNum,
+                        participant = mySeatOcc
+                    )
+                }
+            }
+            if (ctx != null && listenerToRemove != null) {
+                FirebaseRoomRepository.removeLiveRoomObserver(ctx, listenerToRemove)
+            }
+            runCatching { voiceEngine.leaveChannel() }
+            if (ctx != null && closingRoomId != null && netId.isNotBlank()) {
+                runCatching {
+                    FirebaseRoomRepository.leaveRoomPresence(
+                        context = ctx,
+                        roomId = closingRoomId,
+                        networkId = netId,
+                        seatedNumber = mySeatedNum
+                    )
+                }
+            }
+        }
     }
 
     fun disposeListeners() {

@@ -13,6 +13,7 @@ import io.agora.rtm.RtmEventListener
 import io.agora.rtm.SubscribeOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -62,6 +63,8 @@ object AuraSignalingManager {
         onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val events: SharedFlow<SignalEvent> = _events.asSharedFlow()
+
+    private val rtmCleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var rtmClient: RtmClient? = null
     private var loggedInUserId: String = ""
@@ -230,23 +233,26 @@ object AuraSignalingManager {
     }
 
     fun disconnect() {
-        val rtm = rtmClient ?: return
-        try {
-            rtm.logout(object : ResultCallback<Void?> {
-                override fun onSuccess(responseInfo: Void?) = Unit
-                override fun onFailure(errorInfo: ErrorInfo) {
-                    Log.w(TAG, "RTM logout error: $errorInfo")
-                }
-            })
-            rtm.release()
-        } catch (e: Exception) {
-            Log.w(TAG, "RTM release error", e)
-        }
+        val rtm = rtmClient
         rtmClient = null
         loggedInUserId = ""
         subscribedChannel = ""
         _connectedChannel.value = ""
         _isConnected.value = false
+        if (rtm == null) return
+        rtmCleanupScope.launch {
+            try {
+                rtm.logout(object : ResultCallback<Void?> {
+                    override fun onSuccess(responseInfo: Void?) = Unit
+                    override fun onFailure(errorInfo: ErrorInfo) {
+                        Log.w(TAG, "RTM logout error: $errorInfo")
+                    }
+                })
+                rtm.release()
+            } catch (e: Exception) {
+                Log.w(TAG, "RTM release error", e)
+            }
+        }
     }
 
     private suspend fun fetchRtmToken(userId: String): String? = withContext(Dispatchers.IO) {

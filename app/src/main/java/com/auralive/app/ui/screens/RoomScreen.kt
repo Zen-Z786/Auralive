@@ -207,8 +207,11 @@ import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
@@ -3226,6 +3229,7 @@ private fun RoomWallpaperSheet(
 }
 
 private val videoWallpaperThumbCache = ConcurrentHashMap<String, ImageBitmap>()
+private val videoReleaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 @Composable
 fun RoomVideoWallpaperBackdrop(
@@ -3246,27 +3250,36 @@ fun RoomVideoWallpaperBackdrop(
         key(cleanUrl) {
             var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
             var activeSurface by remember { mutableStateOf<Surface?>(null) }
+            var isDisposed by remember { mutableStateOf(false) }
 
-            fun releasePlayerAndSurface() {
-                try {
-                    playerRef?.stop()
-                } catch (_: Throwable) {
-                }
-                try {
-                    playerRef?.release()
-                } catch (_: Throwable) {
-                }
+            fun releasePlayerAndSurfaceAsync() {
+                val mp = playerRef
+                val surface = activeSurface
                 playerRef = null
-                try {
-                    activeSurface?.release()
-                } catch (_: Throwable) {
-                }
                 activeSurface = null
+                isVideoReady = false
+                if (mp == null && surface == null) return
+                videoReleaseScope.launch {
+                    try {
+                        mp?.stop()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        mp?.release()
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        surface?.release()
+                    } catch (_: Throwable) {
+                    }
+                }
             }
 
             DisposableEffect(cleanUrl) {
+                isDisposed = false
                 onDispose {
-                    releasePlayerAndSurface()
+                    isDisposed = true
+                    releasePlayerAndSurfaceAsync()
                 }
             }
 
@@ -3292,8 +3305,9 @@ fun RoomVideoWallpaperBackdrop(
 
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                if (isDisposed) return
                                 try {
-                                    releasePlayerAndSurface()
+                                    releasePlayerAndSurfaceAsync()
                                     val mp = MediaPlayer()
                                     playerRef = mp
                                     val surface = Surface(st)
@@ -3314,11 +3328,19 @@ fun RoomVideoWallpaperBackdrop(
                                         mp.setDataSource(ctx, Uri.parse(cleanUrl))
                                     }
                                     mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                        if (isDisposed) return@setOnVideoSizeChangedListener
                                         videoWidth = vw
                                         videoHeight = vh
                                         applyCenterCrop(width, height)
                                     }
                                     mp.setOnPreparedListener { readyMp ->
+                                        if (isDisposed || playerRef !== readyMp) {
+                                            videoReleaseScope.launch {
+                                                try { readyMp.stop() } catch (_: Throwable) {}
+                                                try { readyMp.release() } catch (_: Throwable) {}
+                                            }
+                                            return@setOnPreparedListener
+                                        }
                                         if (!withAudio) readyMp.setVolume(0f, 0f)
                                         videoWidth = readyMp.videoWidth
                                         videoHeight = readyMp.videoHeight
@@ -3328,17 +3350,17 @@ fun RoomVideoWallpaperBackdrop(
                                     }
                                     mp.setOnCompletionListener {
                                         isVideoReady = false
-                                        onFinished?.invoke()
+                                        if (!isDisposed) onFinished?.invoke()
                                     }
                                     mp.setOnErrorListener { _, what, extra ->
                                         isVideoReady = false
-                                        onError?.invoke("MediaPlayer error what=$what extra=$extra")
+                                        if (!isDisposed) onError?.invoke("MediaPlayer error what=$what extra=$extra")
                                         true
                                     }
                                     mp.prepareAsync()
                                 } catch (e: Throwable) {
                                     isVideoReady = false
-                                    onError?.invoke(e.message ?: "Video setup failed")
+                                    if (!isDisposed) onError?.invoke(e.message ?: "Video setup failed")
                                 }
                             }
 
@@ -3347,7 +3369,8 @@ fun RoomVideoWallpaperBackdrop(
                             }
 
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                releasePlayerAndSurface()
+                                isDisposed = true
+                                releasePlayerAndSurfaceAsync()
                                 return true
                             }
 

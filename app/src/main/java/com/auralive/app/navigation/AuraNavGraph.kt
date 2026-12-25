@@ -1428,42 +1428,35 @@ fun AuraNavGraph(
         )
     }
 
+    fun popToHomeSafely() {
+        val popped = navController.popBackStack(Screen.Home.route, inclusive = false) ||
+            navController.popBackStack()
+        if (!popped && navController.currentDestination?.route != Screen.Home.route) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
+
     fun closeActiveRoomCompletely() {
-        val wasInRoom = latestRoute == Screen.Room.route ||
+        val currentRouteNow = navController.currentDestination?.route
+        val isRoomRouteNow = currentRouteNow == Screen.Room.route ||
+            currentRouteNow == Screen.RoomSettings.route ||
+            currentRouteNow == Screen.RoomEdit.route ||
+            currentRouteNow?.startsWith("room/") == true
+        val wasInRoom = isRoomRouteNow ||
+            latestRoute == Screen.Room.route ||
             latestRoute == Screen.RoomSettings.route ||
-            latestRoute == Screen.RoomEdit.route
-        val closingRoomId = activeRoomSession?.room?.id
+            latestRoute == Screen.RoomEdit.route ||
+            latestRoute?.startsWith("room/") == true
+        val sessionSnapshot = roomController.session.value
+        val closingRoomId = activeRoomSession?.room?.id ?: sessionSnapshot?.room?.id
         val myAuthUid = AuthManager.currentAuthUid()
-        persistOwnedRoomModerationOnLeave(roomController.session.value)
-        if (closingRoomId != null &&
+        val shouldStopMusicSignal = closingRoomId != null &&
             (currentSong != null || activeRoomSession?.room?.musicStartedByUid == myAuthUid)
-        ) {
-            publishMusicStateSignal(
-                roomId = closingRoomId,
-                title = "",
-                artist = "",
-                isPlaying = false,
-                startedBy = "",
-                startedByUid = "",
-                startedByNumericUid = "",
-                volume = musicVolume
-            )
-        }
-        val comboToSettle = activeGiftCombo
-        activeGiftCombo = null
-        settleActiveComboNow(comboToSettle)
-        // Pop backstack BEFORE clearing session so Screen.Room does not recompose with a null
-        // session during exit animation.
-        if (wasInRoom && navController.currentDestination?.route?.startsWith("room/") == true) {
-            navController.popBackStack(Screen.Home.route, inclusive = false)
-        }
-        roomController.leaveRoom()
-        AuraSignalingManager.disconnect()
-        lastStateSyncRoomId = ""
-        musicStartedByNumericUid = ""
-        processedGiftEventIds.clear()
-        musicPlayer.stopAndClear()
-        isMusicBarVisible = true
+
+        // Immediately clear overlays/floating UI and pop room route so UI never freezes or flashes black.
         selectedParticipant = null
         selectedEmptySeat = null
         inviteTargetSeatNumber = null
@@ -1477,11 +1470,39 @@ fun AuraNavGraph(
         currentFlyWave = null
         isFlySettling = false
         seatBurstTriggers = emptyMap()
+        val comboToSettle = activeGiftCombo
         activeGiftCombo = null
         activeVipBanner = null
         vipBannerQueue = emptyList()
+        lastStateSyncRoomId = ""
+        musicStartedByNumericUid = ""
+        processedGiftEventIds.clear()
+        isMusicBarVisible = true
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
+
+        if (wasInRoom) {
+            popToHomeSafely()
+        }
+
+        if (shouldStopMusicSignal && closingRoomId != null) {
+            publishMusicStateSignal(
+                roomId = closingRoomId,
+                title = "",
+                artist = "",
+                isPlaying = false,
+                startedBy = "",
+                startedByUid = "",
+                startedByNumericUid = "",
+                volume = musicVolume
+            )
+        }
+        // Non-blocking immediate state reset; blocking network/SDK cleanup runs off the UI thread.
+        roomController.leaveRoom()
+        AuraSignalingManager.disconnect()
+        musicPlayer.stopAndClear()
+        persistOwnedRoomModerationOnLeave(sessionSnapshot)
+        settleActiveComboNow(comboToSettle)
     }
 
     onForcedRoomExit = { reason ->
@@ -2842,8 +2863,13 @@ fun AuraNavGraph(
                 val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
                 val session = activeRoomSession?.takeIf { it.room.id == roomId }
                 if (session == null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(AuraTheme.colors.background)
+                    )
                     LaunchedEffect(roomId) {
-                        navController.popBackStack()
+                        popToHomeSafely()
                     }
                     return@composable
                 }

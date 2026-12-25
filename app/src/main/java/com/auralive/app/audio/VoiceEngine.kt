@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -163,6 +164,8 @@ class AgoraVoiceEngine(
     override val audioMixingCompletedToken: StateFlow<Long> = _audioMixingCompletedToken.asStateFlow()
 
     private val joinScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val rtcLifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private var joinGeneration = 0
     private var activeChannelName = ""
     private var activeUid = 0
@@ -377,7 +380,7 @@ class AgoraVoiceEngine(
     override fun leaveChannel() {
         joinGeneration += 1
         joinScope.coroutineContext.cancelChildren()
-        runCatching { rtcEngine?.leaveChannel() }
+        val engine = rtcEngine
         isInChannel = false
         isBroadcaster = false
         activeChannelName = ""
@@ -390,6 +393,11 @@ class AgoraVoiceEngine(
         _isSpeakerOn.value = true
         _speakerLevels.value = emptyMap()
         _activeSpeakers.value = emptySet()
+        if (engine != null) {
+            rtcLifecycleScope.launch {
+                runCatching { engine.leaveChannel() }
+            }
+        }
     }
 
     override fun setBroadcasterRole(enabled: Boolean) {
