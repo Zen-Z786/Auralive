@@ -1726,6 +1726,12 @@ fun AuraNavGraph(
 
     val quotaStatus by com.auralive.app.data.QuotaGuard.statusMessage.collectAsState()
     val activeSignalWarning = signalingStatus?.takeIf { activeRoomSession != null }
+    LaunchedEffect(quotaStatus) {
+        if (quotaStatus != null) {
+            delay(5000L)
+            com.auralive.app.data.QuotaGuard.dismissBanner()
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         if (quotaStatus != null || activeSignalWarning != null) {
             androidx.compose.material3.Surface(
@@ -1734,7 +1740,8 @@ fun AuraNavGraph(
                     .align(Alignment.TopCenter)
                     .zIndex(90f)
                     .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .clickable { com.auralive.app.data.QuotaGuard.dismissBanner() },
                 shape = RoundedCornerShape(12.dp),
                 color = Color(0xDD7F1D1D)
             ) {

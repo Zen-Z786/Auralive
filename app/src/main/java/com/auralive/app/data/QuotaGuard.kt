@@ -46,12 +46,16 @@ object QuotaGuard {
     }
 
     fun recordSuccess() {
-        if (attempt > 0) {
+        if (attempt > 0 || _statusMessage.value != null || _isThrottled.value) {
             attempt = 0
             nextAllowedAt = 0L
             _isThrottled.value = false
             _statusMessage.value = null
         }
+    }
+
+    fun dismissBanner() {
+        _statusMessage.value = null
     }
 
     fun clear() {

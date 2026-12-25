@@ -107,17 +107,20 @@ fun RoomEntryFullscreenOverlay(
                 if (isMp4) {
                     var localEntryPath by remember(entryUrl) { mutableStateOf<String?>(null) }
                     LaunchedEffect(entryUrl) {
-                        localEntryPath = withContext(Dispatchers.IO) {
+                        playbackError = null
+                        val resolved = withContext(Dispatchers.IO) {
                             RoomEntryVideoPrefetcher.cachedPath(context, entryUrl)
                                 ?: RoomEntryVideoPrefetcher.downloadNow(context, entryUrl)
                         }
-                        Log.d(TAG, "Entry MP4 local source: $localEntryPath")
+                        localEntryPath = resolved
+                        Log.d(TAG, "Entry MP4 local source: $resolved")
+                        if (resolved == null) {
+                            playbackError = "Entry video download failed (check R2 access)"
+                            Log.e(TAG, "Entry MP4 failed to download: $entryUrl")
+                        }
                     }
                     val videoSource = localEntryPath
-                    if (videoSource == null) {
-                        playbackError = "Entry video download failed (check R2 access)"
-                        Log.e(TAG, "Entry MP4 failed to download: $entryUrl")
-                    } else {
+                    if (videoSource != null) {
                         // Same player as video wallpaper, with audio enabled & non-looping for entry.
                         com.auralive.app.ui.screens.RoomVideoWallpaperBackdrop(
                             videoUrl = videoSource,

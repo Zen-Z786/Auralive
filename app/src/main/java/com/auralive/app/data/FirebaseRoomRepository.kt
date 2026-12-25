@@ -1432,6 +1432,7 @@ object FirebaseRoomRepository {
                 )
             }
 
+            QuotaGuard.recordSuccess()
             FirebaseRoomsSnapshot(
                 myRoomId = myRoomId,
                 rooms = parsedRooms,
