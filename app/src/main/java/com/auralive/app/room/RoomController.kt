@@ -61,6 +61,10 @@ class RoomController(
     @Volatile
     private var signalMicStatesByUserId: Map<String, Pair<Boolean, Boolean>> = emptyMap()
 
+    // Live Signaling seat occupancy (seatNumber -> RoomParticipant) so sit/leave syncs instantly across devices.
+    @Volatile
+    private var signalSeatOccupantsBySeat: Map<Int, RoomParticipant> = emptyMap()
+
     fun enterRoom(
         room: LiveRoom,
         currentUser: UserProfile,
@@ -195,6 +199,7 @@ class RoomController(
         knownRemotePresenceIds = null
         lastChatClearedAt = 0L
         signalMicStatesByUserId = emptyMap()
+        signalSeatOccupantsBySeat = emptyMap()
 
         _session.value = newState
         persistModeration(newState)
@@ -327,6 +332,15 @@ class RoomController(
         val currentSession = _session.value
         val closingRoomId = observingRoomId ?: currentSession?.room?.id
         val mySeatedNum = currentSession?.seatNumberOf(LOCAL_USER_ID)
+        val mySeatOcc = mySeatedNum?.let { n -> currentSession.seats.firstOrNull { it.seatNumber == n }?.occupant }
+        if (closingRoomId != null && mySeatedNum != null && mySeatOcc != null) {
+            broadcastSeatState(
+                roomId = closingRoomId,
+                action = "leave",
+                seatNumber = mySeatedNum,
+                participant = mySeatOcc
+            )
+        }
         val netId = myNetworkId
         if (appContext != null && closingRoomId != null) {
             FirebaseRoomRepository.removeLiveRoomObserver(appContext, liveRoomListener)
@@ -345,6 +359,7 @@ class RoomController(
         observingRoomId = null
         knownRemotePresenceIds = null
         signalMicStatesByUserId = emptyMap()
+        signalSeatOccupantsBySeat = emptyMap()
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = null
         voiceEngine.leaveChannel()
@@ -420,10 +435,19 @@ class RoomController(
             messages = current.messages + joinMsg
         )
         lastLocalSeatEditAtMs = System.currentTimeMillis()
+        signalSeatOccupantsBySeat = (signalSeatOccupantsBySeat.filterValues { it.userId != LOCAL_USER_ID }) +
+            (seatNumber to updatedOccupant)
         _session.value = next
         voiceEngine.setBroadcasterRole(true)
         voiceEngine.setMicEnabled(keepMicOn)
         syncVoiceSpeakers(next)
+        broadcastSeatState(
+            roomId = current.room.id,
+            action = "sit",
+            seatNumber = seatNumber,
+            participant = updatedOccupant,
+            previousSeatNumber = prevSeatNumber
+        )
         if (appContext != null && myNetworkId.isNotBlank()) {
             val isModOrOwner = myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN
             scope.launch {
@@ -445,15 +469,12 @@ class RoomController(
                             outcome.message.contains("network", true))
                     when {
                         isQuotaOrTransient -> {
-                            // Firestore quota/network error: do NOT eject the user from their seat.
-                            // Keep the local seat and retry in the background.
                             android.util.Log.w(
                                 "AuraSeat",
-                                "Seat write transient/quota failure, keeping local seat & retrying: ${outcome.message}"
+                                "Seat write transient/quota failure, keeping Signaling seat & retrying: ${outcome.message}"
                             )
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
                             var retryOutcome = outcome
-                            // Exponential backoff: no rapid retry storm on quota exhaustion.
                             for (attempt in 1..2) {
                                 if (!com.auralive.app.data.QuotaGuard.shouldAttempt()) break
                                 kotlinx.coroutines.delay(10_000L * attempt)
@@ -475,7 +496,9 @@ class RoomController(
                                 )
                             }
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
-                            if (retryOutcome !is SeatTransactionOutcome.Success) {
+                            if (retryOutcome !is SeatTransactionOutcome.Success &&
+                                !com.auralive.app.audio.AuraSignalingManager.isConnected.value
+                            ) {
                                 onSeatAlert(
                                     runtimeStr(
                                         "Seat kept locally (cloud busy). Try again shortly.",
@@ -486,6 +509,13 @@ class RoomController(
                         }
                         outcome is SeatTransactionOutcome.SeatFull ||
                             outcome is SeatTransactionOutcome.SeatLocked -> {
+                            signalSeatOccupantsBySeat = signalSeatOccupantsBySeat - seatNumber
+                            broadcastSeatState(
+                                roomId = current.room.id,
+                                action = "leave",
+                                seatNumber = seatNumber,
+                                participant = updatedOccupant
+                            )
                             val latest = _session.value ?: return@launch
                             if (latest.room.id == current.room.id) {
                                 val revertedSeats = latest.seats.map { s ->
@@ -507,7 +537,9 @@ class RoomController(
                         }
                         else -> {
                             val failed = outcome as? SeatTransactionOutcome.Failed
-                            if (failed != null) onSeatAlert(failed.message)
+                            if (failed != null && !com.auralive.app.audio.AuraSignalingManager.isConnected.value) {
+                                onSeatAlert(failed.message)
+                            }
                         }
                     }
                 }
@@ -538,10 +570,17 @@ class RoomController(
         )
         lastLocalSeatEditAtMs = System.currentTimeMillis()
         signalMicStatesByUserId = signalMicStatesByUserId - LOCAL_USER_ID
+        signalSeatOccupantsBySeat = signalSeatOccupantsBySeat.filterValues { it.userId != LOCAL_USER_ID }
         _session.value = next
         voiceEngine.setMicEnabled(false)
         voiceEngine.setBroadcasterRole(false)
         syncVoiceSpeakers(next)
+        broadcastSeatState(
+            roomId = current.room.id,
+            action = "leave",
+            seatNumber = seat.seatNumber,
+            participant = me
+        )
         if (appContext != null) {
             scope.launch {
                 FirebaseRoomRepository.clearSeatOccupant(
@@ -714,12 +753,20 @@ class RoomController(
             )
         )
         lastLocalSeatEditAtMs = System.currentTimeMillis()
+        signalSeatOccupantsBySeat = signalSeatOccupantsBySeat.filterValues { it.userId != targetUserId }
+        signalMicStatesByUserId = signalMicStatesByUserId - targetUserId
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
             voiceEngine.setMicEnabled(false)
             voiceEngine.setBroadcasterRole(false)
         }
         syncVoiceSpeakers(next)
+        broadcastSeatState(
+            roomId = current.room.id,
+            action = "remove",
+            seatNumber = seat.seatNumber,
+            participant = target
+        )
         if (appContext != null) {
             scope.launch {
                 FirebaseRoomRepository.clearSeatOccupant(
@@ -1182,6 +1229,209 @@ class RoomController(
         return alertMsg
     }
 
+    /** Broadcasts seat occupancy change via Agora Signaling so all devices update seats immediately. */
+    private fun broadcastSeatState(
+        roomId: String,
+        action: String,
+        seatNumber: Int,
+        participant: RoomParticipant,
+        previousSeatNumber: Int? = null
+    ) {
+        if (roomId.isBlank()) return
+        val netId = if (participant.userId == LOCAL_USER_ID) myNetworkId else participant.userId
+        val payload = org.json.JSONObject().apply {
+            put("roomId", roomId)
+            put("action", action)
+            put("seatNumber", seatNumber)
+            put("previousSeatNumber", previousSeatNumber ?: -1)
+            put("userId", netId)
+            put("uid", participant.uid)
+            put("name", participant.name)
+            put("username", participant.username)
+            put("avatarIndex", participant.avatarIndex)
+            put("avatarUrl", participant.avatarUrl)
+            put("frameId", participant.frameId.orEmpty())
+            put("bubbleId", participant.bubbleId.orEmpty())
+            put("role", participant.role.name)
+            put("isMicOn", participant.isMicOn && !participant.isMutedByMod)
+            put("isMutedByMod", participant.isMutedByMod)
+        }
+        com.auralive.app.audio.AuraSignalingManager.publish("seat_state", payload, roomId)
+    }
+
+    /** Replies with current seat (or audience presence) so newly joined devices see every seated user. */
+    fun publishMySeatStateIfSeated() {
+        val current = _session.value ?: return
+        val mySeat = current.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
+        if (mySeat != null && mySeat.occupant != null) {
+            broadcastSeatState(
+                roomId = current.room.id,
+                action = "sync_reply",
+                seatNumber = mySeat.seatNumber,
+                participant = mySeat.occupant
+            )
+            return
+        }
+        val meAud = current.findParticipant(LOCAL_USER_ID) ?: return
+        broadcastSeatState(
+            roomId = current.room.id,
+            action = "audience_here",
+            seatNumber = -1,
+            participant = meAud
+        )
+    }
+
+    /** Applies remote seat take/leave/sync events received over Agora Signaling (0 Firestore writes). */
+    fun applySignalSeatState(payload: org.json.JSONObject): String? {
+        val current = _session.value ?: return null
+        val roomId = payload.optString("roomId", current.room.id)
+        if (roomId != current.room.id) return null
+
+        val action = payload.optString("action")
+        val rawUserId = payload.optString("userId").trim()
+        val uid = payload.optString("uid").trim()
+        if (rawUserId.isBlank() && uid.isBlank()) return null
+
+        val mappedId = if (
+            (myNetworkId.isNotBlank() && rawUserId == myNetworkId) ||
+            (myNumericUid.isNotBlank() && uid == myNumericUid)
+        ) LOCAL_USER_ID else rawUserId
+
+        val roleStr = payload.optString("role")
+        val parsedRole = RoomRole.entries.firstOrNull { it.name == roleStr } ?: current.roleOf(mappedId)
+        val name = payload.optString("name").ifBlank { "User" }
+        val username = payload.optString("username").ifBlank {
+            FirebaseRoomRepository.deriveUsername("", name, uid)
+        }
+        val avatarIndex = payload.optInt("avatarIndex", 0)
+        val avatarUrl = payload.optString("avatarUrl")
+        val frameId = payload.optString("frameId").ifBlank { null }
+        val bubbleId = payload.optString("bubbleId").ifBlank { null }
+        val sigMic = signalMicStatesByUserId[mappedId]
+        val payloadMuted = payload.optBoolean("isMutedByMod", false)
+        val payloadMicOn = if (payloadMuted) false else payload.optBoolean("isMicOn", false)
+
+        if (action == "audience_here") {
+            if (mappedId == LOCAL_USER_ID) return null
+            if (current.seats.any { it.occupant?.userId == mappedId }) return null
+            val audP = RoomParticipant(
+                userId = mappedId,
+                name = name,
+                username = username,
+                uid = uid,
+                avatarIndex = avatarIndex,
+                avatarUrl = avatarUrl,
+                frameId = frameId,
+                bubbleId = bubbleId,
+                role = parsedRole,
+                isMicOn = false
+            )
+            val updatedAudience = (listOf(audP) + current.audience.filterNot { it.userId == mappedId })
+                .distinctBy { it.userId }
+            val next = current.copy(
+                audience = updatedAudience,
+                room = current.room.copy(
+                    listenerCount = (current.seats.count { it.occupant != null } + updatedAudience.size)
+                        .coerceAtLeast(1).toString()
+                )
+            )
+            _session.value = next
+            return null
+        }
+
+        val seatNumber = payload.optInt("seatNumber", -1)
+        if (action == "sit" || action == "sync_reply") {
+            if (seatNumber <= 0 || seatNumber > current.seats.size) return null
+            if (mappedId == LOCAL_USER_ID && action == "sit") return null
+            val existingOcc = current.findParticipant(mappedId)
+            val isMuted = sigMic?.second ?: existingOcc?.isMutedByMod ?: payloadMuted
+            val isMicOn = if (isMuted) false else (sigMic?.first ?: payloadMicOn)
+            val occ = RoomParticipant(
+                userId = mappedId,
+                name = name,
+                username = username,
+                uid = uid,
+                avatarIndex = avatarIndex,
+                avatarUrl = avatarUrl,
+                frameId = frameId,
+                bubbleId = bubbleId,
+                role = parsedRole,
+                isMicOn = isMicOn,
+                isMutedByMod = isMuted,
+                activeEmojiUrl = existingOcc?.activeEmojiUrl,
+                activeEmojiType = existingOcc?.activeEmojiType,
+                activeEmojiAt = existingOcc?.activeEmojiAt ?: 0L,
+                lastSeenAt = System.currentTimeMillis()
+            )
+            signalSeatOccupantsBySeat = (signalSeatOccupantsBySeat.filterValues { it.userId != mappedId }) +
+                (seatNumber to occ)
+            val updatedSeats = current.seats.map { seat ->
+                when {
+                    seat.seatNumber == seatNumber -> seat.copy(occupant = occ, isLocked = false)
+                    seat.occupant?.userId == mappedId -> seat.copy(occupant = null)
+                    else -> seat
+                }
+            }
+            val updatedAudience = current.audience.filterNot { it.userId == mappedId }
+            val next = current.copy(
+                seats = updatedSeats,
+                audience = updatedAudience,
+                room = current.room.copy(
+                    listenerCount = (updatedSeats.count { it.occupant != null } + updatedAudience.size)
+                        .coerceAtLeast(1).toString()
+                )
+            )
+            _session.value = next
+            syncVoiceSpeakers(next)
+            return null
+        }
+
+        if (action == "leave" || action == "remove") {
+            signalSeatOccupantsBySeat = signalSeatOccupantsBySeat.filterValues { it.userId != mappedId }
+            signalMicStatesByUserId = signalMicStatesByUserId - mappedId
+            val vacatedOcc = current.findParticipant(mappedId)?.copy(isMicOn = false, isMutedByMod = false)
+                ?: RoomParticipant(
+                    userId = mappedId,
+                    name = name,
+                    username = username,
+                    uid = uid,
+                    avatarIndex = avatarIndex,
+                    avatarUrl = avatarUrl,
+                    frameId = frameId,
+                    bubbleId = bubbleId,
+                    role = parsedRole,
+                    isMicOn = false
+                )
+            val updatedSeats = current.seats.map { seat ->
+                if (seat.occupant?.userId == mappedId || (seat.seatNumber == seatNumber && seat.occupant?.uid == uid)) {
+                    seat.copy(occupant = null)
+                } else seat
+            }
+            val updatedAudience = if (mappedId == LOCAL_USER_ID && action == "leave") {
+                current.audience
+            } else {
+                (listOf(vacatedOcc) + current.audience.filterNot { it.userId == mappedId }).distinctBy { it.userId }
+            }
+            val next = current.copy(
+                seats = updatedSeats,
+                audience = updatedAudience,
+                room = current.room.copy(
+                    listenerCount = (updatedSeats.count { it.occupant != null } + updatedAudience.size)
+                        .coerceAtLeast(1).toString()
+                )
+            )
+            _session.value = next
+            if (mappedId == LOCAL_USER_ID && action == "remove") {
+                voiceEngine.setMicEnabled(false)
+                voiceEngine.setBroadcasterRole(false)
+                syncVoiceSpeakers(next)
+                return runtimeStr("You were removed from the seat", "आपको सीट से हटा दिया गया")
+            }
+            syncVoiceSpeakers(next)
+        }
+        return null
+    }
+
     /** Replies to a new joiner's state request with this device's live mic state if seated. */
     fun publishMyMicStateIfSeated() {
         val current = _session.value ?: return
@@ -1539,7 +1789,40 @@ class RoomController(
         val current = _session.value ?: return
         if (current.room.id != event.roomId) return
         if (current.entryEvents.any { it.id == event.id }) return
-        _session.value = current.copy(entryEvents = current.entryEvents + event)
+        val enteringId = if (event.userId == myNetworkId || event.numericUid == myNumericUid) {
+            LOCAL_USER_ID
+        } else event.userId
+        val alreadySeated = current.seats.any { it.occupant?.userId == enteringId }
+        val updatedAudience = if (!alreadySeated &&
+            enteringId.isNotBlank() &&
+            enteringId != LOCAL_USER_ID &&
+            current.audience.none { it.userId == enteringId }
+        ) {
+            val enteringParticipant = RoomParticipant(
+                userId = enteringId,
+                name = event.userName,
+                username = event.username.ifBlank {
+                    FirebaseRoomRepository.deriveUsername("", event.userName, event.numericUid)
+                },
+                uid = event.numericUid,
+                avatarIndex = event.avatarIndex,
+                avatarUrl = event.avatarUrl,
+                frameId = event.frameId,
+                role = current.roleOf(enteringId),
+                isMicOn = false
+            )
+            current.audience + enteringParticipant
+        } else {
+            current.audience
+        }
+        _session.value = current.copy(
+            entryEvents = current.entryEvents + event,
+            audience = updatedAudience,
+            room = current.room.copy(
+                listenerCount = (current.seats.count { it.occupant != null } + updatedAudience.size)
+                    .coerceAtLeast(1).toString()
+            )
+        )
     }
 
     /** Applies an emoji event received from Agora Signaling onto the sender's seat. */
@@ -1757,10 +2040,11 @@ class RoomController(
         // write -> snapshot -> write loop and burns quota. Here we only reconcile local
         // UI/Agora state; all Firestore writes happen exclusively from user actions.
         if (!preserveLocalOptimistic) {
+            val hasLocalSignalSeat = signalSeatOccupantsBySeat.values.any { it.userId == LOCAL_USER_ID }
             if (localMeSeat == null && remoteMeSeatEntry != null) {
                 voiceEngine.setBroadcasterRole(true)
                 voiceEngine.setMicEnabled(false)
-            } else if (localMeSeat != null && remoteMeSeatEntry == null) {
+            } else if (localMeSeat != null && remoteMeSeatEntry == null && !hasLocalSignalSeat) {
                 signalMicStatesByUserId = signalMicStatesByUserId - LOCAL_USER_ID
                 voiceEngine.setMicEnabled(false)
                 voiceEngine.setBroadcasterRole(false)
@@ -1772,6 +2056,7 @@ class RoomController(
         val mergedSeats = (1..effectiveSeatCount).map { num ->
             val locked = snapshot.seatLocks[num] ?: current.seats.firstOrNull { it.seatNumber == num }?.isLocked ?: false
             val remoteOcc = snapshot.seatOccupants[num]
+            val sigSeatOcc = signalSeatOccupantsBySeat[num]
             val occ = if (preserveLocalOptimistic) {
                 val localOcc = localMeSeat?.takeIf { it.seatNumber == num }?.occupant
                 if (localOcc != null) {
@@ -1787,6 +2072,15 @@ class RoomController(
                         isMicOn = micOn,
                         isMutedByMod = muted
                     )
+                } else if (sigSeatOcc != null && sigSeatOcc.userId != LOCAL_USER_ID) {
+                    val sigState = signalMicStatesByUserId[sigSeatOcc.userId]
+                    val muted = sigState?.second ?: sigSeatOcc.isMutedByMod
+                    val micOn = if (muted) false else (sigState?.first ?: sigSeatOcc.isMicOn)
+                    sigSeatOcc.copy(
+                        role = resolvedRoleFor(sigSeatOcc.userId, sigSeatOcc.role, mappedAdmins),
+                        isMicOn = micOn,
+                        isMutedByMod = muted
+                    )
                 } else {
                     null
                 }
@@ -1797,6 +2091,15 @@ class RoomController(
                 val muted = sigState?.second ?: remoteOcc.isMutedByMod
                 val micOn = if (muted) false else (sigState?.first ?: remoteOcc.isMicOn)
                 remoteOcc.copy(userId = mapped, role = role, isMicOn = micOn, isMutedByMod = muted)
+            } else if (sigSeatOcc != null) {
+                val sigState = signalMicStatesByUserId[sigSeatOcc.userId]
+                val muted = sigState?.second ?: sigSeatOcc.isMutedByMod
+                val micOn = if (muted) false else (sigState?.first ?: sigSeatOcc.isMicOn)
+                sigSeatOcc.copy(
+                    role = resolvedRoleFor(sigSeatOcc.userId, sigSeatOcc.role, mappedAdmins),
+                    isMicOn = micOn,
+                    isMutedByMod = muted
+                )
             } else {
                 null
             }
@@ -1814,6 +2117,10 @@ class RoomController(
 
         val mergedAudience = buildList {
             remotePresenceMapped.filterNot { seatedIds.contains(it.userId) }.forEach { add(it) }
+            // Preserve live Signaling-reported audience members when Firestore SUB_AUDIENCE is one-shot.
+            current.audience
+                .filterNot { seatedIds.contains(it.userId) || any { a -> a.userId == it.userId } }
+                .forEach { add(it.copy(isMicOn = false)) }
             if (!seatedIds.contains(LOCAL_USER_ID) && none { it.userId == LOCAL_USER_ID }) {
                 current.findParticipant(LOCAL_USER_ID)?.copy(isMicOn = false)?.let { add(it) }
             }

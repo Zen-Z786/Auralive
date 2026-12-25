@@ -168,7 +168,8 @@ object FirebaseRoomRepository {
     private const val RTDB_GRANTS = "usersByUid"
     private const val START_USER_UID = 1001L
     private const val BASE_ROOM_ID = 100000L
-    private const val PRESENCE_STALE_MS = 120_000L
+    // Must exceed 2x the 5-minute heartbeat so active seated users never vanish at 2 minutes.
+    private const val PRESENCE_STALE_MS = 660_000L
 
     private fun getFirestore(context: Context): FirebaseFirestore? {
         if (!AuthManager.isFirebaseConfigured(context)) return null

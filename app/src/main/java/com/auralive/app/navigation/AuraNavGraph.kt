@@ -377,6 +377,8 @@ fun AuraNavGraph(
         if (isSignalingConnected) {
             if (lastStateSyncRoomId != rid) {
                 lastStateSyncRoomId = rid
+                roomController.publishMySeatStateIfSeated()
+                roomController.publishMyMicStateIfSeated()
                 AuraSignalingManager.publish(
                     type = "state_request",
                     payload = JSONObject().apply {
@@ -447,6 +449,12 @@ fun AuraNavGraph(
                     }
                     pendingGiftEventTrigger.add(event)
                 }
+                "seat_state" -> {
+                    val alert = roomController.applySignalSeatState(event.payload)
+                    if (!alert.isNullOrBlank()) {
+                        Toast.makeText(context, alert, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 "mic_state" -> {
                     val alert = roomController.applySignalMicState(event.payload)
                     if (!alert.isNullOrBlank()) {
@@ -510,6 +518,7 @@ fun AuraNavGraph(
                 "state_request" -> {
                     val reqNet = event.payload.optString("requesterNetworkId")
                     if (reqNet.isNotBlank() && reqNet == myAuthUid) return@collect
+                    roomController.publishMySeatStateIfSeated()
                     roomController.publishMyMicStateIfSeated()
                     val activeSong = musicPlayer.currentSong.value
                     if (activeSong != null && session.seatNumberOf(RoomController.LOCAL_USER_ID) != null) {
