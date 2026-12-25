@@ -313,6 +313,7 @@ fun AuraNavGraph(
 
     DisposableEffect(Unit) {
         onDispose {
+            roomController.disposeListeners()
             com.auralive.app.audio.AuraSignalingManager.disconnect()
             musicPlayer.stopAndClear()
             voiceEngine.destroy()
@@ -1166,9 +1167,7 @@ fun AuraNavGraph(
             }
             coroutineScope.launch {
                 userPreferences.replaceSavedRooms(remoteRooms)
-                modMap.forEach { (rid, mod) ->
-                    userPreferences.saveRoomModeration(rid, mod)
-                }
+                userPreferences.saveRoomModerations(modMap)
             }
         }
         val grantsListener = FirebaseRoomRepository.observeUserGrants(context, currentProfile.uid) { grantedIds, specialUid, vipLevel ->
@@ -1453,6 +1452,11 @@ fun AuraNavGraph(
         val comboToSettle = activeGiftCombo
         activeGiftCombo = null
         settleActiveComboNow(comboToSettle)
+        // Pop backstack BEFORE clearing session so Screen.Room does not recompose with a null
+        // session during exit animation.
+        if (wasInRoom && navController.currentDestination?.route?.startsWith("room/") == true) {
+            navController.popBackStack(Screen.Home.route, inclusive = false)
+        }
         roomController.leaveRoom()
         AuraSignalingManager.disconnect()
         lastStateSyncRoomId = ""
@@ -1478,9 +1482,6 @@ fun AuraNavGraph(
         vipBannerQueue = emptyList()
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
-        if (wasInRoom) {
-            navController.popBackStack(Screen.Home.route, inclusive = false)
-        }
     }
 
     onForcedRoomExit = { reason ->
@@ -2839,25 +2840,13 @@ fun AuraNavGraph(
                 )
             ) { backStackEntry ->
                 val roomId = backStackEntry.arguments?.getString("roomId").orEmpty()
-                val matchedRoom = rooms.firstOrNull { it.id == roomId }
                 val session = activeRoomSession?.takeIf { it.room.id == roomId }
-                    ?: if (matchedRoom != null) {
-                        val mod = latestModerationMap[matchedRoom.id] ?: RoomModerationState()
-                        roomController.enterRoom(
-                            room = matchedRoom,
-                            currentUser = currentProfile,
-                            savedAdmins = mod.adminIds,
-                            savedBlocked = mod.blockedUsers,
-                            savedJoinedMembers = mod.joinedMemberIds,
-                            savedMembers = mod.savedMembers
-                        )
-                        return@composable
-                    } else {
-                        LaunchedEffect(Unit) {
-                            navController.popBackStack()
-                        }
-                        return@composable
+                if (session == null) {
+                    LaunchedEffect(roomId) {
+                        navController.popBackStack()
                     }
+                    return@composable
+                }
 
                 val myRole = session.roleOf(RoomController.LOCAL_USER_ID)
 
@@ -3549,7 +3538,8 @@ fun AuraNavGraph(
                     val registration = FirebaseRoomRepository.observeDirectMessages(
                         context = context,
                         myUid = myAuthUid,
-                        otherUid = thread.userId
+                        otherUid = thread.userId,
+                        clearUnread = thread.unreadCount > 0
                     ) { messages -> remoteMessages = messages }
                     onDispose { registration?.remove() }
                 }

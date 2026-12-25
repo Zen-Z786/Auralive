@@ -285,12 +285,41 @@ object FirebaseRoomRepository {
      * with sequential UID (1001, 1002, 1003...) via Firestore `counters/userCounter` transaction.
      * Existing UID, country, coin, diamond, and myRoomId are never overwritten on re-login.
      */
+    private fun logWrite(caller: String, docPath: String) {
+        android.util.Log.d("FirestoreWrite", "Caller: $caller docPath: $docPath")
+    }
+
+    private fun logListener(action: String, caller: String, path: String) {
+        android.util.Log.d("FirestoreListener", "$action Caller: $caller path: $path")
+    }
+
     private var cachedUserForAuthUid: String = ""
     private var cachedUserProfile: FirebaseUserProfile? = null
+    private val syncedBackpackByUid = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private val lastUserProfilePayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
+    private val lastRankProfilePayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
+    private val lastEconomyPayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
+    private val lastRoomPayloadHashByRoom = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val lastModerationHashByRoom = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val lastBlockedIdsByRoom = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
+    private val lastMemberSnapshotByRoom = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
+    private val lastRoomLiveStateByRoom = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Int>>()
+    private val lastSeatWriteByKey = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
     fun clearCachedUserProfile() {
         cachedUserForAuthUid = ""
         cachedUserProfile = null
+        syncedBackpackByUid.clear()
+        lastUserProfilePayloadByUid.clear()
+        lastRankProfilePayloadByUid.clear()
+        lastEconomyPayloadByUid.clear()
+        lastEconomySync.clear()
+        lastRoomPayloadHashByRoom.clear()
+        lastModerationHashByRoom.clear()
+        lastBlockedIdsByRoom.clear()
+        lastMemberSnapshotByRoom.clear()
+        lastRoomLiveStateByRoom.clear()
+        lastSeatWriteByKey.clear()
     }
 
     suspend fun ensureOrFetchFirestoreUser(
@@ -344,6 +373,7 @@ object FirebaseRoomRepository {
                     val resolvedUsername = existingSnap.getString("username").orEmpty()
                         .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) }
                     if (existingSnap.getString("username").isNullOrBlank()) {
+                        logWrite("ensureOrFetchFirestoreUserResult", "$COL_USERS/$authUid")
                         runCatching { userRef.update(mapOf("username" to resolvedUsername)).await() }
                     }
                     return@withTimeout FirebaseUserProfile(
@@ -462,6 +492,7 @@ object FirebaseRoomRepository {
             QuotaGuard.recordSuccess()
             cachedUserForAuthUid = authUid
             cachedUserProfile = profile
+            syncedBackpackByUid[authUid] = profile.backpackItemIds
             Result.success(profile)
         } catch (_: TimeoutCancellationException) {
             Result.failure(
@@ -524,11 +555,19 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
         if (authUid.isBlank() || itemIds.isEmpty()) return
+        val alreadySynced = syncedBackpackByUid[authUid].orEmpty()
+        val missing = itemIds.filterNot { it in alreadySynced }.toSet()
+        if (missing.isEmpty()) return
+        logWrite("addBackpackItemsToFirestore", "$COL_USERS/$authUid (${missing.size} new)")
         runCatching {
             fs.collection(COL_USERS).document(authUid).update(
                 "backpackItemIds",
-                com.google.firebase.firestore.FieldValue.arrayUnion(*itemIds.toTypedArray())
+                com.google.firebase.firestore.FieldValue.arrayUnion(*missing.toTypedArray())
             ).await()
+            syncedBackpackByUid[authUid] = alreadySynced + missing
+            if (cachedUserForAuthUid == authUid) {
+                cachedUserProfile = cachedUserProfile?.let { it.copy(backpackItemIds = it.backpackItemIds + missing) }
+            }
         }
     }
 
@@ -550,17 +589,34 @@ object FirebaseRoomRepository {
         try {
             val cleanName = name.trim().ifBlank { "Aura User" }
             val cleanPhoto = avatarUrl.trim()
-            val updates = mutableMapOf<String, Any>(
-                "name" to cleanName,
-                "photo" to cleanPhoto
-            )
-            if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
-            if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
-            if (equippedEntryUrl != null) updates["equippedEntryUrl"] = equippedEntryUrl
-            if (equippedEntryType != null) updates["equippedEntryType"] = equippedEntryType
-            if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
-            if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
-            fs.collection(COL_USERS).document(authUid).update(updates).await()
+            val cached = cachedUserProfile?.takeIf { cachedUserForAuthUid == authUid }
+            val updates = mutableMapOf<String, Any>()
+            if (cached == null || cached.name != cleanName) updates["name"] = cleanName
+            if (cached == null || cached.avatarUrl != cleanPhoto) updates["photo"] = cleanPhoto
+            if (equippedFrameId != null && (cached == null || cached.equippedFrameId.orEmpty() != equippedFrameId)) {
+                updates["equippedFrameId"] = equippedFrameId
+            }
+            if (equippedEntryId != null && (cached == null || cached.equippedEntryId.orEmpty() != equippedEntryId)) {
+                updates["equippedEntryId"] = equippedEntryId
+            }
+            if (equippedEntryUrl != null && (cached == null || cached.equippedEntryUrl != equippedEntryUrl)) {
+                updates["equippedEntryUrl"] = equippedEntryUrl
+            }
+            if (equippedEntryType != null && (cached == null || cached.equippedEntryType != equippedEntryType)) {
+                updates["equippedEntryType"] = equippedEntryType
+            }
+            if (equippedBubbleId != null && (cached == null || cached.equippedBubbleId.orEmpty() != equippedBubbleId)) {
+                updates["equippedBubbleId"] = equippedBubbleId
+            }
+            if (equippedGiftPattiId != null && (cached == null || cached.equippedGiftPattiId.orEmpty() != equippedGiftPattiId)) {
+                updates["equippedGiftPattiId"] = equippedGiftPattiId
+            }
+
+            if (updates.isNotEmpty() && lastUserProfilePayloadByUid[authUid] != updates) {
+                logWrite("saveUserProfile", "$COL_USERS/$authUid")
+                fs.collection(COL_USERS).document(authUid).update(updates).await()
+                lastUserProfilePayloadByUid[authUid] = updates.toMap()
+            }
 
             if (cachedUserForAuthUid == authUid) {
                 cachedUserProfile = cachedUserProfile?.let { existing ->
@@ -577,16 +633,18 @@ object FirebaseRoomRepository {
                 }
             }
 
-            fs.collection(COL_RANK_STATS).document(authUid).set(
-                mapOf(
-                    "userId" to authUid,
-                    "uid" to ownerUid.trim(),
-                    "name" to cleanName,
-                    "photo" to cleanPhoto,
-                    "equippedFrameId" to (equippedFrameId ?: "")
-                ),
-                SetOptions.merge()
-            ).await()
+            val rankPayload = mapOf(
+                "userId" to authUid,
+                "uid" to ownerUid.trim(),
+                "name" to cleanName,
+                "photo" to cleanPhoto,
+                "equippedFrameId" to (equippedFrameId ?: cached?.equippedFrameId.orEmpty())
+            )
+            if (lastRankProfilePayloadByUid[authUid] != rankPayload) {
+                logWrite("saveUserProfile", "$COL_RANK_STATS/$authUid")
+                fs.collection(COL_RANK_STATS).document(authUid).set(rankPayload, SetOptions.merge()).await()
+                lastRankProfilePayloadByUid[authUid] = rankPayload
+            }
         } catch (_: Exception) {
         }
     }
@@ -907,6 +965,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return null
         if (myUid.isBlank()) return null
         return try {
+            logListener("ATTACH", "observeMyDirectChatThreads", "$COL_CHATS (participants=$myUid)")
             fs.collection(COL_CHATS)
                 .whereArrayContains("participants", myUid)
                 .addSnapshotListener { snap, _ ->
@@ -944,16 +1003,21 @@ object FirebaseRoomRepository {
         context: Context,
         myUid: String,
         otherUid: String,
+        clearUnread: Boolean = false,
         onChanged: (List<ChatMessage>) -> Unit
     ): ListenerRegistration? {
         val fs = getFirestore(context) ?: return null
         if (myUid.isBlank() || otherUid.isBlank()) return null
         val chatId = buildDirectChatId(myUid, otherUid)
         val chatRef = fs.collection(COL_CHATS).document(chatId)
-        runCatching {
-            chatRef.update("unread.$myUid", 0)
+        if (clearUnread) {
+            logWrite("observeDirectMessages", "$COL_CHATS/$chatId")
+            runCatching {
+                chatRef.update("unread.$myUid", 0)
+            }
         }
         return try {
+            logListener("ATTACH", "observeDirectMessages", "$COL_CHATS/$chatId/$SUB_DM_MESSAGES")
             chatRef.collection(SUB_DM_MESSAGES)
                 .orderBy("timestamp")
                 .addSnapshotListener { snap, _ ->
@@ -1113,8 +1177,11 @@ object FirebaseRoomRepository {
                 "followersCount" to followersCount.toLong()
             )
             if (country.isNotBlank()) rankMap["country"] = country
+            if (lastEconomyPayloadByUid[authUid] == rankMap) return
+            logWrite("syncUserEconomyStats", "$COL_RANK_STATS/$authUid")
             // Single write to rankStats; user profile is only written on explicit profile changes.
             fs.collection(COL_RANK_STATS).document(authUid).set(rankMap, SetOptions.merge()).await()
+            lastEconomyPayloadByUid[authUid] = rankMap.toMap()
         } catch (_: Exception) {
             lastEconomySync.remove(authUid)
         }
@@ -1218,23 +1285,37 @@ object FirebaseRoomRepository {
             "adminIds" to moderation.adminIds.map { if (it == RoomController.LOCAL_USER_ID) authUid else it }.distinct()
         )
         try {
-            roomRef.set(payload, SetOptions.merge()).await()
+            val payloadHash = payload.hashCode()
+            if (lastRoomPayloadHashByRoom[canonicalRoomId] != payloadHash) {
+                logWrite("saveRoom", "$COL_ROOMS/$canonicalRoomId")
+                roomRef.set(payload, SetOptions.merge()).await()
+                lastRoomPayloadHashByRoom[canonicalRoomId] = payloadHash
+            }
+            val prevMembers = lastMemberSnapshotByRoom[canonicalRoomId].orEmpty()
+            val nextMembers = prevMembers.toMutableMap()
             members.forEach { member ->
                 val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
-                roomRef.collection(SUB_MEMBERS).document(sanitizeKey(netId)).set(
-                    mapOf(
-                        "userId" to netId,
-                        "name" to member.name,
-                        "username" to member.username,
-                        "uid" to member.uid,
-                        "avatarIndex" to member.avatarIndex,
-                        "avatarUrl" to member.avatarUrl,
-                        "frameId" to member.frameId.orEmpty(),
-                        "role" to member.role.name
-                    ),
-                    SetOptions.merge()
-                ).await()
+                val key = sanitizeKey(netId)
+                val sig = "${member.name}|${member.username}|${member.uid}|${member.avatarIndex}|${member.avatarUrl}|${member.frameId.orEmpty()}|${member.role.name}"
+                if (prevMembers[key] != sig) {
+                    logWrite("saveRoom.member", "$COL_ROOMS/$canonicalRoomId/$SUB_MEMBERS/$key")
+                    roomRef.collection(SUB_MEMBERS).document(key).set(
+                        mapOf(
+                            "userId" to netId,
+                            "name" to member.name,
+                            "username" to member.username,
+                            "uid" to member.uid,
+                            "avatarIndex" to member.avatarIndex,
+                            "avatarUrl" to member.avatarUrl,
+                            "frameId" to member.frameId.orEmpty(),
+                            "role" to member.role.name
+                        ),
+                        SetOptions.merge()
+                    ).await()
+                    nextMembers[key] = sig
+                }
             }
+            lastMemberSnapshotByRoom[canonicalRoomId] = nextMembers
         } catch (_: Exception) {
         }
     }
@@ -1262,23 +1343,34 @@ object FirebaseRoomRepository {
         listenerCount: String
     ) {
         val fs = getFirestore(context) ?: return
+        val count = if (isLive) (listenerCount.toIntOrNull() ?: 1) else 0
+        val targetState = isLive to count
+        if (lastRoomLiveStateByRoom[roomId] == targetState) return
         try {
+            logWrite("setRoomLiveState", "$COL_ROOMS/$roomId")
             fs.collection(COL_ROOMS).document(roomId).update(
                 mapOf(
                     "isLive" to isLive,
-                    "liveAudienceCount" to if (isLive) (listenerCount.toIntOrNull() ?: 1) else 0
+                    "liveAudienceCount" to count
                 )
             ).await()
+            lastRoomLiveStateByRoom[roomId] = targetState
+            lastRoomPayloadHashByRoom.remove(roomId)
         } catch (_: Exception) {
         }
     }
 
     suspend fun updateRoomAudienceCount(context: Context, roomId: String, liveAudienceCount: Int) {
         val fs = getFirestore(context) ?: return
+        val clamped = liveAudienceCount.coerceAtLeast(0)
+        val prev = lastRoomLiveStateByRoom[roomId]
+        if (prev != null && prev.second == clamped) return
+        logWrite("updateRoomAudienceCount", "$COL_ROOMS/$roomId")
         runCatching {
             fs.collection(COL_ROOMS).document(roomId).update(
-                mapOf("liveAudienceCount" to liveAudienceCount.coerceAtLeast(0))
+                mapOf("liveAudienceCount" to clamped)
             ).await()
+            lastRoomLiveStateByRoom[roomId] = (prev?.first ?: true) to clamped
         }
     }
 
@@ -1286,8 +1378,11 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
         // Mark OFF first while the leaver's own audience doc still authorizes the update.
+        logWrite("clearLiveSessionData", "$COL_ROOMS/$roomId")
         runCatching {
             roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
+            lastRoomLiveStateByRoom[roomId] = false to 0
+            lastRoomPayloadHashByRoom.remove(roomId)
         }
         // Best-effort cleanup: a guest can delete their own audience/seat docs;
         // chat/kicks deletes are silently skipped for non-owner (rules), which is fine.
@@ -1320,61 +1415,79 @@ object FirebaseRoomRepository {
             val translatedAdmins = moderation.adminIds.map {
                 if (it == RoomController.LOCAL_USER_ID) authUid else it
             }.distinct()
-
-            // Only owner can update room doc adminIds/memberCount per rules
-            runCatching {
-                roomRef.update(
-                    mapOf(
-                        "adminIds" to translatedAdmins,
-                        "memberCount" to members.size.coerceAtLeast(1)
-                    )
-                ).await()
+            val modHash = (translatedAdmins.sorted() to members.size.coerceAtLeast(1)).hashCode()
+            if (lastModerationHashByRoom[roomId] != modHash) {
+                logWrite("saveRoomMembersAndModeration", "$COL_ROOMS/$roomId")
+                // Only owner can update room doc adminIds/memberCount per rules
+                runCatching {
+                    roomRef.update(
+                        mapOf(
+                            "adminIds" to translatedAdmins,
+                            "memberCount" to members.size.coerceAtLeast(1)
+                        )
+                    ).await()
+                    lastModerationHashByRoom[roomId] = modHash
+                }
             }
 
+            val prevMembers = lastMemberSnapshotByRoom[roomId].orEmpty()
+            val nextMembers = prevMembers.toMutableMap()
             members.forEach { member ->
                 val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
                 val key = sanitizeKey(netId)
+                val sig = "${member.name}|${member.username}|${member.uid}|${member.avatarIndex}|${member.avatarUrl}|${member.frameId.orEmpty()}|${member.role.name}"
                 if (key == authUid || moderation.adminIds.contains(RoomController.LOCAL_USER_ID)) {
-                    runCatching {
-                        roomRef.collection(SUB_MEMBERS).document(key).set(
-                            mapOf(
-                                "userId" to netId,
-                                "name" to member.name,
-                                "username" to member.username,
-                                "uid" to member.uid,
-                                "avatarIndex" to member.avatarIndex,
-                                "avatarUrl" to member.avatarUrl,
-                                "frameId" to member.frameId.orEmpty(),
-                                "role" to member.role.name
-                            ),
-                            SetOptions.merge()
-                        ).await()
+                    if (prevMembers[key] != sig) {
+                        logWrite("saveRoomMembersAndModeration.member", "$COL_ROOMS/$roomId/$SUB_MEMBERS/$key")
+                        runCatching {
+                            roomRef.collection(SUB_MEMBERS).document(key).set(
+                                mapOf(
+                                    "userId" to netId,
+                                    "name" to member.name,
+                                    "username" to member.username,
+                                    "uid" to member.uid,
+                                    "avatarIndex" to member.avatarIndex,
+                                    "avatarUrl" to member.avatarUrl,
+                                    "frameId" to member.frameId.orEmpty(),
+                                    "role" to member.role.name
+                                ),
+                                SetOptions.merge()
+                            ).await()
+                            nextMembers[key] = sig
+                        }
                     }
                 }
             }
+            lastMemberSnapshotByRoom[roomId] = nextMembers
 
-            val existingBlocked = roomRef.collection(SUB_BLOCKED).get().await()
             val desiredBlockedIds = moderation.blockedUsers.map {
                 if (it.userId == RoomController.LOCAL_USER_ID) authUid else it.userId
             }.toSet()
-            existingBlocked.documents.forEach { doc ->
-                if (!desiredBlockedIds.contains(doc.id)) {
-                    runCatching { doc.reference.delete().await() }
+            if (lastBlockedIdsByRoom[roomId] != desiredBlockedIds) {
+                val existingBlocked = roomRef.collection(SUB_BLOCKED).get().await()
+                existingBlocked.documents.forEach { doc ->
+                    if (!desiredBlockedIds.contains(doc.id)) {
+                        logWrite("saveRoomMembersAndModeration.unblock", "$COL_ROOMS/$roomId/$SUB_BLOCKED/${doc.id}")
+                        runCatching { doc.reference.delete().await() }
+                    }
                 }
-            }
-            moderation.blockedUsers.forEach { p ->
-                val netId = if (p.userId == RoomController.LOCAL_USER_ID) authUid else p.userId
-                runCatching {
-                    roomRef.collection(SUB_BLOCKED).document(sanitizeKey(netId)).set(
-                        mapOf(
-                            "userId" to netId,
-                            "name" to p.name,
-                            "uid" to p.uid,
-                            "avatarIndex" to p.avatarIndex,
-                            "avatarUrl" to p.avatarUrl
-                        )
-                    ).await()
+                moderation.blockedUsers.forEach { p ->
+                    val netId = if (p.userId == RoomController.LOCAL_USER_ID) authUid else p.userId
+                    val key = sanitizeKey(netId)
+                    logWrite("saveRoomMembersAndModeration.block", "$COL_ROOMS/$roomId/$SUB_BLOCKED/$key")
+                    runCatching {
+                        roomRef.collection(SUB_BLOCKED).document(key).set(
+                            mapOf(
+                                "userId" to netId,
+                                "name" to p.name,
+                                "uid" to p.uid,
+                                "avatarIndex" to p.avatarIndex,
+                                "avatarUrl" to p.avatarUrl
+                            )
+                        ).await()
+                    }
                 }
+                lastBlockedIdsByRoom[roomId] = desiredBlockedIds
             }
         } catch (_: Exception) {
         }
@@ -1502,6 +1615,7 @@ object FirebaseRoomRepository {
             } else {
                 fs.collection(COL_ROOMS)
             }
+            logListener("ATTACH", "observeRooms", "$COL_ROOMS (country=${country.ifBlank { "ALL" }})")
             val regRooms = baseQuery.limit(60).addSnapshotListener { snap, _ ->
                 if (snap != null) {
                     QuotaGuard.recordSuccess()
@@ -1516,6 +1630,9 @@ object FirebaseRoomRepository {
     }
 
     fun removeRoomsObserver(handle: LeaderboardObserverHandle?) {
+        if (handle != null && handle.registrations.isNotEmpty()) {
+            logListener("REMOVE", "removeRoomsObserver", "$COL_ROOMS (${handle.registrations.size} regs)")
+        }
         handle?.registrations?.forEach { runCatching { it.remove() } }
     }
 
@@ -1674,6 +1791,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
+            logWrite("joinRoomPresence", "$COL_ROOMS/$roomId/$SUB_AUDIENCE/$networkId")
             roomRef.collection(SUB_AUDIENCE).document(networkId).set(
                 mapOf(
                     "googleUid" to networkId,
@@ -1855,9 +1973,18 @@ object FirebaseRoomRepository {
         networkUserId: String
     ) {
         val fs = getFirestore(context) ?: return
+        val seatKey = "$roomId#$seatNumber"
+        val payloadHash = listOf(
+            networkUserId, occupant.uid, occupant.name, occupant.username,
+            occupant.avatarUrl, occupant.avatarIndex, occupant.frameId.orEmpty(),
+            occupant.bubbleId.orEmpty(), occupant.role.name, occupant.isMicOn,
+            occupant.isMutedByMod
+        ).hashCode()
+        if (lastSeatWriteByKey[seatKey] == payloadHash) return
         val seatRef = fs.collection(COL_ROOMS).document(roomId)
             .collection(SUB_SEATS).document(seatNumber.toString())
         try {
+            logWrite("writeSeatOccupant", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatNumber")
             seatRef.set(
                 mapOf(
                     "seatNumber" to seatNumber,
@@ -1880,6 +2007,7 @@ object FirebaseRoomRepository {
                 ),
                 SetOptions.merge()
             ).await()
+            lastSeatWriteByKey[seatKey] = payloadHash
         } catch (_: Exception) {
         }
     }
@@ -1890,6 +2018,8 @@ object FirebaseRoomRepository {
         seatNumber: Int
     ) {
         val fs = getFirestore(context) ?: return
+        lastSeatWriteByKey.remove("$roomId#$seatNumber")
+        logWrite("clearSeatOccupant", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatNumber")
         try {
             fs.collection(COL_ROOMS).document(roomId)
                 .collection(SUB_SEATS).document(seatNumber.toString())
@@ -1919,6 +2049,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val now = System.currentTimeMillis()
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
+        logWrite("touchRoomPresence", "$COL_ROOMS/$roomId/$SUB_AUDIENCE/$networkId")
         runCatching {
             roomRef.collection(SUB_AUDIENCE).document(networkId)
                 .update(mapOf("lastSeenAt" to now)).await()
@@ -2068,6 +2199,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val key = sanitizeKey(message.id)
         try {
+            logWrite("pushRoomChatMessage", "$COL_ROOMS/$roomId/$SUB_CHAT/$key")
             fs.collection(COL_ROOMS).document(roomId)
                 .collection(SUB_CHAT).document(key)
                 .set(
@@ -2235,6 +2367,7 @@ object FirebaseRoomRepository {
 
         val regs = mutableListOf<ListenerRegistration>()
         try {
+            logListener("ATTACH", "observeLiveRoomSession", "$COL_ROOMS/$roomId (+seats, +chat)")
             regs += roomRef.addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
                     isLive = snap.getBoolean("isLive") ?: true
@@ -2377,6 +2510,7 @@ object FirebaseRoomRepository {
 
     fun removeLiveRoomObserver(context: Context, handle: LiveRoomObserverHandle?) {
         if (handle == null) return
+        logListener("REMOVE", "removeLiveRoomObserver", "$COL_ROOMS/${handle.roomId} (${handle.registrations.size} regs)")
         handle.emitHandler?.removeCallbacks(handle.emitRunnable)
         handle.registrations.forEach { runCatching { it.remove() } }
         val rtdbListener = handle.rtdbPresenceListener ?: return

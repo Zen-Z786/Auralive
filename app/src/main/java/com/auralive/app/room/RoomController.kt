@@ -219,7 +219,11 @@ class RoomController(
         signalSeatOccupantsBySeat = emptyMap()
 
         _session.value = newState
-        persistModeration(newState)
+        // Only persist moderation to Firestore if our own membership isn't already saved,
+        // NOT blindly on every room entry (re-writes room + all members + blocked docs).
+        if (!savedMembers.any { it.userId == LOCAL_USER_ID }) {
+            persistModeration(newState)
+        }
         val channelUid = myUid.toIntOrNull() ?: 0
         val roomChannelName = room.id.ifBlank { room.uid.trim() }
         voiceEngine.joinChannel(
@@ -413,6 +417,19 @@ class RoomController(
         _session.value = null
     }
 
+    fun disposeListeners() {
+        val closingRoomId = observingRoomId ?: _session.value?.room?.id
+        if (appContext != null && liveRoomListener != null) {
+            FirebaseRoomRepository.removeLiveRoomObserver(appContext, liveRoomListener)
+        }
+        liveRoomListener = null
+        presenceHeartbeatJob?.cancel()
+        presenceHeartbeatJob = null
+        if (closingRoomId == null) {
+            observingRoomId = null
+        }
+    }
+
     fun setMinimized(minimized: Boolean) {
         val current = _session.value ?: return
         _session.value = current.copy(isMinimized = minimized)
@@ -510,18 +527,21 @@ class RoomController(
                 if (outcome is SeatTransactionOutcome.Success) {
                     com.auralive.app.data.QuotaGuard.recordSuccess()
                 } else {
-                    val isQuotaOrTransient = outcome is SeatTransactionOutcome.Failed &&
+                    val isPermissionOrQuotaExhausted = outcome is SeatTransactionOutcome.Failed &&
                         (outcome.message.contains("RESOURCE_EXHAUSTED", true) ||
                             outcome.message.contains("quota", true) ||
-                            outcome.message.contains("UNAVAILABLE", true) ||
+                            outcome.message.contains("Permission denied", true))
+                    val isTransientRetryable = outcome is SeatTransactionOutcome.Failed &&
+                        !isPermissionOrQuotaExhausted &&
+                        (outcome.message.contains("UNAVAILABLE", true) ||
                             outcome.message.contains("ABORTED", true) ||
                             outcome.message.contains("DEADLINE_EXCEEDED", true) ||
                             outcome.message.contains("network", true))
                     when {
-                        isQuotaOrTransient -> {
+                        isTransientRetryable -> {
                             android.util.Log.w(
                                 "AuraSeat",
-                                "Seat write transient/quota failure, retrying fast: ${outcome.message}"
+                                "Seat write transient failure, retrying fast: ${outcome.message}"
                             )
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
                             var retryOutcome: SeatTransactionOutcome = outcome
@@ -543,19 +563,29 @@ class RoomController(
                                 }
                             }
                             if (retryOutcome is SeatTransactionOutcome.Failed) {
-                                // Direct offline-capable set so Firestore syncs without transaction aborts.
-                                FirebaseRoomRepository.writeSeatOccupant(
-                                    context = appContext,
-                                    roomId = current.room.id,
-                                    seatNumber = seatNumber,
-                                    occupant = updatedOccupant,
-                                    networkUserId = myNetworkId
-                                )
+                                val retryQuotaOrPerm = retryOutcome.message.contains("RESOURCE_EXHAUSTED", true) ||
+                                    retryOutcome.message.contains("quota", true) ||
+                                    retryOutcome.message.contains("Permission denied", true)
+                                if (!retryQuotaOrPerm) {
+                                    // Direct offline-capable set so Firestore syncs without transaction aborts.
+                                    FirebaseRoomRepository.writeSeatOccupant(
+                                        context = appContext,
+                                        roomId = current.room.id,
+                                        seatNumber = seatNumber,
+                                        occupant = updatedOccupant,
+                                        networkUserId = myNetworkId
+                                    )
+                                }
                                 com.auralive.app.data.QuotaGuard.recordFailure(
                                     IllegalStateException(retryOutcome.message)
                                 )
                             }
                             lastLocalSeatEditAtMs = System.currentTimeMillis()
+                        }
+                        isPermissionOrQuotaExhausted -> {
+                            com.auralive.app.data.QuotaGuard.recordFailure(
+                                IllegalStateException((outcome as SeatTransactionOutcome.Failed).message)
+                            )
                         }
                         outcome is SeatTransactionOutcome.SeatFull ||
                             outcome is SeatTransactionOutcome.SeatLocked -> {
@@ -1624,16 +1654,16 @@ class RoomController(
     fun syncRoomMetadata(remoteRoom: LiveRoom) {
         val current = _session.value ?: return
         if (current.room.id != remoteRoom.id) return
-        _session.value = current.copy(
-            room = current.room.copy(
-                activeMusicTitle = remoteRoom.activeMusicTitle,
-                activeMusicArtist = remoteRoom.activeMusicArtist,
-                isMusicActive = remoteRoom.isMusicActive,
-                musicStartedBy = remoteRoom.musicStartedBy,
-                musicStartedByUid = remoteRoom.musicStartedByUid,
-                wallpaperUrl = remoteRoom.wallpaperUrl
-            )
+        val nextRoom = current.room.copy(
+            activeMusicTitle = remoteRoom.activeMusicTitle,
+            activeMusicArtist = remoteRoom.activeMusicArtist,
+            isMusicActive = remoteRoom.isMusicActive,
+            musicStartedBy = remoteRoom.musicStartedBy,
+            musicStartedByUid = remoteRoom.musicStartedByUid,
+            wallpaperUrl = remoteRoom.wallpaperUrl
         )
+        if (nextRoom == current.room) return
+        _session.value = current.copy(room = nextRoom)
     }
 
     fun updateRoomWallpaper(wallpaperUrl: String): LiveRoom? {
@@ -1646,6 +1676,17 @@ class RoomController(
     fun updateLocalUserProfile(profile: UserProfile): LiveRoom? {
         val current = _session.value ?: return null
         val cleanName = profile.name.ifBlank { runtimeStr("You", "आप") }
+        val prevMe = current.findParticipant(LOCAL_USER_ID)
+        val profileChanged = prevMe == null ||
+            prevMe.name != cleanName ||
+            (profile.username.isNotBlank() && prevMe.username != profile.username) ||
+            (profile.uid.isNotBlank() && prevMe.uid != profile.uid) ||
+            prevMe.avatarIndex != profile.avatarIndex ||
+            prevMe.avatarUrl != profile.avatarUrl ||
+            prevMe.frameId != profile.equippedFrameId ||
+            prevMe.bubbleId != profile.equippedBubbleId ||
+            myEntryEffectId != profile.equippedEntryId ||
+            myVipLevel != profile.vipLevel
         fun patch(p: RoomParticipant): RoomParticipant =
             if (p.userId == LOCAL_USER_ID) {
                 p.copy(
@@ -1681,7 +1722,7 @@ class RoomController(
         _session.value = updatedState
         myEntryEffectId = profile.equippedEntryId
         myVipLevel = profile.vipLevel
-        if (appContext != null && myNetworkId.isNotBlank()) {
+        if (profileChanged && appContext != null && myNetworkId.isNotBlank()) {
             val meNow = updatedState.findParticipant(LOCAL_USER_ID)
             val mySeat = updatedState.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
             if (meNow != null) {

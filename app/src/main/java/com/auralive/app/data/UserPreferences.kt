@@ -797,9 +797,34 @@ class UserPreferences(private val context: Context) {
 
     suspend fun saveRoomModeration(roomId: String, state: RoomModerationState) {
         context.auraDataStore.edit { prefs ->
-            val map = decodeRoomModeration(prefs[Keys.ROOM_MODERATION_JSON] ?: "{}").toMutableMap()
+            val currentJson = prefs[Keys.ROOM_MODERATION_JSON] ?: "{}"
+            val map = decodeRoomModeration(currentJson).toMutableMap()
+            if (map[roomId] == state) return@edit
             map[roomId] = state
-            prefs[Keys.ROOM_MODERATION_JSON] = encodeRoomModeration(map)
+            val nextJson = encodeRoomModeration(map)
+            if (nextJson != currentJson) {
+                prefs[Keys.ROOM_MODERATION_JSON] = nextJson
+            }
+        }
+    }
+
+    suspend fun saveRoomModerations(entries: Map<String, RoomModerationState>) {
+        if (entries.isEmpty()) return
+        context.auraDataStore.edit { prefs ->
+            val currentJson = prefs[Keys.ROOM_MODERATION_JSON] ?: "{}"
+            val map = decodeRoomModeration(currentJson).toMutableMap()
+            var changed = false
+            for ((roomId, state) in entries) {
+                if (map[roomId] != state) {
+                    map[roomId] = state
+                    changed = true
+                }
+            }
+            if (!changed) return@edit
+            val nextJson = encodeRoomModeration(map)
+            if (nextJson != currentJson) {
+                prefs[Keys.ROOM_MODERATION_JSON] = nextJson
+            }
         }
     }
 
@@ -845,8 +870,11 @@ class UserPreferences(private val context: Context) {
     }
 
     suspend fun replaceSavedRooms(rooms: List<LiveRoom>) {
+        val nextJson = encodeSavedRooms(rooms)
         context.auraDataStore.edit { prefs ->
-            prefs[Keys.SAVED_ROOMS_JSON] = encodeSavedRooms(rooms)
+            if (prefs[Keys.SAVED_ROOMS_JSON] != nextJson) {
+                prefs[Keys.SAVED_ROOMS_JSON] = nextJson
+            }
         }
     }
 
