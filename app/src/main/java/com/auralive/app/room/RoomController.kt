@@ -318,8 +318,7 @@ class RoomController(
                     )
                 }
                 val finalEvent = immediateEvent ?: run {
-                    val catalog = com.auralive.app.data.CloudflareR2Uploader.fetchR2Catalog()
-                    if (catalog != null) ProfileStoreData.mergeRemoteCatalog(catalog)
+                    ProfileStoreData.ensureRemoteCatalogLoaded()
                     val catalogUrl = ProfileStoreData.entryUrlForId(currentUser.equippedEntryId)
                     emitLocalEntry(catalogUrl)
                 }

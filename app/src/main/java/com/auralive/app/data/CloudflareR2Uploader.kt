@@ -3,6 +3,7 @@ package com.auralive.app.data
 import android.content.Context
 import android.net.Uri
 import com.auralive.app.utils.MomentImageHelper
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -11,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class R2UploadResult(
@@ -186,135 +188,185 @@ object CloudflareR2Uploader {
         return clean.startsWith("wallpapers/") || clean.contains("/wallpapers/")
     }
 
-    suspend fun fetchRoomWallpapers(
-        workerUrl: String = DEFAULT_WORKER_URL
-    ): List<RoomWallpaper> = withContext(Dispatchers.IO) {
-        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/wallpapers"
-        return@withContext try {
-            val request = Request.Builder()
-                .url(cleanEndpoint)
-                .get()
-                .build()
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val raw = resp.body?.string().orEmpty()
-                val json = JSONObject(raw)
-                val arr = json.optJSONArray("wallpapers") ?: return@withContext emptyList()
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val key = o.optString("key")
-                        val url = o.optString("url")
-                        if (url.isNotBlank() && isValidWallpaperAsset(key.ifBlank { url })) {
-                            val typeRaw = o.optString("mediaType", "")
-                                .ifBlank { if (isVideoWallpaperUrl(url)) "video" else "image" }
-                            val price = o.optInt("priceDiamonds", 0)
-                            add(
-                                RoomWallpaper(
-                                    key = key,
-                                    name = o.optString("name", "Wallpaper ${i + 1}"),
-                                    url = url,
-                                    mediaType = typeRaw,
-                                    size = o.optLong("size", 0L),
-                                    fileName = o.optString("fileName"),
-                                    priceDiamonds = price,
-                                    isPaid = o.optBoolean("isPaid", typeRaw == "video" || price > 0)
-                                )
+    private const val CACHE_TTL_MS = 60_000L
+
+    private data class CachedHttpResult<T>(
+        val value: T,
+        val etag: String?,
+        val fetchedAtMs: Long
+    )
+
+    private val responseCache = ConcurrentHashMap<String, CachedHttpResult<Any>>()
+    private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<Any?>>()
+
+    @Suppress("UNCHECKED_CAST")
+    private suspend fun <T : Any> fetchCachedJson(
+        endpoint: String,
+        forceRefresh: Boolean,
+        fallback: T?,
+        parser: (JSONObject) -> T?
+    ): T? = withContext(Dispatchers.IO) {
+        val existingCache = responseCache[endpoint] as? CachedHttpResult<T>
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && existingCache != null && (now - existingCache.fetchedAtMs) < CACHE_TTL_MS) {
+            return@withContext existingCache.value
+        }
+
+        val mine = CompletableDeferred<Any?>()
+        val existingFlight = inFlightRequests.putIfAbsent(endpoint, mine)
+        if (existingFlight != null) {
+            return@withContext (existingFlight.await() as? T) ?: existingCache?.value ?: fallback
+        }
+
+        try {
+            val reqBuilder = Request.Builder().url(endpoint).get()
+            if (!existingCache?.etag.isNullOrBlank()) {
+                reqBuilder.header("If-None-Match", existingCache!!.etag!!)
+            }
+            val parsed: T? = httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                when {
+                    resp.code == 304 && existingCache != null -> {
+                        responseCache[endpoint] = existingCache.copy(fetchedAtMs = System.currentTimeMillis())
+                        existingCache.value
+                    }
+                    resp.isSuccessful -> {
+                        val raw = resp.body?.string().orEmpty()
+                        val data = parser(JSONObject(raw))
+                        if (data != null) {
+                            responseCache[endpoint] = CachedHttpResult(
+                                value = data,
+                                etag = resp.header("ETag") ?: existingCache?.etag,
+                                fetchedAtMs = System.currentTimeMillis()
                             )
                         }
+                        data ?: existingCache?.value
                     }
+                    else -> existingCache?.value
                 }
             }
+            val result = parsed ?: fallback
+            mine.complete(result)
+            result
         } catch (_: Exception) {
-            emptyList()
+            val result = existingCache?.value ?: fallback
+            mine.complete(result)
+            result
+        } finally {
+            inFlightRequests.remove(endpoint, mine)
         }
     }
 
-    suspend fun fetchEmojiCatalog(
-        workerUrl: String = DEFAULT_WORKER_URL
-    ): List<RoomEmoji> = withContext(Dispatchers.IO) {
-        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/emojis"
-        return@withContext try {
-            val request = Request.Builder()
-                .url(cleanEndpoint)
-                .get()
-                .build()
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val json = JSONObject(resp.body?.string().orEmpty())
-                val arr = json.optJSONArray("emojis") ?: return@withContext emptyList()
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val url = o.optString("url").trim()
-                        if (url.isBlank()) continue
-                        val typeRaw = o.optString("mediaType").lowercase()
+    suspend fun fetchRoomWallpapers(
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): List<RoomWallpaper> {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/wallpapers"
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = emptyList<RoomWallpaper>()
+        ) { json ->
+            val arr = json.optJSONArray("wallpapers") ?: return@fetchCachedJson emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val key = o.optString("key")
+                    val url = o.optString("url")
+                    if (url.isNotBlank() && isValidWallpaperAsset(key.ifBlank { url })) {
+                        val typeRaw = o.optString("mediaType", "")
+                            .ifBlank { if (isVideoWallpaperUrl(url)) "video" else "image" }
+                        val price = o.optInt("priceDiamonds", 0)
                         add(
-                            RoomEmoji(
-                                id = o.optString("id").ifBlank { o.optString("key") },
-                                name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
-                                mediaType = if (typeRaw == "mp4" || typeRaw == "video") {
-                                    EmojiMediaType.MP4
-                                } else {
-                                    EmojiMediaType.SVGA
-                                },
-                                url = url
+                            RoomWallpaper(
+                                key = key,
+                                name = o.optString("name", "Wallpaper ${i + 1}"),
+                                url = url,
+                                mediaType = typeRaw,
+                                size = o.optLong("size", 0L),
+                                fileName = o.optString("fileName"),
+                                priceDiamonds = price,
+                                isPaid = o.optBoolean("isPaid", typeRaw == "video" || price > 0)
                             )
                         )
                     }
                 }
             }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        } ?: emptyList()
+    }
+
+    suspend fun fetchEmojiCatalog(
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): List<RoomEmoji> {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/emojis"
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = emptyList<RoomEmoji>()
+        ) { json ->
+            val arr = json.optJSONArray("emojis") ?: return@fetchCachedJson emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val url = o.optString("url").trim()
+                    if (url.isBlank()) continue
+                    val typeRaw = o.optString("mediaType").lowercase()
+                    add(
+                        RoomEmoji(
+                            id = o.optString("id").ifBlank { o.optString("key") },
+                            name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
+                            mediaType = if (typeRaw == "mp4" || typeRaw == "video") {
+                                EmojiMediaType.MP4
+                            } else {
+                                EmojiMediaType.SVGA
+                            },
+                            url = url
+                        )
+                    )
+                }
+            }
+        } ?: emptyList()
     }
 
     suspend fun fetchR2Catalog(
-        workerUrl: String = DEFAULT_WORKER_URL
-    ): R2CatalogResult? = withContext(Dispatchers.IO) {
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): R2CatalogResult? {
         val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/catalog"
-        return@withContext try {
-            val request = Request.Builder()
-                .url(cleanEndpoint)
-                .get()
-                .build()
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
-                val raw = resp.body?.string().orEmpty()
-                val json = JSONObject(raw)
-
-                fun parseArray(key: String, forceHidden: Boolean): List<R2CatalogItem> {
-                    val arr = json.optJSONArray(key) ?: return emptyList()
-                    return buildList {
-                        for (i in 0 until arr.length()) {
-                            val o = arr.optJSONObject(i) ?: continue
-                            val id = o.optString("id").trim()
-                            val url = o.optString("url").trim()
-                            if (id.isNotBlank() && url.isNotBlank()) {
-                                add(
-                                    R2CatalogItem(
-                                        id = id,
-                                        key = o.optString("key"),
-                                        name = o.optString("name", "Item"),
-                                        category = o.optString("category"),
-                                        priceDiamonds = o.optInt("priceDiamonds", 100),
-                                        url = url,
-                                        mediaType = o.optString("mediaType", "image"),
-                                        isHidden = forceHidden || o.optBoolean("hidden", false)
-                                    )
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = null
+        ) { json ->
+            fun parseArray(key: String, forceHidden: Boolean): List<R2CatalogItem> {
+                val arr = json.optJSONArray(key) ?: return emptyList()
+                return buildList {
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val id = o.optString("id").trim()
+                        val url = o.optString("url").trim()
+                        if (id.isNotBlank() && url.isNotBlank()) {
+                            add(
+                                R2CatalogItem(
+                                    id = id,
+                                    key = o.optString("key"),
+                                    name = o.optString("name", "Item"),
+                                    category = o.optString("category"),
+                                    priceDiamonds = o.optInt("priceDiamonds", 100),
+                                    url = url,
+                                    mediaType = o.optString("mediaType", "image"),
+                                    isHidden = forceHidden || o.optBoolean("hidden", false)
                                 )
-                            }
+                            )
                         }
                     }
                 }
-
-                R2CatalogResult(
-                    publicItems = parseArray("items", forceHidden = false),
-                    hiddenItems = parseArray("hiddenItems", forceHidden = true)
-                )
             }
-        } catch (_: Exception) {
-            null
+
+            R2CatalogResult(
+                publicItems = parseArray("items", forceHidden = false),
+                hiddenItems = parseArray("hiddenItems", forceHidden = true)
+            )
         }
     }
 }

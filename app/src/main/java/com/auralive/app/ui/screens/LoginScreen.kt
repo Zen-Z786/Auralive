@@ -682,20 +682,24 @@ fun LoginScreen(
                         }
                         isSendingReset = true
                         coroutineScope.launch {
-                            AuthManager.sendPasswordReset(context, clean)
-                                .onSuccess { msg ->
-                                    isSendingReset = false
-                                    showForgotDialog = false
-                                    errorMessage = null
-                                    infoMessage = msg
-                                }
-                                .onFailure { err ->
-                                    isSendingReset = false
-                                    forgotError = err.message ?: runtimeStr(
-                                        "Could not send reset link",
-                                        "रीसेट लिंक नहीं भेजा जा सका"
-                                    )
-                                }
+                            try {
+                                AuthManager.sendPasswordReset(context, clean)
+                                    .onSuccess { msg ->
+                                        showForgotDialog = false
+                                        errorMessage = null
+                                        infoMessage = msg
+                                    }
+                                    .onFailure { err ->
+                                        forgotError = err.message ?: runtimeStr(
+                                            "Could not send reset link",
+                                            "रीसेट लिंक नहीं भेजा जा सका"
+                                        )
+                                    }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } finally {
+                                isSendingReset = false
+                            }
                         }
                     }
                 ) {

@@ -268,19 +268,37 @@ fun AuraNavGraph(
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = navBackStackEntry?.destination?.route
+    var authNavInFlightOrDone by remember { mutableStateOf(false) }
+    val repairedEntryKeys = remember { mutableSetOf<String>() }
+    var resourcesDestroyed by remember { mutableStateOf(false) }
+    var isClosingActiveRoom by remember { mutableStateOf(false) }
+
+    fun navigateHomeFromLoginIfReady() {
+        if (authNavInFlightOrDone) return
+        if (navController.currentDestination?.route != Screen.Login.route) return
+        authNavInFlightOrDone = true
+        navController.navigate(Screen.Home.route) {
+            popUpTo(0) { inclusive = true }
+            launchSingleTop = true
+        }
+    }
+
     val authState by AuthManager.authState.collectAsState()
     LaunchedEffect(Unit) {
         AuthManager.ensureAuthListener(context)
     }
-    LaunchedEffect(currentProfile.isLoggedIn, authState.isSignedIn) {
+    LaunchedEffect(currentProfile.isLoggedIn, authState.isSignedIn, currentRoute) {
+        if (!currentProfile.isLoggedIn && !authState.isSignedIn) {
+            authNavInFlightOrDone = false
+            return@LaunchedEffect
+        }
         if (currentProfile.isLoggedIn &&
             authState.isSignedIn &&
-            navController.currentDestination?.route == Screen.Login.route
+            currentRoute == Screen.Login.route
         ) {
-            navController.navigate(Screen.Home.route) {
-                popUpTo(0) { inclusive = true }
-                launchSingleTop = true
-            }
+            navigateHomeFromLoginIfReady()
         }
     }
 
@@ -313,11 +331,14 @@ fun AuraNavGraph(
 
     DisposableEffect(Unit) {
         onDispose {
-            roomController.disposeListeners()
-            com.auralive.app.audio.AuraSignalingManager.disconnect()
-            musicPlayer.stopAndClear()
-            voiceEngine.destroy()
-            RoomFloatingService.stop(context)
+            if (!resourcesDestroyed) {
+                resourcesDestroyed = true
+                roomController.disposeListeners()
+                com.auralive.app.audio.AuraSignalingManager.disconnect()
+                musicPlayer.stopAndClear()
+                voiceEngine.destroy()
+                RoomFloatingService.stop(context)
+            }
         }
     }
 
@@ -1023,8 +1044,6 @@ fun AuraNavGraph(
 
     val latestChatThreads by rememberUpdatedState(allChatThreads)
     val latestModerationMap by rememberUpdatedState(roomModerationMap)
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
     val currentChatUserId = navBackStackEntry?.arguments?.getString("userId")
     val latestRoute by rememberUpdatedState(currentRoute)
     val latestChatUserId by rememberUpdatedState(currentChatUserId)
@@ -1080,9 +1099,13 @@ fun AuraNavGraph(
             // Auto-repair legacy profiles where equippedEntryId exists but URL was never saved.
             var resolvedEntryUrl = fbUser.equippedEntryUrl
             var resolvedEntryType = fbUser.equippedEntryType
-            if (resolvedEntryUrl.isBlank() && !fbUser.equippedEntryId.isNullOrBlank()) {
-                val catalog = CloudflareR2Uploader.fetchR2Catalog()
-                if (catalog != null) ProfileStoreData.mergeRemoteCatalog(catalog)
+            val repairKey = "${fbUser.ownerUid}:${fbUser.equippedEntryId.orEmpty()}"
+            if (resolvedEntryUrl.isBlank() &&
+                !fbUser.equippedEntryId.isNullOrBlank() &&
+                !repairedEntryKeys.contains(repairKey)
+            ) {
+                repairedEntryKeys.add(repairKey)
+                ProfileStoreData.ensureRemoteCatalogLoaded()
                 resolvedEntryUrl = ProfileStoreData.entryUrlForId(fbUser.equippedEntryId).orEmpty()
                 resolvedEntryType = RoomController.normalizeEntryMediaType(
                     resolvedEntryUrl,
@@ -1131,8 +1154,9 @@ fun AuraNavGraph(
                 fbUser.equippedGiftPattiId
             ).filter { it.isNotBlank() }.toSet()
             userPreferences.mergeBackpackItems(fbUser.backpackItemIds + equippedIds)
-            if (equippedIds.isNotEmpty()) {
-                FirebaseRoomRepository.addBackpackItemsToFirestore(context, equippedIds)
+            val missingEquipped = equippedIds.filterNot { it in fbUser.backpackItemIds }.toSet()
+            if (missingEquipped.isNotEmpty()) {
+                FirebaseRoomRepository.addBackpackItemsToFirestore(context, missingEquipped)
             }
             // Preload equipped entry media before the user enters a room so it starts instantly.
             if (resolvedEntryUrl.isNotBlank()) {
@@ -1149,9 +1173,7 @@ fun AuraNavGraph(
                 }
                 rooms = snap.rooms
                 userPreferences.replaceSavedRooms(snap.rooms)
-                snap.moderationMap.forEach { (rid, mod) ->
-                    userPreferences.saveRoomModeration(rid, mod)
-                }
+                userPreferences.saveRoomModerations(snap.moderationMap)
             }
         }
     }
@@ -1236,15 +1258,15 @@ fun AuraNavGraph(
             (closingRoom.id == currentProfile.myRoomId && !closingRoom.ownerId.startsWith("owner_"))
         if (!isOwnedByMe) return
 
-        val updatedMod = RoomModerationState(
-            adminIds = session.adminIds,
-            blockedUsers = session.blockedUsers,
-            joinedMemberIds = session.joinedMemberIds,
-            savedMembers = session.allMembers()
-        )
         // Owner leaving does NOT turn the room OFF: other seated/audience users keep it LIVE.
         // FirebaseRoomRepository.leaveRoomPresence closes the room only when the last occupant leaves.
-        coroutineScope.launch {
+        coroutineScope.launch(Dispatchers.IO) {
+            val updatedMod = RoomModerationState(
+                adminIds = session.adminIds,
+                blockedUsers = session.blockedUsers,
+                joinedMemberIds = session.joinedMemberIds,
+                savedMembers = session.allMembers()
+            )
             userPreferences.saveRoomModeration(closingRoom.id, updatedMod)
             FirebaseRoomRepository.saveRoomMembersAndModeration(
                 context = context,
@@ -1440,69 +1462,75 @@ fun AuraNavGraph(
     }
 
     fun closeActiveRoomCompletely() {
-        val currentRouteNow = navController.currentDestination?.route
-        val isRoomRouteNow = currentRouteNow == Screen.Room.route ||
-            currentRouteNow == Screen.RoomSettings.route ||
-            currentRouteNow == Screen.RoomEdit.route ||
-            currentRouteNow?.startsWith("room/") == true
-        val wasInRoom = isRoomRouteNow ||
-            latestRoute == Screen.Room.route ||
-            latestRoute == Screen.RoomSettings.route ||
-            latestRoute == Screen.RoomEdit.route ||
-            latestRoute?.startsWith("room/") == true
-        val sessionSnapshot = roomController.session.value
-        val closingRoomId = activeRoomSession?.room?.id ?: sessionSnapshot?.room?.id
-        val myAuthUid = AuthManager.currentAuthUid()
-        val shouldStopMusicSignal = closingRoomId != null &&
-            (currentSong != null || activeRoomSession?.room?.musicStartedByUid == myAuthUid)
+        if (isClosingActiveRoom) return
+        isClosingActiveRoom = true
+        try {
+            val currentRouteNow = navController.currentDestination?.route
+            val isRoomRouteNow = currentRouteNow == Screen.Room.route ||
+                currentRouteNow == Screen.RoomSettings.route ||
+                currentRouteNow == Screen.RoomEdit.route ||
+                currentRouteNow?.startsWith("room/") == true
+            val wasInRoom = isRoomRouteNow ||
+                latestRoute == Screen.Room.route ||
+                latestRoute == Screen.RoomSettings.route ||
+                latestRoute == Screen.RoomEdit.route ||
+                latestRoute?.startsWith("room/") == true
+            val sessionSnapshot = roomController.session.value
+            val closingRoomId = activeRoomSession?.room?.id ?: sessionSnapshot?.room?.id
+            val myAuthUid = AuthManager.currentAuthUid()
+            val shouldStopMusicSignal = closingRoomId != null &&
+                (currentSong != null || activeRoomSession?.room?.musicStartedByUid == myAuthUid)
 
-        // Immediately clear overlays/floating UI and pop room route so UI never freezes or flashes black.
-        selectedParticipant = null
-        selectedEmptySeat = null
-        inviteTargetSeatNumber = null
-        pendingRoomMentionName = null
-        showGiftSheet = false
-        activeLaunchGift = null
-        pendingStageAfterLaunch = null
-        activeStageGift = null
-        pendingFlyAfterStage = null
-        flyWaveQueue = emptyList()
-        currentFlyWave = null
-        isFlySettling = false
-        seatBurstTriggers = emptyMap()
-        val comboToSettle = activeGiftCombo
-        activeGiftCombo = null
-        activeVipBanner = null
-        vipBannerQueue = emptyList()
-        lastStateSyncRoomId = ""
-        musicStartedByNumericUid = ""
-        processedGiftEventIds.clear()
-        isMusicBarVisible = true
-        FloatingRoomBridge.updateSnapshot(null)
-        RoomFloatingService.stop(context)
+            // Immediately clear overlays/floating UI and pop room route so UI never freezes or flashes black.
+            selectedParticipant = null
+            selectedEmptySeat = null
+            inviteTargetSeatNumber = null
+            pendingRoomMentionName = null
+            showGiftSheet = false
+            activeLaunchGift = null
+            pendingStageAfterLaunch = null
+            activeStageGift = null
+            pendingFlyAfterStage = null
+            flyWaveQueue = emptyList()
+            currentFlyWave = null
+            isFlySettling = false
+            seatBurstTriggers = emptyMap()
+            val comboToSettle = activeGiftCombo
+            activeGiftCombo = null
+            activeVipBanner = null
+            vipBannerQueue = emptyList()
+            lastStateSyncRoomId = ""
+            musicStartedByNumericUid = ""
+            processedGiftEventIds.clear()
+            isMusicBarVisible = true
+            FloatingRoomBridge.updateSnapshot(null)
+            RoomFloatingService.stop(context)
 
-        if (wasInRoom) {
-            popToHomeSafely()
+            if (wasInRoom) {
+                popToHomeSafely()
+            }
+
+            if (shouldStopMusicSignal && closingRoomId != null) {
+                publishMusicStateSignal(
+                    roomId = closingRoomId,
+                    title = "",
+                    artist = "",
+                    isPlaying = false,
+                    startedBy = "",
+                    startedByUid = "",
+                    startedByNumericUid = "",
+                    volume = musicVolume
+                )
+            }
+            // Non-blocking immediate state reset; blocking network/SDK cleanup runs off the UI thread.
+            roomController.leaveRoom()
+            AuraSignalingManager.disconnect()
+            musicPlayer.stopAndClear()
+            persistOwnedRoomModerationOnLeave(sessionSnapshot)
+            settleActiveComboNow(comboToSettle)
+        } finally {
+            isClosingActiveRoom = false
         }
-
-        if (shouldStopMusicSignal && closingRoomId != null) {
-            publishMusicStateSignal(
-                roomId = closingRoomId,
-                title = "",
-                artist = "",
-                isPlaying = false,
-                startedBy = "",
-                startedByUid = "",
-                startedByNumericUid = "",
-                volume = musicVolume
-            )
-        }
-        // Non-blocking immediate state reset; blocking network/SDK cleanup runs off the UI thread.
-        roomController.leaveRoom()
-        AuraSignalingManager.disconnect()
-        musicPlayer.stopAndClear()
-        persistOwnedRoomModerationOnLeave(sessionSnapshot)
-        settleActiveComboNow(comboToSettle)
     }
 
     onForcedRoomExit = { reason ->
@@ -1813,103 +1841,115 @@ fun AuraNavGraph(
             composable(Screen.Login.route) {
                 LoginScreen(
                     onAuthSuccess = { email, displayName, method, isNewUser ->
-                        val authUid = AuthManager.currentAuthUid()
-                        val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
-                        val fbResult = FirebaseRoomRepository.ensureOrFetchFirestoreUserResult(
-                            context = context,
-                            fallbackName = displayName,
-                            fallbackPhotoUrl = authPhotoUrl,
-                            email = email
-                        )
-                        val fbUser = fbResult.getOrNull()
-                        when {
-                            fbUser == null -> {
-                                fbResult.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
-                                    ?: runtimeStr(
-                                        "Could not connect to Firestore. Enable Firestore & check rules.",
-                                        "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
-                                    )
-                            }
-                            fbUser.isBanned -> {
-                                AuthManager.signOut(context)
-                                userPreferences.clearSession()
-                                runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है")
-                            }
-                            else -> {
-                                val resolvedName = fbUser.name.ifBlank { null }
-                                    ?: displayName.ifBlank { null }
-                                    ?: email.substringBefore("@").ifBlank { "Aura User" }
-                                val resolvedUid = fbUser.ownerUid
-                                val resolvedCountry = fbUser.country.ifBlank {
-                                    FirebaseRoomRepository.detectDeviceCountry(context)
-                                }
-                                val resolvedAvatarUrl = fbUser.avatarUrl.ifBlank { null } ?: authPhotoUrl
-                                val resolvedMyRoomId = fbUser.myRoomId.ifBlank {
-                                    FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
-                                }
-                                val resolvedFrameId = fbUser.equippedFrameId
-
-                                if (!isNewUser && resolvedName.isNotBlank()) {
-                                    userPreferences.saveProfile(
-                                        email = email,
-                                        loginMethod = method,
-                                        name = resolvedName,
-                                        bio = "",
-                                        interests = emptySet(),
-                                        avatarIndex = 0,
-                                        avatarUrl = resolvedAvatarUrl,
-                                        existingUid = resolvedUid,
-                                        cacheKeyAuthUid = authUid,
-                                        country = resolvedCountry,
-                                        coins = fbUser.coin,
-                                        diamonds = fbUser.diamond,
-                                        level = fbUser.level,
-                                        wealthXp = fbUser.wealthXp.toInt(),
-                                        isBanned = fbUser.isBanned,
-                                        myRoomId = resolvedMyRoomId
-                                    )
-                                    if (!resolvedFrameId.isNullOrBlank()) {
-                                        userPreferences.equipFrameById(resolvedFrameId)
-                                    }
-                                    coroutineScope.launch {
-                                        FirebaseRoomRepository.saveUserProfile(
-                                            context = context,
-                                            ownerUid = resolvedUid,
-                                            name = resolvedName,
-                                            avatarUrl = resolvedAvatarUrl,
-                                            equippedFrameId = resolvedFrameId
+                        if (authNavInFlightOrDone) return@LoginScreen null
+                        authNavInFlightOrDone = true
+                        try {
+                            val authUid = AuthManager.currentAuthUid()
+                            val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
+                            val fbResult = FirebaseRoomRepository.ensureOrFetchFirestoreUserResult(
+                                context = context,
+                                fallbackName = displayName,
+                                fallbackPhotoUrl = authPhotoUrl,
+                                email = email
+                            )
+                            val fbUser = fbResult.getOrNull()
+                            when {
+                                fbUser == null -> {
+                                    authNavInFlightOrDone = false
+                                    fbResult.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
+                                        ?: runtimeStr(
+                                            "Could not connect to Firestore. Enable Firestore & check rules.",
+                                            "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
                                         )
-                                        AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
-                                    }
-                                    withContext(Dispatchers.Main.immediate) {
-                                        if (navController.currentDestination?.route == Screen.Login.route) {
-                                            navController.navigate(Screen.Home.route) {
-                                                popUpTo(0) { inclusive = true }
-                                                launchSingleTop = true
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    withContext(Dispatchers.Main.immediate) {
-                                        if (navController.currentDestination?.route == Screen.Login.route) {
-                                            navController.navigate(
-                                                Screen.ProfileSetup.createRoute(
-                                                    email = email,
-                                                    method = method,
-                                                    edit = false,
-                                                    name = resolvedName,
-                                                    avatarUrl = resolvedAvatarUrl,
-                                                    bio = "",
-                                                    avatarIndex = 0
-                                                )
-                                            ) {
-                                                launchSingleTop = true
-                                            }
-                                        }
-                                    }
                                 }
-                                null
+                                fbUser.isBanned -> {
+                                    authNavInFlightOrDone = false
+                                    AuthManager.signOut(context)
+                                    userPreferences.clearSession()
+                                    runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है")
+                                }
+                                else -> {
+                                    val resolvedName = fbUser.name.ifBlank { null }
+                                        ?: displayName.ifBlank { null }
+                                        ?: email.substringBefore("@").ifBlank { "Aura User" }
+                                    val resolvedUid = fbUser.ownerUid
+                                    val resolvedCountry = fbUser.country.ifBlank {
+                                        FirebaseRoomRepository.detectDeviceCountry(context)
+                                    }
+                                    val resolvedAvatarUrl = fbUser.avatarUrl.ifBlank { null } ?: authPhotoUrl
+                                    val resolvedMyRoomId = fbUser.myRoomId.ifBlank {
+                                        FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
+                                    }
+                                    val resolvedFrameId = fbUser.equippedFrameId
+
+                                    if (!isNewUser && resolvedName.isNotBlank()) {
+                                        userPreferences.saveProfile(
+                                            email = email,
+                                            loginMethod = method,
+                                            name = resolvedName,
+                                            bio = "",
+                                            interests = emptySet(),
+                                            avatarIndex = 0,
+                                            avatarUrl = resolvedAvatarUrl,
+                                            existingUid = resolvedUid,
+                                            cacheKeyAuthUid = authUid,
+                                            country = resolvedCountry,
+                                            coins = fbUser.coin,
+                                            diamonds = fbUser.diamond,
+                                            level = fbUser.level,
+                                            wealthXp = fbUser.wealthXp.toInt(),
+                                            isBanned = fbUser.isBanned,
+                                            myRoomId = resolvedMyRoomId
+                                        )
+                                        if (!resolvedFrameId.isNullOrBlank()) {
+                                            userPreferences.equipFrameById(resolvedFrameId)
+                                        }
+                                        coroutineScope.launch {
+                                            FirebaseRoomRepository.saveUserProfile(
+                                                context = context,
+                                                ownerUid = resolvedUid,
+                                                name = resolvedName,
+                                                avatarUrl = resolvedAvatarUrl,
+                                                equippedFrameId = resolvedFrameId
+                                            )
+                                            AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
+                                        }
+                                        withContext(Dispatchers.Main.immediate) {
+                                            if (navController.currentDestination?.route == Screen.Login.route) {
+                                                navController.navigate(Screen.Home.route) {
+                                                    popUpTo(0) { inclusive = true }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        withContext(Dispatchers.Main.immediate) {
+                                            if (navController.currentDestination?.route == Screen.Login.route) {
+                                                navController.navigate(
+                                                    Screen.ProfileSetup.createRoute(
+                                                        email = email,
+                                                        method = method,
+                                                        edit = false,
+                                                        name = resolvedName,
+                                                        avatarUrl = resolvedAvatarUrl,
+                                                        bio = "",
+                                                        avatarIndex = 0
+                                                    )
+                                                ) {
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
+                                    }
+                                    null
+                                }
                             }
+                        } catch (ce: kotlinx.coroutines.CancellationException) {
+                            authNavInFlightOrDone = false
+                            throw ce
+                        } catch (t: Throwable) {
+                            authNavInFlightOrDone = false
+                            t.localizedMessage?.takeIf { it.isNotBlank() } ?: "Sign-in failed"
                         }
                     }
                 )
@@ -1972,7 +2012,10 @@ fun AuraNavGraph(
                 ProfileSetupScreen(
                     initialProfile = initialSetupProfile,
                     isEditMode = isEdit,
-                    onBack = { navController.popBackStack() },
+                    onBack = {
+                        authNavInFlightOrDone = false
+                        navController.popBackStack()
+                    },
                     onSaveProfile = { name, bio, interests, avatarIndex, avatarUrl ->
                         coroutineScope.launch {
                             val authUid = AuthManager.currentAuthUid()
@@ -2553,12 +2596,9 @@ fun AuraNavGraph(
                                 }
                                 ShopCategory.ENTRY -> {
                                     val isUnequip = currentProfile.equippedEntryId == item.id
-                                    // Always resolve the real URL from the LIVE Cloudflare R2 catalog,
+                                    // Always ensure the LIVE Cloudflare R2 catalog is loaded,
                                     // never rely on a stale in-memory ShopItem (frameAssetName can be null).
-                                    val freshCatalog = CloudflareR2Uploader.fetchR2Catalog()
-                                    if (freshCatalog != null) {
-                                        ProfileStoreData.mergeRemoteCatalog(freshCatalog)
-                                    }
+                                    ProfileStoreData.ensureRemoteCatalogLoaded()
                                     val resolvedUrl = if (isUnequip) {
                                         ""
                                     } else {

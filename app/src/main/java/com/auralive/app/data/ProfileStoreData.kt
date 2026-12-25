@@ -293,6 +293,10 @@ object ProfileStoreData {
     @Volatile
     private var dynamicNonFrameItems: List<ShopItem> = emptyList()
 
+    @Volatile
+    var isRemoteCatalogLoaded: Boolean = false
+        private set
+
     var catalogRevision by mutableIntStateOf(0)
         private set
 
@@ -314,9 +318,17 @@ object ProfileStoreData {
             )
         } + (builtInNonFrameItems + dynamicNonFrameItems).distinctBy { it.id }
 
+    suspend fun ensureRemoteCatalogLoaded(forceRefresh: Boolean = false): Boolean {
+        if (isRemoteCatalogLoaded && !forceRefresh) return true
+        val catalog = CloudflareR2Uploader.fetchR2Catalog(forceRefresh = forceRefresh) ?: return isRemoteCatalogLoaded
+        mergeRemoteCatalog(catalog)
+        RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
+        return true
+    }
+
     fun mergeRemoteCatalog(result: R2CatalogResult) {
         val allRemote = result.publicItems + result.hiddenItems
-        dynamicFrames = allRemote
+        val nextFrames = allRemote
             .filter { it.category == "frame" }
             .map { item ->
                 FrameItem(
@@ -331,7 +343,7 @@ object ProfileStoreData {
                 )
             }
 
-        dynamicNonFrameItems = allRemote.mapNotNull { item ->
+        val nextNonFrameItems = allRemote.mapNotNull { item ->
             val cat = when (item.category) {
                 "entry" -> ShopCategory.ENTRY
                 "chat_bubble" -> ShopCategory.CHAT_BUBBLE
@@ -358,7 +370,15 @@ object ProfileStoreData {
                 isHidden = item.isHidden
             )
         }
-        catalogRevision++
+        val changed = !isRemoteCatalogLoaded ||
+            nextFrames != dynamicFrames ||
+            nextNonFrameItems != dynamicNonFrameItems
+        dynamicFrames = nextFrames
+        dynamicNonFrameItems = nextNonFrameItems
+        isRemoteCatalogLoaded = true
+        if (changed) {
+            catalogRevision++
+        }
     }
 
     fun shopVisibleFrames(): List<FrameItem> = frames.filter { !it.isHidden }
@@ -367,8 +387,10 @@ object ProfileStoreData {
         shopItems.filter { it.category == category && !it.isHidden }
 
     fun shopItemById(id: String?): ShopItem? {
-        if (id.isNullOrBlank()) return null
-        return shopItems.firstOrNull { it.id == id }
+        val clean = id?.trim()
+        if (clean.isNullOrBlank()) return null
+        return shopItems.firstOrNull { it.id == clean }
+            ?: shopItems.firstOrNull { it.id.equals(clean, ignoreCase = true) }
     }
 
     fun entryUrlForId(id: String?): String? {

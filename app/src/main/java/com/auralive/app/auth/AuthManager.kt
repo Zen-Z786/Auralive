@@ -6,6 +6,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Log
 import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignIn
@@ -14,6 +15,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
@@ -53,6 +55,7 @@ sealed class AuthResultState {
 
 object AuthManager {
 
+    private const val TAG = "AuraAuth"
     private const val AUTH_TIMEOUT_MS = 20_000L
 
     private val _authState = MutableStateFlow(AuthUserState())
@@ -269,12 +272,14 @@ object AuthManager {
         data: Intent?
     ): AuthResultState {
         if (!isFirebaseConfigured(context)) {
+            Log.e(TAG, "GoogleSignIn aborted: Firebase not configured")
             return AuthResultState.Error(
                 runtimeStr("Firebase is not configured", "फ़ायरबेस कॉन्फ़िगर नहीं है")
             )
         }
         ensureAuthListener(context)
         if (data == null && resultCode != Activity.RESULT_OK) {
+            Log.w(TAG, "GoogleSignIn cancelled by user (resultCode=$resultCode, data=null)")
             return AuthResultState.Cancelled(
                 runtimeStr("Google sign-in cancelled", "गूगल लॉगिन रद्द किया गया")
             )
@@ -284,6 +289,7 @@ object AuthManager {
             val account = task.getResult(ApiException::class.java)
             val idToken = account?.idToken
             if (idToken.isNullOrBlank()) {
+                Log.e(TAG, "GoogleSignIn failed: missing idToken (resultCode=$resultCode)")
                 return AuthResultState.Error(
                     runtimeStr(
                         "Missing Google ID token. Check SHA-1 and Web Client ID.",
@@ -304,6 +310,7 @@ object AuthManager {
             val resolvedPhoto = user?.photoUrl?.toString()?.takeIf { it.isNotBlank() }
                 ?: account.photoUrl?.toString().orEmpty()
             val isNew = result.additionalUserInfo?.isNewUser ?: resolvedName.isBlank()
+            Log.d(TAG, "GoogleSignIn success: uid=${user?.uid.orEmpty()} isNew=$isNew")
             AuthResultState.Success(
                 email = resolvedEmail.trim(),
                 displayName = resolvedName.trim(),
@@ -312,6 +319,7 @@ object AuthManager {
                 photoUrl = resolvedPhoto.trim()
             )
         } catch (e: ApiException) {
+            Log.w(TAG, "GoogleSignIn ApiException statusCode=${e.statusCode} resultCode=$resultCode", e)
             when (e.statusCode) {
                 12501 -> AuthResultState.Cancelled(
                     runtimeStr("Google sign-in cancelled", "गूगल लॉगिन रद्द किया गया")
@@ -335,7 +343,8 @@ object AuthManager {
                     )
                 )
             }
-        } catch (_: TimeoutCancellationException) {
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "GoogleSignIn timed out after ${AUTH_TIMEOUT_MS}ms", e)
             AuthResultState.Error(
                 runtimeStr(
                     "Firebase Google sign-in timed out. Please try again.",
@@ -343,8 +352,13 @@ object AuthManager {
                 )
             )
         } catch (ce: CancellationException) {
+            Log.w(TAG, "GoogleSignIn coroutine cancelled")
             throw ce
+        } catch (e: FirebaseAuthException) {
+            Log.e(TAG, "GoogleSignIn FirebaseAuthException code=${e.errorCode}", e)
+            AuthResultState.Error(mapFirebaseError(e))
         } catch (e: Exception) {
+            Log.e(TAG, "GoogleSignIn unexpected failure", e)
             AuthResultState.Error(mapFirebaseError(e))
         }
     }

@@ -171,6 +171,9 @@ class AgoraVoiceEngine(
     private var activeUid = 0
     private var tokenRetryCount = 0
 
+    @Volatile
+    private var isDestroyed = false
+
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
     private var localNumericUid: Int = 0
@@ -533,8 +536,24 @@ class AgoraVoiceEngine(
     }
 
     override fun destroy() {
-        leaveChannel()
-        runCatching { RtcEngine.destroy() }
+        if (isDestroyed) return
+        isDestroyed = true
+        joinGeneration += 1
+        joinScope.coroutineContext.cancelChildren()
+        val engine = rtcEngine
         rtcEngine = null
+        isInChannel = false
+        isBroadcaster = false
+        activeChannelName = ""
+        activeUid = 0
+        uidMap = emptyMap()
+        _isChannelJoined.value = false
+        _isLocalMicOn.value = false
+        _speakerLevels.value = emptyMap()
+        _activeSpeakers.value = emptySet()
+        rtcLifecycleScope.launch {
+            runCatching { engine?.leaveChannel() }
+            runCatching { RtcEngine.destroy() }
+        }
     }
 }

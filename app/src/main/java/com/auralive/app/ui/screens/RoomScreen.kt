@@ -2978,7 +2978,7 @@ private fun RoomWallpaperSheet(
 
     LaunchedEffect(reloadTick) {
         isLoading = true
-        wallpapers = CloudflareR2Uploader.fetchRoomWallpapers()
+        wallpapers = CloudflareR2Uploader.fetchRoomWallpapers(forceRefresh = reloadTick > 0)
             .filter { CloudflareR2Uploader.isValidWallpaperAsset(it.key.ifBlank { it.url }) }
         isLoading = false
     }
