@@ -3236,18 +3236,28 @@ fun RoomVideoWallpaperBackdrop(
 
         key(cleanUrl) {
             var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+            var activeSurface by remember { mutableStateOf<Surface?>(null) }
+
+            fun releasePlayerAndSurface() {
+                try {
+                    playerRef?.stop()
+                } catch (_: Throwable) {
+                }
+                try {
+                    playerRef?.release()
+                } catch (_: Throwable) {
+                }
+                playerRef = null
+                try {
+                    activeSurface?.release()
+                } catch (_: Throwable) {
+                }
+                activeSurface = null
+            }
 
             DisposableEffect(cleanUrl) {
                 onDispose {
-                    try {
-                        playerRef?.stop()
-                    } catch (_: Throwable) {
-                    }
-                    try {
-                        playerRef?.release()
-                    } catch (_: Throwable) {
-                    }
-                    playerRef = null
+                    releasePlayerAndSurface()
                 }
             }
 
@@ -3274,9 +3284,12 @@ fun RoomVideoWallpaperBackdrop(
                         surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                             override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                                 try {
+                                    releasePlayerAndSurface()
                                     val mp = MediaPlayer()
                                     playerRef = mp
-                                    mp.setSurface(Surface(st))
+                                    val surface = Surface(st)
+                                    activeSurface = surface
+                                    mp.setSurface(surface)
                                     mp.isLooping = !withAudio
                                     if (withAudio) {
                                         mp.setAudioAttributes(
@@ -3321,15 +3334,7 @@ fun RoomVideoWallpaperBackdrop(
                             }
 
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                try {
-                                    playerRef?.stop()
-                                } catch (_: Throwable) {
-                                }
-                                try {
-                                    playerRef?.release()
-                                } catch (_: Throwable) {
-                                }
-                                playerRef = null
+                                releasePlayerAndSurface()
                                 return true
                             }
 

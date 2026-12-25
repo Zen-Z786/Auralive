@@ -233,15 +233,7 @@ class RoomController(
                     ?.frameAssetName?.trim().orEmpty()
                 fromProfile.ifBlank { fromCatalog }.ifBlank { null }
             }
-            val entryMediaType: String = currentUser.equippedEntryType.trim().ifBlank {
-                when {
-                    entryMediaUrl == null -> ""
-                    entryMediaUrl.endsWith(".mp4", true) ||
-                        entryMediaUrl.endsWith(".webm", true) ||
-                        entryMediaUrl.endsWith(".m4v", true) -> "mp4"
-                    else -> "svga"
-                }
-            }
+            val entryMediaType: String = normalizeEntryMediaType(entryMediaUrl, currentUser.equippedEntryType)
             android.util.Log.d(
                 "AuraEntryEvent",
                 "Building entry event: equippedEntryId=${currentUser.equippedEntryId}, " +
@@ -277,10 +269,13 @@ class RoomController(
                 )
                 // Ephemeral entry event via Agora Signaling (no Firestore write/quota).
                 val signalPayload = org.json.JSONObject().apply {
+                    put("eventId", entryEvent.id)
                     put("numericUid", entryEvent.numericUid)
                     put("userName", entryEvent.userName)
+                    put("username", entryEvent.username)
                     put("avatarUrl", entryEvent.avatarUrl)
                     put("avatarIndex", entryEvent.avatarIndex)
+                    put("frameId", entryEvent.frameId.orEmpty())
                     put("entryUrl", entryEvent.entryUrl.orEmpty())
                     put("entryType", entryEvent.entryMediaType.orEmpty())
                     put("giftPattiUrl", entryEvent.giftPattiUrl.orEmpty())
@@ -1787,14 +1782,41 @@ class RoomController(
         return null
     }
 
+    private fun normalizeEntryMediaType(url: String?, rawType: String?): String {
+        val cleanUrl = url?.trim()
+            ?.substringBefore('?')
+            ?.substringBefore('#')
+            ?.lowercase()
+            .orEmpty()
+        val cleanType = rawType?.trim()?.lowercase().orEmpty()
+        return when {
+            cleanUrl.endsWith(".mp4") || cleanUrl.endsWith(".webm") || cleanUrl.endsWith(".m4v") -> "mp4"
+            cleanUrl.endsWith(".svga") -> "svga"
+            cleanType == "mp4" || cleanType == "webm" || cleanType == "m4v" || cleanType == "video" -> "mp4"
+            cleanType == "svga" -> "svga"
+            cleanUrl.isNotBlank() -> "svga"
+            else -> ""
+        }
+    }
+
     /** Adds an entry event received from Agora Signaling, once per event ID. */
     fun appendSignalEntry(event: RoomEntryEvent) {
         val current = _session.value ?: return
         if (current.room.id != event.roomId) return
-        if (current.entryEvents.any { it.id == event.id }) return
-        val enteringId = if (event.userId == myNetworkId || event.numericUid == myNumericUid) {
+        val normalizedMediaType = normalizeEntryMediaType(event.entryUrl, event.entryMediaType)
+        val normalizedEvent = if (normalizedMediaType == event.entryMediaType) {
+            event
+        } else {
+            event.copy(entryMediaType = normalizedMediaType.ifBlank { null })
+        }
+        if (current.entryEvents.any { it.id == normalizedEvent.id }) return
+        val entryUrl = normalizedEvent.entryUrl?.trim().orEmpty()
+        if (normalizedMediaType == "mp4" && entryUrl.isNotBlank() && appContext != null) {
+            com.auralive.app.ui.components.RoomEntryVideoPrefetcher.prefetch(appContext, entryUrl)
+        }
+        val enteringId = if (normalizedEvent.userId == myNetworkId || normalizedEvent.numericUid == myNumericUid) {
             LOCAL_USER_ID
-        } else event.userId
+        } else normalizedEvent.userId
         val alreadySeated = current.seats.any { it.occupant?.userId == enteringId }
         val updatedAudience = if (!alreadySeated &&
             enteringId.isNotBlank() &&
@@ -1803,14 +1825,14 @@ class RoomController(
         ) {
             val enteringParticipant = RoomParticipant(
                 userId = enteringId,
-                name = event.userName,
-                username = event.username.ifBlank {
-                    FirebaseRoomRepository.deriveUsername("", event.userName, event.numericUid)
+                name = normalizedEvent.userName,
+                username = normalizedEvent.username.ifBlank {
+                    FirebaseRoomRepository.deriveUsername("", normalizedEvent.userName, normalizedEvent.numericUid)
                 },
-                uid = event.numericUid,
-                avatarIndex = event.avatarIndex,
-                avatarUrl = event.avatarUrl,
-                frameId = event.frameId,
+                uid = normalizedEvent.numericUid,
+                avatarIndex = normalizedEvent.avatarIndex,
+                avatarUrl = normalizedEvent.avatarUrl,
+                frameId = normalizedEvent.frameId,
                 role = current.roleOf(enteringId),
                 isMicOn = false
             )
@@ -1819,7 +1841,7 @@ class RoomController(
             current.audience
         }
         _session.value = current.copy(
-            entryEvents = current.entryEvents + event,
+            entryEvents = current.entryEvents + normalizedEvent,
             audience = updatedAudience,
             room = current.room.copy(
                 listenerCount = (current.seats.count { it.occupant != null } + updatedAudience.size)
