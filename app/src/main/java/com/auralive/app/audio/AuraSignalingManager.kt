@@ -20,8 +20,11 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -44,6 +47,8 @@ object AuraSignalingManager {
 
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+    private val _connectedChannel = MutableStateFlow("")
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -150,11 +155,13 @@ object AuraSignalingManager {
                     rtm.subscribe(channelName, options, object : ResultCallback<Void?> {
                         override fun onSuccess(responseInfo: Void?) {
                             subscribedChannel = channelName
+                            _connectedChannel.value = channelName
                             _isConnected.value = true
                             _statusMessage.value = null
                             Log.d(TAG, "RTM subscribed channel=$channelName")
                         }
                         override fun onFailure(errorInfo: ErrorInfo) {
+                            _connectedChannel.value = ""
                             _isConnected.value = false
                             _statusMessage.value = "Live khabar nahi jud rahi (channel fail)"
                             Log.e(TAG, "RTM subscribe failed: $errorInfo")
@@ -212,6 +219,16 @@ object AuraSignalingManager {
         return true
     }
 
+    suspend fun awaitReadyForRoom(roomId: String, timeoutMs: Long = 6_000L): Boolean {
+        val target = "room_$roomId"
+        if (_isConnected.value && _connectedChannel.value == target) return true
+        return withTimeoutOrNull(timeoutMs) {
+            combine(_isConnected, _connectedChannel) { connected, channel ->
+                connected && channel == target
+            }.first { it }
+        } ?: false
+    }
+
     fun disconnect() {
         val rtm = rtmClient ?: return
         try {
@@ -228,6 +245,7 @@ object AuraSignalingManager {
         rtmClient = null
         loggedInUserId = ""
         subscribedChannel = ""
+        _connectedChannel.value = ""
         _isConnected.value = false
     }
 

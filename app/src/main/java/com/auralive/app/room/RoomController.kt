@@ -35,6 +35,23 @@ class RoomController(
 ) {
     companion object {
         const val LOCAL_USER_ID = "me"
+
+        fun normalizeEntryMediaType(url: String?, rawType: String?): String {
+            val cleanUrl = url?.trim()
+                ?.substringBefore('?')
+                ?.substringBefore('#')
+                ?.lowercase()
+                .orEmpty()
+            val cleanType = rawType?.trim()?.lowercase().orEmpty()
+            return when {
+                cleanUrl.endsWith(".mp4") || cleanUrl.endsWith(".webm") || cleanUrl.endsWith(".m4v") -> "mp4"
+                cleanUrl.endsWith(".svga") -> "svga"
+                cleanType == "mp4" || cleanType == "webm" || cleanType == "m4v" || cleanType == "video" -> "mp4"
+                cleanType == "svga" -> "svga"
+                cleanUrl.isNotBlank() -> "svga"
+                else -> ""
+            }
+        }
     }
 
     private val _session = MutableStateFlow<RoomSessionState?>(null)
@@ -227,67 +244,102 @@ class RoomController(
             }
             // Direct URL from the equipped profile (Firestore/DataStore), NOT from in-memory catalog.
             // Catalog may be empty right after login/reinstall; profile URL is authoritative.
-            val entryMediaUrl: String? = run {
+            val initialEntryUrl: String? = run {
                 val fromProfile = currentUser.equippedEntryUrl.trim()
-                val fromCatalog = ProfileStoreData.shopItemById(currentUser.equippedEntryId)
-                    ?.frameAssetName?.trim().orEmpty()
+                val fromCatalog = ProfileStoreData.entryUrlForId(currentUser.equippedEntryId).orEmpty()
                 fromProfile.ifBlank { fromCatalog }.ifBlank { null }
             }
-            val entryMediaType: String = normalizeEntryMediaType(entryMediaUrl, currentUser.equippedEntryType)
-            android.util.Log.d(
-                "AuraEntryEvent",
-                "Building entry event: equippedEntryId=${currentUser.equippedEntryId}, " +
-                    "url=$entryMediaUrl, type=$entryMediaType, room=${room.id}"
-            )
-            if (entryMediaUrl != null && entryMediaType == "mp4") {
-                com.auralive.app.ui.components.RoomEntryVideoPrefetcher.prefetch(appContext, entryMediaUrl)
-            }
-            val entryEvent = RoomEntryEvent(
-                id = "entry_${authUid.ifBlank { myUid }}_${System.currentTimeMillis()}",
-                roomId = room.id,
-                userId = myNetworkId,
-                userName = myName,
-                username = myUsername,
-                numericUid = myUid,
-                avatarUrl = currentUser.avatarUrl,
-                avatarIndex = currentUser.avatarIndex,
-                frameId = currentUser.equippedFrameId,
-                giftPattiUrl = ProfileStoreData.shopItemById(currentUser.equippedGiftPattiId)?.frameAssetName,
-                entryUrl = entryMediaUrl,
-                entryMediaType = entryMediaType,
-                level = currentUser.level,
-                createdAt = System.currentTimeMillis()
-            )
-            scope.launch {
-                FirebaseRoomRepository.joinRoomPresence(
-                    context = appContext,
+            val pattiUrl = ProfileStoreData.shopItemById(currentUser.equippedGiftPattiId)?.frameAssetName
+
+            fun emitLocalEntry(resolvedUrl: String?): RoomEntryEvent {
+                val entryMediaType = normalizeEntryMediaType(resolvedUrl, currentUser.equippedEntryType)
+                val nowMs = System.currentTimeMillis()
+                val event = RoomEntryEvent(
+                    id = "entry_${authUid.ifBlank { myUid }}_${nowMs}_${System.nanoTime() % 10000L}",
                     roomId = room.id,
-                    participant = meParticipant,
-                    networkId = myNetworkId,
-                    entryEffectId = currentUser.equippedEntryId,
-                    vipLevel = currentUser.vipLevel
+                    userId = myNetworkId,
+                    userName = myName,
+                    username = myUsername,
+                    numericUid = myUid,
+                    avatarUrl = currentUser.avatarUrl,
+                    avatarIndex = currentUser.avatarIndex,
+                    frameId = currentUser.equippedFrameId,
+                    giftPattiUrl = pattiUrl,
+                    entryUrl = resolvedUrl,
+                    entryMediaType = entryMediaType.ifBlank { null },
+                    level = currentUser.level,
+                    createdAt = nowMs
                 )
-                // Ephemeral entry event via Agora Signaling (no Firestore write/quota).
-                val signalPayload = org.json.JSONObject().apply {
-                    put("eventId", entryEvent.id)
-                    put("numericUid", entryEvent.numericUid)
-                    put("userName", entryEvent.userName)
-                    put("username", entryEvent.username)
-                    put("avatarUrl", entryEvent.avatarUrl)
-                    put("avatarIndex", entryEvent.avatarIndex)
-                    put("frameId", entryEvent.frameId.orEmpty())
-                    put("entryUrl", entryEvent.entryUrl.orEmpty())
-                    put("entryType", entryEvent.entryMediaType.orEmpty())
-                    put("giftPattiUrl", entryEvent.giftPattiUrl.orEmpty())
-                    put("level", entryEvent.level)
+                android.util.Log.d(
+                    "AuraEntryEvent",
+                    "enterRoom entry: equippedEntryId=${currentUser.equippedEntryId}, " +
+                        "equippedEntryUrl=${currentUser.equippedEntryUrl}, " +
+                        "equippedEntryType=${currentUser.equippedEntryType}, " +
+                        "normalizedEntryMediaType=$entryMediaType, " +
+                        "finalEvent=[id=${event.id}, roomId=${event.roomId}, userId=${event.userId}, " +
+                        "userName=${event.userName}, numericUid=${event.numericUid}, " +
+                        "frameId=${event.frameId}, entryUrl=${event.entryUrl}, " +
+                        "entryMediaType=${event.entryMediaType}]"
+                )
+                if (resolvedUrl != null && entryMediaType == "mp4") {
+                    com.auralive.app.ui.components.RoomEntryVideoPrefetcher.prefetch(appContext, resolvedUrl)
                 }
-                com.auralive.app.audio.AuraSignalingManager.publish("entry", signalPayload, room.id)
-                // Apni entry khud ko turant dikhao (apni khabar wapas aane ka intezaar nahi).
+                // Apni entry khud ko turant dikhao (presence/RTM ka intezaar nahi).
                 _session.value?.let { latest ->
                     if (latest.room.id == room.id) {
-                        _session.value = latest.copy(entryEvents = latest.entryEvents + entryEvent)
+                        _session.value = latest.copy(
+                            entryEvents = (latest.entryEvents + event).distinctBy { it.id }
+                        )
                     }
                 }
+                return event
+            }
+
+            val immediateEvent = if (initialEntryUrl != null || currentUser.equippedEntryId.isNullOrBlank()) {
+                emitLocalEntry(initialEntryUrl)
+            } else {
+                null
+            }
+            scope.launch {
+                launch {
+                    FirebaseRoomRepository.joinRoomPresence(
+                        context = appContext,
+                        roomId = room.id,
+                        participant = meParticipant,
+                        networkId = myNetworkId,
+                        entryEffectId = currentUser.equippedEntryId,
+                        vipLevel = currentUser.vipLevel
+                    )
+                }
+                val finalEvent = immediateEvent ?: run {
+                    val catalog = com.auralive.app.data.CloudflareR2Uploader.fetchR2Catalog()
+                    if (catalog != null) ProfileStoreData.mergeRemoteCatalog(catalog)
+                    val catalogUrl = ProfileStoreData.entryUrlForId(currentUser.equippedEntryId)
+                    emitLocalEntry(catalogUrl)
+                }
+                val signalPayload = org.json.JSONObject().apply {
+                    put("eventId", finalEvent.id)
+                    put("numericUid", finalEvent.numericUid)
+                    put("userName", finalEvent.userName)
+                    put("username", finalEvent.username)
+                    put("avatarUrl", finalEvent.avatarUrl)
+                    put("avatarIndex", finalEvent.avatarIndex)
+                    put("frameId", finalEvent.frameId.orEmpty())
+                    put("entryUrl", finalEvent.entryUrl.orEmpty())
+                    put("entryType", finalEvent.entryMediaType.orEmpty())
+                    put("giftPattiUrl", finalEvent.giftPattiUrl.orEmpty())
+                    put("level", finalEvent.level)
+                }
+                val ready = com.auralive.app.audio.AuraSignalingManager.awaitReadyForRoom(room.id)
+                if (!ready) {
+                    android.util.Log.w("AuraEntryEvent", "RTM not ready within timeout for room=${room.id}, attempting publish anyway")
+                }
+                com.auralive.app.audio.AuraSignalingManager.publish(
+                    type = "entry",
+                    payload = signalPayload,
+                    roomId = room.id,
+                    eventIdOverride = finalEvent.id
+                )
                 // Entry animation ke baad hi chat me "entered the room" line aati hai.
                 delay(5200L)
                 FirebaseRoomRepository.pushRoomChatMessage(
@@ -1780,23 +1832,6 @@ class RoomController(
         }
         com.auralive.app.audio.AuraSignalingManager.publish("emoji", signalPayload, current.room.id)
         return null
-    }
-
-    private fun normalizeEntryMediaType(url: String?, rawType: String?): String {
-        val cleanUrl = url?.trim()
-            ?.substringBefore('?')
-            ?.substringBefore('#')
-            ?.lowercase()
-            .orEmpty()
-        val cleanType = rawType?.trim()?.lowercase().orEmpty()
-        return when {
-            cleanUrl.endsWith(".mp4") || cleanUrl.endsWith(".webm") || cleanUrl.endsWith(".m4v") -> "mp4"
-            cleanUrl.endsWith(".svga") -> "svga"
-            cleanType == "mp4" || cleanType == "webm" || cleanType == "m4v" || cleanType == "video" -> "mp4"
-            cleanType == "svga" -> "svga"
-            cleanUrl.isNotBlank() -> "svga"
-            else -> ""
-        }
     }
 
     /** Adds an entry event received from Agora Signaling, once per event ID. */

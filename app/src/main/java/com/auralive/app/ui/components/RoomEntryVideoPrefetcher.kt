@@ -30,7 +30,17 @@ object RoomEntryVideoPrefetcher {
 
     private fun appContextOf(context: Context): Context = context.applicationContext ?: context
 
-    private fun fileNameFor(url: String): String = "entry_${url.trim().hashCode()}.media"
+    private fun fileNameFor(url: String): String {
+        val cleanPath = url.trim().substringBefore('?').substringBefore('#').lowercase()
+        val ext = when {
+            cleanPath.endsWith(".mp4") -> "mp4"
+            cleanPath.endsWith(".m4v") -> "m4v"
+            cleanPath.endsWith(".webm") -> "webm"
+            cleanPath.endsWith(".svga") -> "svga"
+            else -> "media"
+        }
+        return "entry_${url.trim().hashCode()}.$ext"
+    }
 
     private fun saveAtomic(tempFile: File, targetFile: File): Boolean {
         if (targetFile.exists()) targetFile.delete()
@@ -72,10 +82,14 @@ object RoomEntryVideoPrefetcher {
                 }
                 val finalFile = File(dir, fileNameFor(clean))
                 if (saveAtomic(tmp, finalFile)) {
-                    Log.d(TAG, "Entry media cached: ${finalFile.absolutePath} (${finalFile.length()} bytes)")
+                    Log.d(
+                        TAG,
+                        "Entry media cached: HTTP ${response.code}, size=${finalFile.length()} bytes, " +
+                            "contentType=${response.header("Content-Type")}, path=${finalFile.absolutePath}, url=$clean"
+                    )
                     finalFile
                 } else {
-                    Log.e(TAG, "Failed to save entry media atomically for $clean")
+                    Log.e(TAG, "Failed to save entry media atomically (HTTP ${response.code}) for $clean")
                     null
                 }
             } catch (e: Exception) {

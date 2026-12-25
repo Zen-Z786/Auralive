@@ -432,17 +432,24 @@ fun AuraNavGraph(
             when (event.type) {
                 "entry" -> {
                     val p = event.payload
+                    val rawEntryUrl = p.optString("entryUrl").ifBlank { null }
+                    val normalizedType = RoomController.normalizeEntryMediaType(
+                        rawEntryUrl,
+                        p.optString("entryType")
+                    ).ifBlank { null }
                     val entryEvent = com.auralive.app.room.RoomEntryEvent(
-                        id = event.eventId,
+                        id = p.optString("eventId").ifBlank { event.eventId },
                         roomId = session.room.id,
                         userId = event.publisherId,
                         userName = p.optString("userName").ifBlank { "User" },
+                        username = p.optString("username"),
                         numericUid = p.optString("numericUid"),
                         avatarUrl = p.optString("avatarUrl"),
                         avatarIndex = p.optInt("avatarIndex", 0),
+                        frameId = p.optString("frameId").ifBlank { null },
                         giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null },
-                        entryUrl = p.optString("entryUrl").ifBlank { null },
-                        entryMediaType = p.optString("entryType").ifBlank { null },
+                        entryUrl = rawEntryUrl,
+                        entryMediaType = normalizedType,
                         level = p.optInt("level", 1),
                         createdAt = System.currentTimeMillis()
                     )
@@ -1076,11 +1083,10 @@ fun AuraNavGraph(
                 val catalog = CloudflareR2Uploader.fetchR2Catalog()
                 if (catalog != null) ProfileStoreData.mergeRemoteCatalog(catalog)
                 resolvedEntryUrl = ProfileStoreData.entryUrlForId(fbUser.equippedEntryId).orEmpty()
-                resolvedEntryType = if (
-                    resolvedEntryUrl.endsWith(".mp4", true) ||
-                    resolvedEntryUrl.endsWith(".webm", true) ||
-                    resolvedEntryUrl.endsWith(".m4v", true)
-                ) "mp4" else if (resolvedEntryUrl.isNotBlank()) "svga" else ""
+                resolvedEntryType = RoomController.normalizeEntryMediaType(
+                    resolvedEntryUrl,
+                    fbUser.equippedEntryType
+                )
                 if (resolvedEntryUrl.isNotBlank()) {
                     FirebaseRoomRepository.saveUserProfile(
                         context = context,
@@ -2516,11 +2522,13 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onEquipItem = { item ->
                         coroutineScope.launch {
-                            userPreferences.equipBackpackItem(item)
                             val updatedProfile = when (item.category) {
-                                ShopCategory.FRAME -> currentProfile.copy(
-                                    equippedFrameId = if (currentProfile.equippedFrameId == item.id) null else item.id
-                                )
+                                ShopCategory.FRAME -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile.copy(
+                                        equippedFrameId = if (currentProfile.equippedFrameId == item.id) null else item.id
+                                    )
+                                }
                                 ShopCategory.ENTRY -> {
                                     val isUnequip = currentProfile.equippedEntryId == item.id
                                     // Always resolve the real URL from the LIVE Cloudflare R2 catalog,
@@ -2535,13 +2543,17 @@ fun AuraNavGraph(
                                         ProfileStoreData.entryUrlForId(item.id)
                                             ?: item.frameAssetName.orEmpty().trim()
                                     }
-                                    val type = when {
-                                        isUnequip || resolvedUrl.isBlank() -> ""
-                                        resolvedUrl.endsWith(".mp4", true) ||
-                                            resolvedUrl.endsWith(".webm", true) ||
-                                            resolvedUrl.endsWith(".m4v", true) -> "mp4"
-                                        else -> "svga"
+                                    val type = if (isUnequip || resolvedUrl.isBlank()) {
+                                        ""
+                                    } else {
+                                        RoomController.normalizeEntryMediaType(resolvedUrl, null)
                                     }
+                                    val nextEntryId = if (isUnequip) null else item.id
+                                    userPreferences.equipEntry(
+                                        entryId = nextEntryId,
+                                        entryUrl = resolvedUrl,
+                                        entryType = type
+                                    )
                                     android.util.Log.d(
                                         "AuraEntryEvent",
                                         "Equip entry: id=${item.id}, url=$resolvedUrl, type=$type, unequip=$isUnequip"
@@ -2550,19 +2562,31 @@ fun AuraNavGraph(
                                         RoomEntryVideoPrefetcher.prefetch(context, resolvedUrl)
                                     }
                                     currentProfile.copy(
-                                        equippedEntryId = if (isUnequip) null else item.id,
+                                        equippedEntryId = nextEntryId,
                                         equippedEntryUrl = resolvedUrl,
                                         equippedEntryType = type
                                     )
                                 }
-                                ShopCategory.CHAT_BUBBLE -> currentProfile.copy(
-                                    equippedBubbleId = if (currentProfile.equippedBubbleId == item.id) null else item.id
-                                )
-                                ShopCategory.SPECIAL_UID -> currentProfile.copy(uid = item.previewLabel)
-                                ShopCategory.GIFT_PATTI -> currentProfile.copy(
-                                    equippedGiftPattiId = if (currentProfile.equippedGiftPattiId == item.id) null else item.id
-                                )
-                                ShopCategory.PROP -> currentProfile
+                                ShopCategory.CHAT_BUBBLE -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile.copy(
+                                        equippedBubbleId = if (currentProfile.equippedBubbleId == item.id) null else item.id
+                                    )
+                                }
+                                ShopCategory.SPECIAL_UID -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile.copy(uid = item.previewLabel)
+                                }
+                                ShopCategory.GIFT_PATTI -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile.copy(
+                                        equippedGiftPattiId = if (currentProfile.equippedGiftPattiId == item.id) null else item.id
+                                    )
+                                }
+                                ShopCategory.PROP -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile
+                                }
                             }
                             roomController.updateLocalUserProfile(updatedProfile)
                             FirebaseRoomRepository.saveUserProfile(

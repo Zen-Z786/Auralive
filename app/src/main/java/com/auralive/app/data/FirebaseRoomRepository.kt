@@ -541,8 +541,8 @@ object FirebaseRoomRepository {
         equippedEntryId: String? = null,
         equippedBubbleId: String? = null,
         equippedGiftPattiId: String? = null,
-        equippedEntryUrl: String = "",
-        equippedEntryType: String = ""
+        equippedEntryUrl: String? = null,
+        equippedEntryType: String? = null
     ) {
         val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
@@ -555,12 +555,27 @@ object FirebaseRoomRepository {
                 "photo" to cleanPhoto
             )
             if (equippedFrameId != null) updates["equippedFrameId"] = equippedFrameId
-            updates["equippedEntryId"] = equippedEntryId.orEmpty()
-            updates["equippedEntryUrl"] = equippedEntryUrl
-            updates["equippedEntryType"] = equippedEntryType
+            if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
+            if (equippedEntryUrl != null) updates["equippedEntryUrl"] = equippedEntryUrl
+            if (equippedEntryType != null) updates["equippedEntryType"] = equippedEntryType
             if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
             if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
             fs.collection(COL_USERS).document(authUid).update(updates).await()
+
+            if (cachedUserForAuthUid == authUid) {
+                cachedUserProfile = cachedUserProfile?.let { existing ->
+                    existing.copy(
+                        name = cleanName,
+                        avatarUrl = cleanPhoto,
+                        equippedFrameId = equippedFrameId?.ifBlank { null } ?: existing.equippedFrameId,
+                        equippedEntryId = if (equippedEntryId != null) equippedEntryId.ifBlank { null } else existing.equippedEntryId,
+                        equippedEntryUrl = equippedEntryUrl ?: existing.equippedEntryUrl,
+                        equippedEntryType = equippedEntryType ?: existing.equippedEntryType,
+                        equippedBubbleId = equippedBubbleId?.ifBlank { null } ?: existing.equippedBubbleId,
+                        equippedGiftPattiId = equippedGiftPattiId?.ifBlank { null } ?: existing.equippedGiftPattiId
+                    )
+                }
+            }
 
             fs.collection(COL_RANK_STATS).document(authUid).set(
                 mapOf(

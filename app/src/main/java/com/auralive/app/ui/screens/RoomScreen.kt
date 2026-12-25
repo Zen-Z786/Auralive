@@ -297,6 +297,15 @@ fun RoomScreen(
     var showChatInput by remember { mutableStateOf(false) }
     var voiceVolume by remember { mutableStateOf(1f) }
     var playedEntryEventIds by remember(session.room.id) { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(session.room.id, session.entryEvents) {
+        if (playedEntryEventIds.isNotEmpty()) {
+            val activeIds = session.entryEvents.mapTo(HashSet()) { it.id }
+            val pruned = playedEntryEventIds.intersect(activeIds)
+            if (pruned.size != playedEntryEventIds.size) {
+                playedEntryEventIds = pruned
+            }
+        }
+    }
     var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showEmojiSheet by remember { mutableStateOf(false) }
@@ -3299,7 +3308,11 @@ fun RoomVideoWallpaperBackdrop(
                                                 .build()
                                         )
                                     }
-                                    mp.setDataSource(ctx, Uri.parse(cleanUrl))
+                                    if (cleanUrl.startsWith("/")) {
+                                        mp.setDataSource(cleanUrl)
+                                    } else {
+                                        mp.setDataSource(ctx, Uri.parse(cleanUrl))
+                                    }
                                     mp.setOnVideoSizeChangedListener { _, vw, vh ->
                                         videoWidth = vw
                                         videoHeight = vh

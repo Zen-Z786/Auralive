@@ -638,12 +638,9 @@ class UserPreferences(private val context: Context) {
                     } else {
                         prefs[Keys.EQUIPPED_ENTRY_ID] = item.id
                         val url = item.frameAssetName.orEmpty().trim()
-                        val type = when {
-                            url.endsWith(".mp4", true) || url.endsWith(".webm", true) || url.endsWith(".m4v", true) -> "mp4"
-                            else -> "svga"
-                        }
-                        prefs[Keys.EQUIPPED_ENTRY_URL] = url
-                        prefs[Keys.EQUIPPED_ENTRY_TYPE] = type
+                        val type = com.auralive.app.room.RoomController.normalizeEntryMediaType(url, null)
+                        if (url.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_URL] = url
+                        if (type.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_TYPE] = type
                     }
                 }
                 ShopCategory.CHAT_BUBBLE -> {
@@ -666,6 +663,27 @@ class UserPreferences(private val context: Context) {
                     }
                 }
                 ShopCategory.PROP -> Unit
+            }
+        }
+    }
+
+    suspend fun equipEntry(entryId: String?, entryUrl: String, entryType: String) {
+        context.auraDataStore.edit { prefs ->
+            val cleanId = entryId?.trim().orEmpty()
+            if (cleanId.isBlank()) {
+                prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+                prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+            } else {
+                val cleanUrl = entryUrl.trim()
+                val normalizedType = com.auralive.app.room.RoomController.normalizeEntryMediaType(cleanUrl, entryType)
+                prefs[Keys.EQUIPPED_ENTRY_ID] = cleanId
+                if (cleanUrl.isNotBlank()) {
+                    prefs[Keys.EQUIPPED_ENTRY_URL] = cleanUrl
+                }
+                if (normalizedType.isNotBlank()) {
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = normalizedType
+                }
             }
         }
     }
@@ -944,12 +962,24 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.IS_BANNED] = isBanned
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
             if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
-            if (!equippedEntryId.isNullOrBlank()) prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
-            else prefs.remove(Keys.EQUIPPED_ENTRY_ID)
-            if (equippedEntryUrl.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_URL] = equippedEntryUrl
-            else prefs.remove(Keys.EQUIPPED_ENTRY_URL)
-            if (equippedEntryType.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_TYPE] = equippedEntryType
-            else prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+            if (!equippedEntryId.isNullOrBlank()) {
+                val sameEntry = prefs[Keys.EQUIPPED_ENTRY_ID] == equippedEntryId
+                prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
+                if (equippedEntryUrl.isNotBlank()) {
+                    prefs[Keys.EQUIPPED_ENTRY_URL] = equippedEntryUrl
+                } else if (!sameEntry) {
+                    prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                }
+                if (equippedEntryType.isNotBlank()) {
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = equippedEntryType
+                } else if (!sameEntry) {
+                    prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+                }
+            } else {
+                prefs.remove(Keys.EQUIPPED_ENTRY_ID)
+                prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+            }
             if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
             if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
         }

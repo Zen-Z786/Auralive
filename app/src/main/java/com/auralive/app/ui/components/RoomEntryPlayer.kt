@@ -1,13 +1,6 @@
 package com.auralive.app.ui.components
 
-import android.content.Context
-import android.graphics.SurfaceTexture
-import android.media.AudioAttributes
-import android.media.MediaPlayer
-import android.net.Uri
 import android.util.Log
-import android.view.Surface
-import android.view.TextureView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +14,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -39,12 +31,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomEntryEvent
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
@@ -52,7 +43,7 @@ private const val TAG = "RoomEntryPlayer"
 
 /**
  * Full-screen entry playback over seats, wallpaper and chat.
- * MP4 plays with audio through MediaPlayer; SVGA/SVG plays through SvgaFrameView.
+ * MP4 plays with audio through RoomVideoWallpaperBackdrop; SVGA/SVG plays through SvgaFrameView.
  * The name plate is overlaid ON TOP of the media.
  */
 @Composable
@@ -73,27 +64,33 @@ fun RoomEntryFullscreenOverlay(
     }
 
     val entryUrl = event.entryUrl?.trim().orEmpty()
-    val isMp4 = event.entryMediaType.equals("mp4", true) ||
-        entryUrl.endsWith(".mp4", true) ||
-        entryUrl.endsWith(".webm", true) ||
-        entryUrl.endsWith(".m4v", true)
+    val resolvedMediaType = RoomController.normalizeEntryMediaType(entryUrl, event.entryMediaType)
+    val isMp4 = resolvedMediaType == "mp4"
 
     LaunchedEffect(event.id) {
         Log.d(
             TAG,
             "Entry started: event=${event.id}, user=${event.userName}, " +
-                "url=$entryUrl, type=${event.entryMediaType}, isMp4=$isMp4"
+                "url=$entryUrl, rawType=${event.entryMediaType}, normalizedType=$resolvedMediaType, isMp4=$isMp4"
         )
-        // Pre-resolve cached local file BEFORE composing the player, so the player
-        // is created once with the final source and never torn down by recomposition.
-        // Fallback timeout if media never completes (MP4 longer than SVGA).
-        delay(when {
-            entryUrl.isBlank() -> 2600L
-            isMp4 -> 14000L
-            else -> 7500L
-        })
+        // Fallback safety timeout if media never completes (MP4 longer than SVGA).
+        delay(
+            when {
+                entryUrl.isBlank() -> 2600L
+                isMp4 -> 14000L
+                else -> 7500L
+            }
+        )
         Log.w(TAG, "Entry safety timeout reached: $entryUrl")
         finishOnce()
+    }
+
+    LaunchedEffect(event.id, playbackError) {
+        if (playbackError != null) {
+            // Keep EntryNamePlate visible briefly even when video/SVGA failed, then dismiss cleanly.
+            delay(2600L)
+            finishOnce()
+        }
     }
 
     Box(
@@ -105,18 +102,18 @@ fun RoomEntryFullscreenOverlay(
         if (entryUrl.isNotBlank()) {
             key(event.id) {
                 if (isMp4) {
-                    var localEntryPath by remember(entryUrl) { mutableStateOf<String?>(null) }
-                    LaunchedEffect(entryUrl) {
+                    var localEntryPath by remember(event.id, entryUrl) { mutableStateOf<String?>(null) }
+                    LaunchedEffect(event.id, entryUrl) {
                         playbackError = null
                         val resolved = withContext(Dispatchers.IO) {
                             RoomEntryVideoPrefetcher.cachedPath(context, entryUrl)
                                 ?: RoomEntryVideoPrefetcher.downloadNow(context, entryUrl)
                         }
                         localEntryPath = resolved
-                        Log.d(TAG, "Entry MP4 local source: $resolved")
+                        Log.d(TAG, "Entry MP4 local source: event=${event.id}, path=$resolved")
                         if (resolved == null) {
                             playbackError = "Entry video download failed (check R2 access)"
-                            Log.e(TAG, "Entry MP4 failed to download: $entryUrl")
+                            Log.e(TAG, "Entry MP4 failed to download (localEntryPath is null): event=${event.id}, url=$entryUrl")
                         }
                     }
                     val videoSource = localEntryPath
@@ -131,7 +128,7 @@ fun RoomEntryFullscreenOverlay(
                             },
                             onError = { reason ->
                                 playbackError = reason
-                                Log.e(TAG, "Entry MP4 failed: $reason (url=$entryUrl)")
+                                Log.e(TAG, "Entry MP4 playback error: $reason (url=$entryUrl)")
                             },
                             modifier = Modifier.fillMaxSize()
                         )
@@ -150,8 +147,7 @@ fun RoomEntryFullscreenOverlay(
                 }
             }
         } else {
-            playbackError = "No entry URL in event"
-            Log.e(TAG, "Entry event has empty URL: eventId=${event.id}")
+            Log.d(TAG, "Entry event has no media URL (showing EntryNamePlate only): eventId=${event.id}")
         }
 
         EntryNamePlate(
@@ -180,144 +176,6 @@ fun RoomEntryFullscreenOverlay(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun EntryMp4Player(
-    context: Context,
-    sourceUrl: String,
-    onFinished: () -> Unit,
-    onError: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
-    var resolvedSource by remember { mutableStateOf<String?>(null) }
-
-    // Resolve local cached file asynchronously; once set, the player uses it without
-    // changing any Compose state that would tear down the TextureView.
-    LaunchedEffect(sourceUrl) {
-        val cached = withContext(Dispatchers.IO) {
-            RoomEntryVideoPrefetcher.cachedPath(context, sourceUrl)
-                ?: RoomEntryVideoPrefetcher.downloadNow(context, sourceUrl)
-        }
-        resolvedSource = cached
-        Log.d(TAG, "Entry source resolved: local=${cached != null}, url=$sourceUrl")
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            try {
-                playerRef?.stop()
-            } catch (_: Throwable) {
-            }
-            try {
-                playerRef?.release()
-            } catch (_: Throwable) {
-            }
-            playerRef = null
-        }
-    }
-
-    AndroidView(
-        modifier = modifier,
-        factory = { ctx ->
-            TextureView(ctx).apply {
-                isOpaque = true
-                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
-                        startEntryPlayback(
-                            ctx = ctx,
-                            surface = Surface(st),
-                            sourceUrl = sourceUrl,
-                            localPath = resolvedSource,
-                            onPlayerReady = { mp -> playerRef = mp },
-                            onFinished = onFinished,
-                            onError = onError
-                        )
-                    }
-
-                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
-                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                        try {
-                            playerRef?.stop()
-                        } catch (_: Throwable) {
-                        }
-                        try {
-                            playerRef?.release()
-                        } catch (_: Throwable) {
-                        }
-                        playerRef = null
-                        return true
-                    }
-                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
-                }
-            }
-        },
-        update = { view ->
-            // If the TextureView's surface became available before resolvedSource was ready,
-            // this update runs on recomposition and starts playback with the cached file.
-            if (resolvedSource != null && playerRef == null && view.isAvailable) {
-                startEntryPlayback(
-                    ctx = view.context,
-                    surface = Surface(view.surfaceTexture),
-                    sourceUrl = sourceUrl,
-                    localPath = resolvedSource,
-                    onPlayerReady = { mp -> playerRef = mp },
-                    onFinished = onFinished,
-                    onError = onError
-                )
-            }
-        }
-    )
-}
-
-private fun startEntryPlayback(
-    ctx: Context,
-    surface: Surface,
-    sourceUrl: String,
-    localPath: String?,
-    onPlayerReady: (MediaPlayer) -> Unit,
-    onFinished: () -> Unit,
-    onError: (String) -> Unit
-) {
-    try {
-        val mp = MediaPlayer().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            setSurface(surface)
-            isLooping = false
-            setOnPreparedListener { ready ->
-                Log.d(TAG, "Entry MP4 prepared, starting (duration=${ready.duration}ms)")
-                ready.start()
-            }
-            setOnCompletionListener {
-                Log.d(TAG, "Entry MP4 completed")
-                onFinished()
-            }
-            setOnErrorListener { _, what, extra ->
-                Log.e(TAG, "MediaPlayer error what=$what extra=$extra")
-                onError("MediaPlayer error what=$what extra=$extra")
-                true
-            }
-        }
-        if (localPath != null) {
-            mp.setDataSource(localPath)
-            Log.d(TAG, "Playing local entry video: $localPath")
-        } else {
-            onError("Video download failed (HTTP/403 or network). Check R2 file access.")
-            onPlayerReady(mp)
-            return
-        }
-        onPlayerReady(mp)
-        mp.prepareAsync()
-    } catch (e: Exception) {
-        Log.e(TAG, "Entry MP4 setup exception", e)
-        onError(e.message ?: "Unable to start video")
     }
 }
 
