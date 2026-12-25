@@ -38,6 +38,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,6 +47,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,21 +77,25 @@ import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(
-    onAuthSuccess: (
+    onAuthSuccess: suspend (
         email: String,
         displayName: String,
         method: String,
         isNewUser: Boolean
-    ) -> Unit
+    ) -> String?
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val coroutineScope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val latestOnAuthSuccess by rememberUpdatedState(onAuthSuccess)
 
     var isSignUpMode by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -96,8 +103,8 @@ fun LoginScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirmPassword by remember { mutableStateOf(false) }
-    var isEmailLoading by remember { mutableStateOf(false) }
-    var isGoogleLoading by remember { mutableStateOf(false) }
+    var isSigningIn by remember { mutableStateOf(false) }
+    var activeAuthMethod by remember { mutableStateOf<String?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var infoMessage by remember { mutableStateOf<String?>(null) }
 
@@ -106,26 +113,72 @@ fun LoginScreen(
     var forgotError by remember { mutableStateOf<String?>(null) }
     var isSendingReset by remember { mutableStateOf(false) }
 
+    val isEmailLoading = isSigningIn && activeAuthMethod == "email"
+    val isGoogleLoading = isSigningIn && activeAuthMethod == "google"
+
+    fun showErrorFeedback(message: String) {
+        errorMessage = message
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    suspend fun completeAuthOutcome(outcome: AuthResultState) {
+        when (outcome) {
+            is AuthResultState.Success -> {
+                errorMessage = null
+                val postAuthError = latestOnAuthSuccess(
+                    outcome.email,
+                    outcome.displayName,
+                    outcome.method,
+                    outcome.isNewUser
+                )
+                if (!postAuthError.isNullOrBlank()) {
+                    showErrorFeedback(postAuthError)
+                }
+            }
+            is AuthResultState.Cancelled -> {
+                errorMessage = outcome.message
+                if (outcome.message.isNotBlank()) {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(outcome.message)
+                }
+            }
+            is AuthResultState.Error -> {
+                showErrorFeedback(outcome.message)
+            }
+        }
+    }
+
     val googleLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { activityResult ->
-        coroutineScope.launch {
-            isGoogleLoading = true
-            when (val result = AuthManager.handleGoogleSignInResult(context, activityResult.data)) {
-                is AuthResultState.Success -> {
-                    isGoogleLoading = false
-                    errorMessage = null
-                    onAuthSuccess(result.email, result.displayName, result.method, result.isNewUser)
-                }
-                is AuthResultState.Error -> {
-                    isGoogleLoading = false
-                    errorMessage = result.message
-                }
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            isSigningIn = true
+            activeAuthMethod = "google"
+            try {
+                val result = AuthManager.handleGoogleSignInResult(
+                    context = context,
+                    resultCode = activityResult.resultCode,
+                    data = activityResult.data
+                )
+                completeAuthOutcome(result)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val msg = t.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: runtimeStr("Google sign-in failed. Please try again.", "गूगल लॉगिन विफल हो गया, दोबारा प्रयास करें")
+                showErrorFeedback(msg)
+            } finally {
+                isSigningIn = false
+                activeAuthMethod = null
             }
         }
     }
 
     fun submitEmailAuth() {
+        if (isSigningIn) return
         focusManager.clearFocus()
         val cleanEmail = email.trim()
         val cleanPassword = password
@@ -150,47 +203,65 @@ fun LoginScreen(
 
         errorMessage = null
         infoMessage = null
-        isEmailLoading = true
+        isSigningIn = true
+        activeAuthMethod = "email"
 
-        coroutineScope.launch {
-            val outcome = if (isSignUpMode) {
-                AuthManager.signUpWithEmail(context, cleanEmail, cleanPassword)
-            } else {
-                AuthManager.signInWithEmail(context, cleanEmail, cleanPassword)
-            }
-            isEmailLoading = false
-            when (outcome) {
-                is AuthResultState.Success -> {
-                    onAuthSuccess(outcome.email, outcome.displayName, outcome.method, outcome.isNewUser)
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            try {
+                val outcome = if (isSignUpMode) {
+                    AuthManager.signUpWithEmail(context, cleanEmail, cleanPassword)
+                } else {
+                    AuthManager.signInWithEmail(context, cleanEmail, cleanPassword)
                 }
-                is AuthResultState.Error -> {
-                    errorMessage = outcome.message
-                }
+                completeAuthOutcome(outcome)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                val msg = t.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: runtimeStr("Sign-in failed. Please try again.", "लॉगिन विफल हो गया, दोबारा प्रयास करें")
+                showErrorFeedback(msg)
+            } finally {
+                isSigningIn = false
+                activeAuthMethod = null
             }
         }
     }
 
     fun startGoogleLogin() {
-        if (isEmailLoading || isGoogleLoading) return
+        if (isSigningIn) return
         focusManager.clearFocus()
         errorMessage = null
         infoMessage = null
         AuthManager.buildGoogleSignInIntent(context)
             .onSuccess { intent ->
-                isGoogleLoading = true
-                googleLauncher.launch(intent)
+                isSigningIn = true
+                activeAuthMethod = "google"
+                try {
+                    googleLauncher.launch(intent)
+                } catch (t: Throwable) {
+                    isSigningIn = false
+                    activeAuthMethod = null
+                    val msg = t.localizedMessage?.takeIf { it.isNotBlank() }
+                        ?: runtimeStr("Could not launch Google sign-in", "गूगल लॉगिन खुल नहीं सका")
+                    showErrorFeedback(msg)
+                }
             }
             .onFailure { err ->
-                errorMessage = err.message ?: runtimeStr(
-                    "Could not start Google sign-in",
-                    "गूगल लॉगिन शुरू नहीं हो सका"
+                isSigningIn = false
+                activeAuthMethod = null
+                showErrorFeedback(
+                    err.message ?: runtimeStr(
+                        "Could not start Google sign-in",
+                        "गूगल लॉगिन शुरू नहीं हो सका"
+                    )
                 )
             }
     }
 
-    val isBusy = isEmailLoading || isGoogleLoading
+    val isBusy = isSigningIn
 
     AuraBackground {
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -508,6 +579,7 @@ fun LoginScreen(
                 } else {
                     appStr("Sign in with Google", "गूगल से साइन इन करें")
                 },
+                enabled = !isBusy,
                 onClick = { startGoogleLogin() },
                 leadingIcon = {
                     if (isGoogleLoading) {
@@ -544,6 +616,16 @@ fun LoginScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textMuted,
                 textAlign = TextAlign.Center
+            )
+        }
+
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp)
             )
         }
     }

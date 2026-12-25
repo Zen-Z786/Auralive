@@ -268,6 +268,21 @@ fun AuraNavGraph(
     val initialDestination = remember {
         if (currentProfile.isLoggedIn) Screen.Home.route else Screen.Login.route
     }
+    val authState by AuthManager.authState.collectAsState()
+    LaunchedEffect(Unit) {
+        AuthManager.ensureAuthListener(context)
+    }
+    LaunchedEffect(currentProfile.isLoggedIn, authState.isSignedIn) {
+        if (currentProfile.isLoggedIn &&
+            authState.isSignedIn &&
+            navController.currentDestination?.route == Screen.Login.route
+        ) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(0) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
 
     val voiceEngine = remember { AgoraVoiceEngine(context.applicationContext) }
     var onForcedRoomExit by remember { mutableStateOf<(String) -> Unit>({}) }
@@ -1770,94 +1785,102 @@ fun AuraNavGraph(
             composable(Screen.Login.route) {
                 LoginScreen(
                     onAuthSuccess = { email, displayName, method, isNewUser ->
-                        coroutineScope.launch {
-                            val authUid = AuthManager.currentAuthUid()
-                            val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
-                            val fbUser = FirebaseRoomRepository.ensureOrFetchFirestoreUser(
-                                context = context,
-                                fallbackName = displayName,
-                                fallbackPhotoUrl = authPhotoUrl,
-                                email = email
-                            )
-                            if (fbUser?.isBanned == true) {
-                                AuthManager.signOut(context)
-                                userPreferences.clearSession()
-                                Toast.makeText(
-                                    context,
-                                    runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है"),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                return@launch
-                            }
-                            if (fbUser == null) {
-                                Toast.makeText(
-                                    context,
-                                    runtimeStr(
+                        val authUid = AuthManager.currentAuthUid()
+                        val authPhotoUrl = AuthManager.currentAuthPhotoUrl()
+                        val fbResult = FirebaseRoomRepository.ensureOrFetchFirestoreUserResult(
+                            context = context,
+                            fallbackName = displayName,
+                            fallbackPhotoUrl = authPhotoUrl,
+                            email = email
+                        )
+                        val fbUser = fbResult.getOrNull()
+                        when {
+                            fbUser == null -> {
+                                fbResult.exceptionOrNull()?.localizedMessage?.takeIf { it.isNotBlank() }
+                                    ?: runtimeStr(
                                         "Could not connect to Firestore. Enable Firestore & check rules.",
                                         "फ़ायरस्टोर से कनेक्ट नहीं हुआ। Firestore चालू करें और rules जांचें।"
-                                    ),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                                return@launch
-                            }
-                            val resolvedName = fbUser.name.ifBlank { null }
-                                ?: displayName.ifBlank { null }
-                                ?: email.substringBefore("@").ifBlank { "Aura User" }
-                            val resolvedUid = fbUser.ownerUid
-                            val resolvedCountry = fbUser.country.ifBlank {
-                                FirebaseRoomRepository.detectDeviceCountry(context)
-                            }
-                            val resolvedAvatarUrl = fbUser.avatarUrl.ifBlank { null } ?: authPhotoUrl
-                            val resolvedMyRoomId = fbUser.myRoomId.ifBlank {
-                                FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
-                            }
-                            val resolvedFrameId = fbUser.equippedFrameId
-
-                            if (!isNewUser && resolvedName.isNotBlank()) {
-                                userPreferences.saveProfile(
-                                    email = email,
-                                    loginMethod = method,
-                                    name = resolvedName,
-                                    bio = "",
-                                    interests = emptySet(),
-                                    avatarIndex = 0,
-                                    avatarUrl = resolvedAvatarUrl,
-                                    existingUid = resolvedUid,
-                                    cacheKeyAuthUid = authUid,
-                                    country = resolvedCountry,
-                                    coins = fbUser.coin,
-                                    diamonds = fbUser.diamond,
-                                    level = fbUser.level,
-                                    wealthXp = fbUser.wealthXp.toInt(),
-                                    isBanned = fbUser.isBanned,
-                                    myRoomId = resolvedMyRoomId
-                                )
-                                if (!resolvedFrameId.isNullOrBlank()) {
-                                    userPreferences.equipFrameById(resolvedFrameId)
-                                }
-                                FirebaseRoomRepository.saveUserProfile(
-                                    context = context,
-                                    ownerUid = resolvedUid,
-                                    name = resolvedName,
-                                    avatarUrl = resolvedAvatarUrl,
-                                    equippedFrameId = resolvedFrameId
-                                )
-                                AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
-                                navController.navigate(Screen.Home.route) {
-                                    popUpTo(0) { inclusive = true }
-                                }
-                            } else {
-                                navController.navigate(
-                                    Screen.ProfileSetup.createRoute(
-                                        email = email,
-                                        method = method,
-                                        edit = false,
-                                        name = resolvedName,
-                                        avatarUrl = resolvedAvatarUrl,
-                                        bio = "",
-                                        avatarIndex = 0
                                     )
-                                )
+                            }
+                            fbUser.isBanned -> {
+                                AuthManager.signOut(context)
+                                userPreferences.clearSession()
+                                runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है")
+                            }
+                            else -> {
+                                val resolvedName = fbUser.name.ifBlank { null }
+                                    ?: displayName.ifBlank { null }
+                                    ?: email.substringBefore("@").ifBlank { "Aura User" }
+                                val resolvedUid = fbUser.ownerUid
+                                val resolvedCountry = fbUser.country.ifBlank {
+                                    FirebaseRoomRepository.detectDeviceCountry(context)
+                                }
+                                val resolvedAvatarUrl = fbUser.avatarUrl.ifBlank { null } ?: authPhotoUrl
+                                val resolvedMyRoomId = fbUser.myRoomId.ifBlank {
+                                    FirebaseRoomRepository.computeRoomIdForUidString(resolvedUid)
+                                }
+                                val resolvedFrameId = fbUser.equippedFrameId
+
+                                if (!isNewUser && resolvedName.isNotBlank()) {
+                                    userPreferences.saveProfile(
+                                        email = email,
+                                        loginMethod = method,
+                                        name = resolvedName,
+                                        bio = "",
+                                        interests = emptySet(),
+                                        avatarIndex = 0,
+                                        avatarUrl = resolvedAvatarUrl,
+                                        existingUid = resolvedUid,
+                                        cacheKeyAuthUid = authUid,
+                                        country = resolvedCountry,
+                                        coins = fbUser.coin,
+                                        diamonds = fbUser.diamond,
+                                        level = fbUser.level,
+                                        wealthXp = fbUser.wealthXp.toInt(),
+                                        isBanned = fbUser.isBanned,
+                                        myRoomId = resolvedMyRoomId
+                                    )
+                                    if (!resolvedFrameId.isNullOrBlank()) {
+                                        userPreferences.equipFrameById(resolvedFrameId)
+                                    }
+                                    coroutineScope.launch {
+                                        FirebaseRoomRepository.saveUserProfile(
+                                            context = context,
+                                            ownerUid = resolvedUid,
+                                            name = resolvedName,
+                                            avatarUrl = resolvedAvatarUrl,
+                                            equippedFrameId = resolvedFrameId
+                                        )
+                                        AuthManager.updateFirebaseDisplayName(context, resolvedName, resolvedAvatarUrl)
+                                    }
+                                    withContext(Dispatchers.Main.immediate) {
+                                        if (navController.currentDestination?.route == Screen.Login.route) {
+                                            navController.navigate(Screen.Home.route) {
+                                                popUpTo(0) { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    withContext(Dispatchers.Main.immediate) {
+                                        if (navController.currentDestination?.route == Screen.Login.route) {
+                                            navController.navigate(
+                                                Screen.ProfileSetup.createRoute(
+                                                    email = email,
+                                                    method = method,
+                                                    edit = false,
+                                                    name = resolvedName,
+                                                    avatarUrl = resolvedAvatarUrl,
+                                                    bio = "",
+                                                    avatarIndex = 0
+                                                )
+                                            ) {
+                                                launchSingleTop = true
+                                            }
+                                        }
+                                    }
+                                }
+                                null
                             }
                         }
                     }

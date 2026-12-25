@@ -2,9 +2,11 @@
 
 package com.auralive.app.auth
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.runtimeStr
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
@@ -16,9 +18,24 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+
+data class AuthUserState(
+    val uid: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val photoUrl: String = "",
+    val isSignedIn: Boolean = false
+)
 
 sealed class AuthResultState {
     data class Success(
@@ -29,10 +46,52 @@ sealed class AuthResultState {
         val photoUrl: String = ""
     ) : AuthResultState()
 
+    data class Cancelled(val message: String) : AuthResultState()
+
     data class Error(val message: String) : AuthResultState()
 }
 
 object AuthManager {
+
+    private const val AUTH_TIMEOUT_MS = 20_000L
+
+    private val _authState = MutableStateFlow(AuthUserState())
+    val authState: StateFlow<AuthUserState> = _authState.asStateFlow()
+
+    @Volatile
+    private var listenerRegistered = false
+
+    private fun snapshotOf(user: FirebaseUser?): AuthUserState {
+        return if (user == null) {
+            AuthUserState()
+        } else {
+            AuthUserState(
+                uid = user.uid,
+                email = user.email.orEmpty().trim(),
+                displayName = user.displayName.orEmpty().trim(),
+                photoUrl = user.photoUrl?.toString().orEmpty().trim(),
+                isSignedIn = user.uid.isNotBlank()
+            )
+        }
+    }
+
+    private fun syncAuthState(user: FirebaseUser?) {
+        _authState.value = snapshotOf(user)
+    }
+
+    fun ensureAuthListener(context: Context) {
+        if (!isFirebaseConfigured(context)) return
+        val auth = FirebaseAuth.getInstance()
+        syncAuthState(auth.currentUser)
+        if (listenerRegistered) return
+        synchronized(this) {
+            if (listenerRegistered) return
+            auth.addAuthStateListener { firebaseAuth ->
+                syncAuthState(firebaseAuth.currentUser)
+            }
+            listenerRegistered = true
+        }
+    }
 
     fun isFirebaseConfigured(context: Context): Boolean {
         return try {
@@ -68,11 +127,15 @@ object AuthManager {
                 )
             )
         }
+        ensureAuthListener(context)
         return try {
-            val result = FirebaseAuth.getInstance()
-                .signInWithEmailAndPassword(email.trim(), password)
-                .await()
+            val result = withTimeout(AUTH_TIMEOUT_MS) {
+                FirebaseAuth.getInstance()
+                    .signInWithEmailAndPassword(email.trim(), password)
+                    .await()
+            }
             val user = result.user
+            syncAuthState(user)
             val resolvedEmail = user?.email?.ifBlank { email.trim() } ?: email.trim()
             val resolvedName = user?.displayName.orEmpty().trim()
             val resolvedPhoto = user?.photoUrl?.toString().orEmpty().trim()
@@ -84,6 +147,15 @@ object AuthManager {
                 isNewUser = isNew,
                 photoUrl = resolvedPhoto
             )
+        } catch (_: TimeoutCancellationException) {
+            AuthResultState.Error(
+                runtimeStr(
+                    "Sign-in timed out. Please check your internet and try again.",
+                    "लॉगिन में समय ज़्यादा लगा, इंटरनेट जांचकर दोबारा प्रयास करें।"
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             AuthResultState.Error(mapFirebaseError(e))
         }
@@ -102,11 +174,15 @@ object AuthManager {
                 )
             )
         }
+        ensureAuthListener(context)
         return try {
-            val result = FirebaseAuth.getInstance()
-                .createUserWithEmailAndPassword(email.trim(), password)
-                .await()
+            val result = withTimeout(AUTH_TIMEOUT_MS) {
+                FirebaseAuth.getInstance()
+                    .createUserWithEmailAndPassword(email.trim(), password)
+                    .await()
+            }
             val user = result.user
+            syncAuthState(user)
             val resolvedEmail = user?.email?.ifBlank { email.trim() } ?: email.trim()
             AuthResultState.Success(
                 email = resolvedEmail,
@@ -114,6 +190,15 @@ object AuthManager {
                 method = "email",
                 isNewUser = true
             )
+        } catch (_: TimeoutCancellationException) {
+            AuthResultState.Error(
+                runtimeStr(
+                    "Sign-up timed out. Please check your internet and try again.",
+                    "साइन अप में समय ज़्यादा लगा, इंटरनेट जांचकर दोबारा प्रयास करें।"
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             AuthResultState.Error(mapFirebaseError(e))
         }
@@ -180,11 +265,18 @@ object AuthManager {
 
     suspend fun handleGoogleSignInResult(
         context: Context,
+        resultCode: Int,
         data: Intent?
     ): AuthResultState {
         if (!isFirebaseConfigured(context)) {
             return AuthResultState.Error(
                 runtimeStr("Firebase is not configured", "फ़ायरबेस कॉन्फ़िगर नहीं है")
+            )
+        }
+        ensureAuthListener(context)
+        if (data == null && resultCode != Activity.RESULT_OK) {
+            return AuthResultState.Cancelled(
+                runtimeStr("Google sign-in cancelled", "गूगल लॉगिन रद्द किया गया")
             )
         }
         return try {
@@ -200,10 +292,13 @@ object AuthManager {
                 )
             }
             val credential = GoogleAuthProvider.getCredential(idToken, null)
-            val result = FirebaseAuth.getInstance()
-                .signInWithCredential(credential)
-                .await()
+            val result = withTimeout(AUTH_TIMEOUT_MS) {
+                FirebaseAuth.getInstance()
+                    .signInWithCredential(credential)
+                    .await()
+            }
             val user = result.user
+            syncAuthState(user)
             val resolvedEmail = user?.email ?: account.email.orEmpty()
             val resolvedName = user?.displayName ?: account.displayName.orEmpty()
             val resolvedPhoto = user?.photoUrl?.toString()?.takeIf { it.isNotBlank() }
@@ -217,18 +312,38 @@ object AuthManager {
                 photoUrl = resolvedPhoto.trim()
             )
         } catch (e: ApiException) {
-            if (e.statusCode == 12501) {
-                AuthResultState.Error(
+            when (e.statusCode) {
+                12501 -> AuthResultState.Cancelled(
                     runtimeStr("Google sign-in cancelled", "गूगल लॉगिन रद्द किया गया")
                 )
-            } else {
-                AuthResultState.Error(
+                10 -> AuthResultState.Error(
+                    runtimeStr(
+                        "Google sign-in config error (10): check SHA-1 & Web Client ID in Firebase",
+                        "गूगल लॉगिन कॉन्फ़िग त्रुटि (10): फ़ायरबेस में SHA-1 और Web Client ID जांचें"
+                    )
+                )
+                7 -> AuthResultState.Error(
+                    runtimeStr(
+                        "Network error during Google sign-in. Check your internet.",
+                        "गूगल लॉगिन के दौरान नेटवर्क त्रुटि, इंटरनेट जांचें।"
+                    )
+                )
+                else -> AuthResultState.Error(
                     runtimeStr(
                         "Google sign-in failed (${e.statusCode}): check SHA-1 & Google Sign-In in Firebase",
                         "गूगल लॉगिन विफल (${e.statusCode}): फ़ायरबेस में SHA-1 और Google Sign-In जांचें"
                     )
                 )
             }
+        } catch (_: TimeoutCancellationException) {
+            AuthResultState.Error(
+                runtimeStr(
+                    "Firebase Google sign-in timed out. Please try again.",
+                    "गूगल लॉगिन में समय ज़्यादा लगा, कृपया दोबारा प्रयास करें।"
+                )
+            )
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             AuthResultState.Error(mapFirebaseError(e))
         }
@@ -268,6 +383,7 @@ object AuthManager {
             if (updateName) builder.setDisplayName(cleanName)
             if (updatePhoto) builder.setPhotoUri(Uri.parse(cleanPhoto))
             user.updateProfile(builder.build()).await()
+            syncAuthState(user)
         } catch (_: Exception) {
             // Best-effort sync with Firebase profile
         }
@@ -280,6 +396,8 @@ object AuthManager {
             }
         } catch (_: Exception) {
         }
+        syncAuthState(null)
+        FirebaseRoomRepository.clearCachedUserProfile()
         try {
             val webClientId = resolveWebClientId(context)
             val builder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)

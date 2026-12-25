@@ -20,10 +20,13 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.SetOptions
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -285,157 +288,197 @@ object FirebaseRoomRepository {
     private var cachedUserForAuthUid: String = ""
     private var cachedUserProfile: FirebaseUserProfile? = null
 
+    fun clearCachedUserProfile() {
+        cachedUserForAuthUid = ""
+        cachedUserProfile = null
+    }
+
     suspend fun ensureOrFetchFirestoreUser(
         context: Context,
         fallbackName: String = "",
         fallbackPhotoUrl: String = "",
         email: String = ""
-    ): FirebaseUserProfile? {
-        val fs = getFirestore(context) ?: return null
+    ): FirebaseUserProfile? = ensureOrFetchFirestoreUserResult(
+        context = context,
+        fallbackName = fallbackName,
+        fallbackPhotoUrl = fallbackPhotoUrl,
+        email = email
+    ).getOrNull()
+
+    suspend fun ensureOrFetchFirestoreUserResult(
+        context: Context,
+        fallbackName: String = "",
+        fallbackPhotoUrl: String = "",
+        email: String = ""
+    ): Result<FirebaseUserProfile> {
+        val fs = getFirestore(context)
+            ?: return Result.failure(
+                IllegalStateException(
+                    runtimeStr("Firebase is not configured", "फ़ायरबेस कॉन्फ़िगर नहीं है")
+                )
+            )
         val authUid = currentAuthUid()
-        if (authUid.isBlank()) return null
+        if (authUid.isBlank()) {
+            return Result.failure(
+                IllegalStateException(
+                    runtimeStr("Authentication session missing. Please sign in again.", "लॉगिन सेशन नहीं मिला, दोबारा साइन इन करें।")
+                )
+            )
+        }
         // Read profile ONCE per logged-in session; don't re-read on every login/route event.
         if (cachedUserForAuthUid == authUid) {
-            cachedUserProfile?.let { return it }
+            cachedUserProfile?.let { return Result.success(it) }
         }
 
         return try {
-            val userRef = fs.collection(COL_USERS).document(authUid)
-            val existingSnap = userRef.get().await()
-            if (existingSnap.exists()) {
-                val numericUid = (existingSnap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
-                val uidStr = numericUid.toString()
-                val storedRoomId = existingSnap.getString("myRoomId").orEmpty()
-                    .ifBlank { computeRoomIdForUid(numericUid) }
-                val storedCountry = existingSnap.getString("country").orEmpty()
-                    .ifBlank { detectDeviceCountry(context) }
-                val resolvedUsername = existingSnap.getString("username").orEmpty()
-                    .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) }
-                if (existingSnap.getString("username").isNullOrBlank()) {
-                    runCatching { userRef.update(mapOf("username" to resolvedUsername)).await() }
-                }
-                val profile = FirebaseUserProfile(
-                    googleUid = authUid,
-                    ownerUid = uidStr,
-                    name = existingSnap.getString("name").orEmpty(),
-                    username = resolvedUsername,
-                    avatarUrl = existingSnap.getString("photo").orEmpty(),
-                    country = storedCountry,
-                    coin = existingSnap.getLong("coin") ?: 0L,
-                    diamond = (existingSnap.getLong("diamond") ?: 100L).toInt(),
-                    level = (existingSnap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
-                    wealthXp = existingSnap.getLong("wealthXp") ?: 0L,
-                    isBanned = existingSnap.getBoolean("isBanned") ?: false,
-                    myRoomId = storedRoomId,
-                    equippedFrameId = existingSnap.getString("equippedFrameId")?.ifBlank { null },
-                    equippedEntryId = existingSnap.getString("equippedEntryId")?.ifBlank { null },
-                    equippedEntryUrl = existingSnap.getString("equippedEntryUrl").orEmpty(),
-                    equippedEntryType = existingSnap.getString("equippedEntryType").orEmpty(),
-                    equippedBubbleId = existingSnap.getString("equippedBubbleId")?.ifBlank { null },
-                    equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
-                    grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
-                    grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt(),
-                    backpackItemIds = readStringSet(existingSnap, "backpackItemIds")
-                )
-                cachedUserForAuthUid = authUid
-                cachedUserProfile = profile
-                return profile
-            }
-
-            val counterRef = fs.collection(COL_COUNTERS).document(DOC_USER_COUNTER)
-            val deviceCountry = detectDeviceCountry(context)
-            val resolvedEmail = email.trim().lowercase().ifBlank { currentAuthEmail() }
-            val resolvedName = fallbackName.trim()
-                .ifBlank { resolvedEmail.substringBefore("@").ifBlank { "Aura User" } }
-            val resolvedPhoto = fallbackPhotoUrl.trim()
-            val resolvedUsername = deriveUsername(email, resolvedName, START_USER_UID.toString())
-
-            fs.runTransaction { tx ->
-                val userInsideTx = tx.get(userRef)
-                if (userInsideTx.exists()) {
-                    val uid = userInsideTx.getLong("uid") ?: START_USER_UID
-                    return@runTransaction FirebaseUserProfile(
+            val profile = withTimeout(15_000L) {
+                val userRef = fs.collection(COL_USERS).document(authUid)
+                val existingSnap = userRef.get().await()
+                if (existingSnap.exists()) {
+                    val numericUid = (existingSnap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+                    val uidStr = numericUid.toString()
+                    val storedRoomId = existingSnap.getString("myRoomId").orEmpty()
+                        .ifBlank { computeRoomIdForUid(numericUid) }
+                    val storedCountry = existingSnap.getString("country").orEmpty()
+                        .ifBlank { detectDeviceCountry(context) }
+                    val resolvedUsername = existingSnap.getString("username").orEmpty()
+                        .ifBlank { deriveUsername(existingSnap.getString("email").orEmpty(), existingSnap.getString("name").orEmpty(), uidStr) }
+                    if (existingSnap.getString("username").isNullOrBlank()) {
+                        runCatching { userRef.update(mapOf("username" to resolvedUsername)).await() }
+                    }
+                    return@withTimeout FirebaseUserProfile(
                         googleUid = authUid,
-                        ownerUid = uid.toString(),
-                        name = userInsideTx.getString("name").orEmpty(),
-                        username = userInsideTx.getString("username").orEmpty()
-                            .ifBlank { deriveUsername(userInsideTx.getString("email").orEmpty(), userInsideTx.getString("name").orEmpty(), (userInsideTx.getLong("uid") ?: START_USER_UID).toString()) },
-                        avatarUrl = userInsideTx.getString("photo").orEmpty(),
-                        country = userInsideTx.getString("country").orEmpty().ifBlank { deviceCountry },
-                        coin = userInsideTx.getLong("coin") ?: 0L,
-                        diamond = (userInsideTx.getLong("diamond") ?: 100L).toInt(),
-                        level = (userInsideTx.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
-                        wealthXp = userInsideTx.getLong("wealthXp") ?: 0L,
-                        isBanned = userInsideTx.getBoolean("isBanned") ?: false,
-                        myRoomId = userInsideTx.getString("myRoomId").orEmpty()
-                            .ifBlank { computeRoomIdForUid(uid) },
-                        equippedFrameId = userInsideTx.getString("equippedFrameId")?.ifBlank { null },
-                        equippedEntryId = userInsideTx.getString("equippedEntryId")?.ifBlank { null },
-                        equippedEntryUrl = userInsideTx.getString("equippedEntryUrl").orEmpty(),
-                        equippedEntryType = userInsideTx.getString("equippedEntryType").orEmpty(),
-                        equippedBubbleId = userInsideTx.getString("equippedBubbleId")?.ifBlank { null },
-                        equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null },
-                        backpackItemIds = readStringSet(userInsideTx, "backpackItemIds")
+                        ownerUid = uidStr,
+                        name = existingSnap.getString("name").orEmpty(),
+                        username = resolvedUsername,
+                        avatarUrl = existingSnap.getString("photo").orEmpty(),
+                        country = storedCountry,
+                        coin = existingSnap.getLong("coin") ?: 0L,
+                        diamond = (existingSnap.getLong("diamond") ?: 100L).toInt(),
+                        level = (existingSnap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                        wealthXp = existingSnap.getLong("wealthXp") ?: 0L,
+                        isBanned = existingSnap.getBoolean("isBanned") ?: false,
+                        myRoomId = storedRoomId,
+                        equippedFrameId = existingSnap.getString("equippedFrameId")?.ifBlank { null },
+                        equippedEntryId = existingSnap.getString("equippedEntryId")?.ifBlank { null },
+                        equippedEntryUrl = existingSnap.getString("equippedEntryUrl").orEmpty(),
+                        equippedEntryType = existingSnap.getString("equippedEntryType").orEmpty(),
+                        equippedBubbleId = existingSnap.getString("equippedBubbleId")?.ifBlank { null },
+                        equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
+                        grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
+                        grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt(),
+                        backpackItemIds = readStringSet(existingSnap, "backpackItemIds")
                     )
                 }
 
-                val counterSnap = tx.get(counterRef)
-                val nextUid = (counterSnap.getLong("nextUid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
-                val derivedRoomId = computeRoomIdForUid(nextUid)
-                val now = System.currentTimeMillis()
+                val counterRef = fs.collection(COL_COUNTERS).document(DOC_USER_COUNTER)
+                val deviceCountry = detectDeviceCountry(context)
+                val resolvedEmail = email.trim().lowercase().ifBlank { currentAuthEmail() }
+                val resolvedName = fallbackName.trim()
+                    .ifBlank { resolvedEmail.substringBefore("@").ifBlank { "Aura User" } }
+                val resolvedPhoto = fallbackPhotoUrl.trim()
+                val resolvedUsername = deriveUsername(email, resolvedName, START_USER_UID.toString())
 
-                tx.set(counterRef, mapOf("nextUid" to (nextUid + 1L)))
-                tx.set(
-                    userRef,
-                    mapOf(
-                        "googleUid" to authUid,
-                        "uid" to nextUid,
-                        "uidString" to nextUid.toString(),
-                        "email" to resolvedEmail,
-                        "name" to resolvedName,
-                        "username" to resolvedUsername,
-                        "photo" to resolvedPhoto,
-                        "country" to deviceCountry,
-                        "coin" to 0L,
-                        "diamond" to 100L,
-                        "level" to 1,
-                        "wealthXp" to 0L,
-                        "isBanned" to false,
-                        "banStatus" to "active",
-                        "myRoomId" to derivedRoomId,
-                        "equippedFrameId" to "",
-                        "equippedEntryId" to "",
-                        "equippedBubbleId" to "",
-                        "equippedGiftPattiId" to "",
-                        "vipLevel" to 0,
-                        "followersCount" to 0L,
-                        "backpackItemIds" to emptyList<String>(),
-                        "createdAt" to now
+                fs.runTransaction { tx ->
+                    val userInsideTx = tx.get(userRef)
+                    if (userInsideTx.exists()) {
+                        val uid = userInsideTx.getLong("uid") ?: START_USER_UID
+                        return@runTransaction FirebaseUserProfile(
+                            googleUid = authUid,
+                            ownerUid = uid.toString(),
+                            name = userInsideTx.getString("name").orEmpty(),
+                            username = userInsideTx.getString("username").orEmpty()
+                                .ifBlank { deriveUsername(userInsideTx.getString("email").orEmpty(), userInsideTx.getString("name").orEmpty(), (userInsideTx.getLong("uid") ?: START_USER_UID).toString()) },
+                            avatarUrl = userInsideTx.getString("photo").orEmpty(),
+                            country = userInsideTx.getString("country").orEmpty().ifBlank { deviceCountry },
+                            coin = userInsideTx.getLong("coin") ?: 0L,
+                            diamond = (userInsideTx.getLong("diamond") ?: 100L).toInt(),
+                            level = (userInsideTx.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                            wealthXp = userInsideTx.getLong("wealthXp") ?: 0L,
+                            isBanned = userInsideTx.getBoolean("isBanned") ?: false,
+                            myRoomId = userInsideTx.getString("myRoomId").orEmpty()
+                                .ifBlank { computeRoomIdForUid(uid) },
+                            equippedFrameId = userInsideTx.getString("equippedFrameId")?.ifBlank { null },
+                            equippedEntryId = userInsideTx.getString("equippedEntryId")?.ifBlank { null },
+                            equippedEntryUrl = userInsideTx.getString("equippedEntryUrl").orEmpty(),
+                            equippedEntryType = userInsideTx.getString("equippedEntryType").orEmpty(),
+                            equippedBubbleId = userInsideTx.getString("equippedBubbleId")?.ifBlank { null },
+                            equippedGiftPattiId = userInsideTx.getString("equippedGiftPattiId")?.ifBlank { null },
+                            backpackItemIds = readStringSet(userInsideTx, "backpackItemIds")
+                        )
+                    }
+
+                    val counterSnap = tx.get(counterRef)
+                    val nextUid = (counterSnap.getLong("nextUid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+                    val derivedRoomId = computeRoomIdForUid(nextUid)
+                    val now = System.currentTimeMillis()
+
+                    tx.set(counterRef, mapOf("nextUid" to (nextUid + 1L)))
+                    tx.set(
+                        userRef,
+                        mapOf(
+                            "googleUid" to authUid,
+                            "uid" to nextUid,
+                            "uidString" to nextUid.toString(),
+                            "email" to resolvedEmail,
+                            "name" to resolvedName,
+                            "username" to resolvedUsername,
+                            "photo" to resolvedPhoto,
+                            "country" to deviceCountry,
+                            "coin" to 0L,
+                            "diamond" to 100L,
+                            "level" to 1,
+                            "wealthXp" to 0L,
+                            "isBanned" to false,
+                            "banStatus" to "active",
+                            "myRoomId" to derivedRoomId,
+                            "equippedFrameId" to "",
+                            "equippedEntryId" to "",
+                            "equippedBubbleId" to "",
+                            "equippedGiftPattiId" to "",
+                            "vipLevel" to 0,
+                            "followersCount" to 0L,
+                            "backpackItemIds" to emptyList<String>(),
+                            "createdAt" to now
+                        )
+                    )
+
+                    FirebaseUserProfile(
+                        googleUid = authUid,
+                        ownerUid = nextUid.toString(),
+                        name = resolvedName,
+                        username = resolvedUsername,
+                        avatarUrl = resolvedPhoto,
+                        country = deviceCountry,
+                        coin = 0L,
+                        diamond = 100,
+                        level = 1,
+                        wealthXp = 0L,
+                        isBanned = false,
+                        myRoomId = derivedRoomId
+                    )
+                }.await()
+            }
+            QuotaGuard.recordSuccess()
+            cachedUserForAuthUid = authUid
+            cachedUserProfile = profile
+            Result.success(profile)
+        } catch (_: TimeoutCancellationException) {
+            Result.failure(
+                IllegalStateException(
+                    runtimeStr(
+                        "Server response timed out while loading profile. Please try again.",
+                        "प्रोफ़ाइल लोड करने में सर्वर से जवाब नहीं मिला। कृपया दोबारा प्रयास करें।"
                     )
                 )
-
-                FirebaseUserProfile(
-                    googleUid = authUid,
-                    ownerUid = nextUid.toString(),
-                    name = resolvedName,
-                    username = resolvedUsername,
-                    avatarUrl = resolvedPhoto,
-                    country = deviceCountry,
-                    coin = 0L,
-                    diamond = 100,
-                    level = 1,
-                    wealthXp = 0L,
-                    isBanned = false,
-                    myRoomId = derivedRoomId
-                )
-            }.await()
-        } catch (_: Exception) {
-            null
-        }.also { profile ->
-            if (profile != null) {
-                cachedUserForAuthUid = authUid
-                cachedUserProfile = profile
-            }
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            QuotaGuard.recordFailure(e)
+            val detail = e.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: runtimeStr("Could not connect to Firestore", "फ़ायरस्टोर से कनेक्ट नहीं हो पाया")
+            Result.failure(IllegalStateException(detail, e))
         }
     }
 
