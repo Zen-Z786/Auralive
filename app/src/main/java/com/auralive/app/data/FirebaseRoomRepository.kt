@@ -1,6 +1,7 @@
 package com.auralive.app.data
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.telephony.TelephonyManager
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.room.RoomChatMessage
@@ -23,7 +24,10 @@ import android.os.Looper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
@@ -137,7 +141,8 @@ class LiveRoomObserverHandle(
     val registrations: List<ListenerRegistration>,
     val rtdbPresenceListener: ValueEventListener?,
     val emitHandler: Handler?,
-    val emitRunnable: Runnable
+    val emitRunnable: Runnable,
+    val observerScope: CoroutineScope? = null
 )
 
 class LeaderboardObserverHandle(
@@ -174,8 +179,12 @@ object FirebaseRoomRepository {
     // Must exceed 2x the 5-minute heartbeat so active seated users never vanish at 2 minutes.
     private const val PRESENCE_STALE_MS = 660_000L
 
+    @Volatile
+    private var isDebuggableBuild: Boolean = false
+
     private fun getFirestore(context: Context): FirebaseFirestore? {
         if (!AuthManager.isFirebaseConfigured(context)) return null
+        isDebuggableBuild = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return try {
             FirebaseFirestore.getInstance()
         } catch (_: Exception) {
@@ -286,7 +295,16 @@ object FirebaseRoomRepository {
      * Existing UID, country, coin, diamond, and myRoomId are never overwritten on re-login.
      */
     private fun logWrite(caller: String, docPath: String) {
-        android.util.Log.d("FirestoreWrite", "Caller: $caller docPath: $docPath")
+        if (!isDebuggableBuild) return
+        val stack = Throwable().stackTrace
+            .asSequence()
+            .filter { frame ->
+                frame.className.startsWith("com.auralive.app") &&
+                    frame.methodName != "logWrite"
+            }
+            .take(5)
+            .joinToString(" <- ") { "${it.fileName}:${it.lineNumber}#${it.methodName}" }
+        android.util.Log.d("FirestoreWrite", "Caller: $caller docPath: $docPath stack=[$stack]")
     }
 
     private fun logListener(action: String, caller: String, path: String) {
@@ -409,6 +427,7 @@ object FirebaseRoomRepository {
                 val resolvedPhoto = fallbackPhotoUrl.trim()
                 val resolvedUsername = deriveUsername(email, resolvedName, START_USER_UID.toString())
 
+                logWrite("ensureOrFetchFirestoreUserResult.createUser", "$COL_USERS/$authUid")
                 fs.runTransaction { tx ->
                     val userInsideTx = tx.get(userRef)
                     if (userInsideTx.exists()) {
@@ -670,6 +689,7 @@ object FirebaseRoomRepository {
             if (equippedEntryId != null) updates["equippedEntryId"] = equippedEntryId
             if (equippedBubbleId != null) updates["equippedBubbleId"] = equippedBubbleId
             if (equippedGiftPattiId != null) updates["equippedGiftPattiId"] = equippedGiftPattiId
+            logWrite("saveUserBackpackAndEquipped", "$COL_USERS/$authUid")
             fs.collection(COL_USERS).document(authUid).update(updates).await()
         } catch (_: Exception) {
         }
@@ -753,6 +773,7 @@ object FirebaseRoomRepository {
         }
 
         return try {
+            logWrite("settleRoomGiftComboInFirestore", "$COL_USERS/$authUid + $COL_RANK_STATS + ${roomId ?: "-"}")
             fs.runTransaction { tx ->
                 // 1) Read ALL docs before writing
                 val userSnap = tx.get(userRef)
@@ -865,6 +886,7 @@ object FirebaseRoomRepository {
         if (authUid.isBlank()) return false
         return try {
             val userRef = fs.collection(COL_USERS).document(authUid)
+            logWrite("spendDiamondsInFirestore", "$COL_USERS/$authUid")
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
                 val currentDiamonds = snap.getLong("diamond") ?: 0L
@@ -900,6 +922,7 @@ object FirebaseRoomRepository {
         val ref = fs.collection(COL_FOLLOWS).document(docId)
         return try {
             if (follow) {
+                logWrite("setFollowingRemote.follow", "$COL_FOLLOWS/$docId")
                 ref.set(
                     mapOf(
                         "followerUid" to myUid,
@@ -909,6 +932,7 @@ object FirebaseRoomRepository {
                     )
                 ).await()
             } else {
+                logWrite("setFollowingRemote.unfollow", "$COL_FOLLOWS/$docId")
                 ref.delete().await()
             }
             true
@@ -1055,33 +1079,33 @@ object FirebaseRoomRepository {
         val chatId = buildDirectChatId(myUid, otherUid)
         val chatRef = fs.collection(COL_CHATS).document(chatId)
         val now = System.currentTimeMillis()
+        val msgRef = chatRef.collection(SUB_DM_MESSAGES).document("${now}_${myUid.take(8)}")
         return try {
-            chatRef.set(
+            logWrite("sendDirectMessage", "$COL_CHATS/$chatId + ${msgRef.id}")
+            val batch = fs.batch()
+            batch.set(
+                chatRef,
                 mapOf(
                     "participants" to listOf(myUid, otherUid).sorted(),
                     "participantNames" to mapOf(myUid to myName, otherUid to otherName),
+                    "participantPhotos" to mapOf(myUid to myPhoto),
                     "lastMessage" to clean,
                     "lastSenderUid" to myUid,
-                    "lastTimestamp" to now
+                    "lastTimestamp" to now,
+                    "unread" to mapOf(otherUid to com.google.firebase.firestore.FieldValue.increment(1))
                 ),
                 SetOptions.merge()
-            ).await()
-            runCatching {
-                chatRef.update(mapOf("participantPhotos.$myUid" to myPhoto)).await()
-            }
-            chatRef.collection(SUB_DM_MESSAGES).document("${now}_${myUid.take(8)}").set(
+            )
+            batch.set(
+                msgRef,
                 mapOf(
                     "senderUid" to myUid,
                     "senderName" to myName,
                     "text" to clean,
                     "timestamp" to now
                 )
-            ).await()
-            chatRef.update(
-                mapOf(
-                    "unread.$otherUid" to com.google.firebase.firestore.FieldValue.increment(1)
-                )
-            ).await()
+            )
+            batch.commit().await()
             true
         } catch (_: Exception) {
             false
@@ -1097,8 +1121,10 @@ object FirebaseRoomRepository {
         val ref = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(myUid)}_${sanitizeKey(targetUid)}")
         runCatching {
             if (blocked) {
+                logWrite("setUserBlockedRemote.block", ref.path)
                 ref.set(mapOf("blockerUid" to myUid, "blockedUid" to targetUid, "createdAt" to System.currentTimeMillis())).await()
             } else {
+                logWrite("setUserBlockedRemote.unblock", ref.path)
                 ref.delete().await()
             }
         }
@@ -1128,6 +1154,7 @@ object FirebaseRoomRepository {
         if (authUid.isBlank()) return false
         return try {
             val userRef = fs.collection(COL_USERS).document(authUid)
+            logWrite("rechargeDiamondsInFirestore", "$COL_USERS/$authUid")
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
                 val currentDiamonds = snap.getLong("diamond") ?: 0L
@@ -1376,27 +1403,62 @@ object FirebaseRoomRepository {
 
     suspend fun clearLiveSessionData(context: Context, roomId: String) {
         val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
-        // Mark OFF first while the leaver's own audience doc still authorizes the update.
-        logWrite("clearLiveSessionData", "$COL_ROOMS/$roomId")
-        runCatching {
-            roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
-            lastRoomLiveStateByRoom[roomId] = false to 0
-            lastRoomPayloadHashByRoom.remove(roomId)
-        }
-        // Best-effort cleanup: a guest can delete their own audience/seat docs;
-        // chat/kicks deletes are silently skipped for non-owner (rules), which is fine.
-        listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
-            val docs = runCatching { roomRef.collection(sub).get().await().documents }
-                .getOrDefault(emptyList())
-            docs.forEach { d ->
-                runCatching { d.reference.delete().await() }
+        val roomSnap = runCatching { roomRef.get().await() }.getOrNull()
+        val ownerUid = roomSnap?.getString("ownerUid").orEmpty()
+        val isOwner = authUid.isNotBlank() && ownerUid == authUid
+
+        if (isOwner) {
+            // Room owner cleanup: mark OFF and batch-delete transient session docs without per-doc awaits.
+            logWrite("clearLiveSessionData.owner", "$COL_ROOMS/$roomId")
+            runCatching {
+                roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
+                lastRoomLiveStateByRoom[roomId] = false to 0
+                lastRoomPayloadHashByRoom.remove(roomId)
             }
-        }
-        try {
-            val db = getDatabase(context) ?: return
-            db.reference.child(RTDB_PRESENCE).child(roomId).removeValue().await()
-        } catch (_: Exception) {
+            listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
+                val docs = runCatching { roomRef.collection(sub).get().await().documents }
+                    .getOrDefault(emptyList())
+                if (docs.isNotEmpty()) {
+                    docs.chunked(450).forEach { chunk ->
+                        logWrite("clearLiveSessionData.batch", "$COL_ROOMS/$roomId/$sub (${chunk.size})")
+                        val batch = fs.batch()
+                        chunk.forEach { d -> batch.delete(d.reference) }
+                        runCatching { batch.commit().await() }
+                    }
+                }
+            }
+            runCatching {
+                val db = getDatabase(context) ?: return@runCatching
+                db.reference.child(RTDB_PRESENCE).child(roomId).removeValue().await()
+            }
+        } else if (authUid.isNotBlank()) {
+            // Non-owner: only delete our own audience/seat presence docs; never scan subcollections.
+            logWrite("clearLiveSessionData.guest", "$COL_ROOMS/$roomId/$SUB_AUDIENCE/$authUid")
+            runCatching { roomRef.collection(SUB_AUDIENCE).document(authUid).delete().await() }
+            val mySeats = runCatching {
+                roomRef.collection(SUB_SEATS).whereEqualTo("occupantUid", authUid).get().await().documents
+            }.getOrDefault(emptyList())
+            mySeats.forEach { seatDoc ->
+                logWrite("clearLiveSessionData.guestSeat", seatDoc.reference.path)
+                runCatching {
+                    seatDoc.reference.update(
+                        mapOf(
+                            "occupantUid" to null,
+                            "isMicOn" to false,
+                            "isMutedByMod" to false,
+                            "activeEmojiUrl" to null,
+                            "activeEmojiType" to null,
+                            "activeEmojiAt" to 0L
+                        )
+                    ).await()
+                }
+            }
+            runCatching {
+                val db = getDatabase(context) ?: return@runCatching
+                db.reference.child(RTDB_PRESENCE).child(roomId).child(sanitizeKey(authUid)).removeValue().await()
+            }
         }
     }
 
@@ -1852,8 +1914,10 @@ object FirebaseRoomRepository {
         val roomRef = fs?.collection(COL_ROOMS)?.document(roomId)
         if (roomRef != null) {
             // Only delete our own known docs — no full audience/seat collection scans.
+            logWrite("leaveRoomPresence.audience", "$COL_ROOMS/$roomId/$SUB_AUDIENCE/$networkId")
             runCatching { roomRef.collection(SUB_AUDIENCE).document(networkId).delete().await() }
             if (seatedNumber != null && seatedNumber > 0) {
+                logWrite("leaveRoomPresence.seat", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatedNumber")
                 runCatching {
                     roomRef.collection(SUB_SEATS).document(seatedNumber.toString()).update(
                         mapOf(
@@ -1897,6 +1961,7 @@ object FirebaseRoomRepository {
             ?.let { roomRef.collection(SUB_SEATS).document(it.toString()) }
 
         return try {
+            logWrite("sitOnSeatTransaction", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatNumber")
             fs.runTransaction { tx ->
                 val targetSnap = tx.get(targetSeatRef)
                 val existingOccupant = targetSnap.getString("occupantUid")
@@ -2068,6 +2133,7 @@ object FirebaseRoomRepository {
         val authUid = currentAuthUid()
         if (authUid.isBlank() || event.roomId.isBlank()) return
         try {
+            logWrite("pushEntryEvent", "$COL_ROOMS/${event.roomId}/$SUB_ENTRY_EVENTS/${sanitizeKey(event.id)}")
             fs.collection(COL_ROOMS).document(event.roomId)
                 .collection(SUB_ENTRY_EVENTS).document(sanitizeKey(event.id))
                 .set(
@@ -2108,6 +2174,7 @@ object FirebaseRoomRepository {
         playedAt: Long
     ) {
         val fs = getFirestore(context) ?: return
+        logWrite("writeSeatEmoji", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatNumber")
         runCatching {
             fs.collection(COL_ROOMS).document(roomId)
                 .collection(SUB_SEATS).document(seatNumber.toString())
@@ -2129,6 +2196,7 @@ object FirebaseRoomRepository {
     ) {
         val fs = getFirestore(context) ?: return
         try {
+            logWrite("updateSeatLock", "$COL_ROOMS/$roomId/$SUB_SEATS/$seatNumber")
             fs.collection(COL_ROOMS).document(roomId)
                 .collection(SUB_SEATS).document(seatNumber.toString())
                 .set(
@@ -2151,6 +2219,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val seatsCol = fs.collection(COL_ROOMS).document(roomId).collection(SUB_SEATS)
         try {
+            logWrite("updateAllSeatLocks", "$COL_ROOMS/$roomId/$SUB_SEATS (${seatNumbers.size})")
             val batch = fs.batch()
             seatNumbers.forEach { num ->
                 batch.set(
@@ -2172,6 +2241,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val seatsCol = fs.collection(COL_ROOMS).document(roomId).collection(SUB_SEATS)
         try {
+            logWrite("muteAllSeatsRemote", "$COL_ROOMS/$roomId/$SUB_SEATS (${seatNumbersToMute.size})")
             val batch = fs.batch()
             seatNumbersToMute.forEach { num ->
                 batch.update(
@@ -2232,6 +2302,7 @@ object FirebaseRoomRepository {
         val authUid = currentAuthUid()
         if (authUid.isBlank()) return
         try {
+            logWrite("pushGiftBanner", "$COL_ROOMS/${banner.roomId}/$SUB_GIFT_BANNERS/${sanitizeKey(banner.id)}")
             fs.collection(COL_ROOMS).document(banner.roomId)
                 .collection(SUB_GIFT_BANNERS).document(sanitizeKey(banner.id))
                 .set(
@@ -2265,9 +2336,11 @@ object FirebaseRoomRepository {
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
             val chatDocs = roomRef.collection(SUB_CHAT).get().await()
+            logWrite("clearRoomChatRemote", "$COL_ROOMS/$roomId/$SUB_CHAT (${chatDocs.size()})")
             val batch = fs.batch()
             chatDocs.documents.forEach { batch.delete(it.reference) }
             batch.commit().await()
+            logWrite("clearRoomChatRemote.ts", "$COL_ROOMS/$roomId")
             runCatching { roomRef.update(mapOf("chatClearedAt" to System.currentTimeMillis())).await() }
         } catch (_: Exception) {
         }
@@ -2282,6 +2355,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val roomRef = fs.collection(COL_ROOMS).document(roomId)
         try {
+            logWrite("kickUserRemote", "$COL_ROOMS/$roomId/$SUB_KICKS/${sanitizeKey(targetNetworkId)}")
             roomRef.collection(SUB_KICKS).document(sanitizeKey(targetNetworkId))
                 .set(mapOf("kickedAt" to System.currentTimeMillis())).await()
             runCatching { roomRef.collection(SUB_AUDIENCE).document(targetNetworkId).delete().await() }
@@ -2366,6 +2440,7 @@ object FirebaseRoomRepository {
         val emitRunnable = Runnable { }
 
         val regs = mutableListOf<ListenerRegistration>()
+        val observerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
             logListener("ATTACH", "observeLiveRoomSession", "$COL_ROOMS/$roomId (+seats, +chat)")
             regs += roomRef.addSnapshotListener { snap, _ ->
@@ -2379,9 +2454,10 @@ object FirebaseRoomRepository {
                 }
             }
 
-            CoroutineScope(Dispatchers.IO).launch {
+            observerScope.launch {
                 runCatching {
                     val snap = roomRef.collection(SUB_AUDIENCE).limit(50).get().await()
+                    if (!isActive) return@runCatching
                     presenceList = snap.documents.mapNotNull { d ->
                         val rawUid = d.getString("googleUid") ?: d.getString("userId") ?: d.id
                         val roleStr = d.getString("role").orEmpty()
@@ -2408,7 +2484,7 @@ object FirebaseRoomRepository {
                             lastSeenAt = d.getLong("lastSeenAt") ?: 0L
                         )
                     }
-                    emit()
+                    if (isActive) emit()
                 }
             }
 
@@ -2479,9 +2555,11 @@ object FirebaseRoomRepository {
 
             // Blocked/kicks: one-shot read at join (not live listeners). Kick still
             // forces the victim out locally via their own chat/system notice.
-            CoroutineScope(Dispatchers.IO).launch {
+            observerScope.launch {
                 runCatching {
-                    blockedUsers = roomRef.collection(SUB_BLOCKED).get().await().documents.map { b ->
+                    val blockedDocs = roomRef.collection(SUB_BLOCKED).get().await().documents
+                    if (!isActive) return@runCatching
+                    blockedUsers = blockedDocs.map { b ->
                         RoomParticipant(
                             userId = b.getString("userId") ?: b.id,
                             name = b.getString("name").orEmpty().ifBlank { "User" },
@@ -2491,17 +2569,20 @@ object FirebaseRoomRepository {
                             role = RoomRole.MEMBER
                         )
                     }
-                    kickedTimestamps = roomRef.collection(SUB_KICKS).get().await().documents.associate { d ->
+                    val kickDocs = roomRef.collection(SUB_KICKS).get().await().documents
+                    if (!isActive) return@runCatching
+                    kickedTimestamps = kickDocs.associate { d ->
                         d.id to (d.getLong("kickedAt") ?: 0L)
                     }
-                    emit()
+                    if (isActive) emit()
                 }
             }
 
             // Gift banners and entry events are delivered through Agora Signaling, not Firestore.
 
-            return LiveRoomObserverHandle(roomId, regs, null, emitHandler, emitRunnable)
+            return LiveRoomObserverHandle(roomId, regs, null, emitHandler, emitRunnable, observerScope)
         } catch (_: Exception) {
+            observerScope.cancel()
             emitHandler.removeCallbacks(emitRunnable)
             regs.forEach { runCatching { it.remove() } }
             return null
@@ -2511,6 +2592,7 @@ object FirebaseRoomRepository {
     fun removeLiveRoomObserver(context: Context, handle: LiveRoomObserverHandle?) {
         if (handle == null) return
         logListener("REMOVE", "removeLiveRoomObserver", "$COL_ROOMS/${handle.roomId} (${handle.registrations.size} regs)")
+        handle.observerScope?.cancel()
         handle.emitHandler?.removeCallbacks(handle.emitRunnable)
         handle.registrations.forEach { runCatching { it.remove() } }
         val rtdbListener = handle.rtdbPresenceListener ?: return
@@ -2538,6 +2620,7 @@ object FirebaseRoomRepository {
         val weekKey = currentWeekKey()
         val monthKey = currentMonthKey()
         runCatching {
+            logWrite("incrementPeriodDoc", docRef.path)
             fs.runTransaction { tx ->
                 val snap = tx.get(docRef)
                 val data = (snap.data ?: emptyMap()).toMutableMap()
@@ -2694,6 +2777,7 @@ object FirebaseRoomRepository {
                 delta = pointsDelta
             )
         } else {
+            logWrite("syncFamilyStats", "$COL_FAMILIES/$key")
             runCatching { famRef.set(meta + ("pointsTotal" to pointsTotal), SetOptions.merge()).await() }
         }
     }

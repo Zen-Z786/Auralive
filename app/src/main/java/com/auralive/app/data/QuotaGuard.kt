@@ -19,13 +19,7 @@ object QuotaGuard {
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    fun shouldAttempt(): Boolean {
-        val now = System.currentTimeMillis()
-        if (now < nextAllowedAt) return false
-        _isThrottled.value = false
-        _statusMessage.value = null
-        return true
-    }
+    fun shouldAttempt(): Boolean = System.currentTimeMillis() >= nextAllowedAt
 
     /** Call when a Firestore operation fails. Returns true only on true quota exhaustion. */
     fun recordFailure(error: Throwable?): Boolean {

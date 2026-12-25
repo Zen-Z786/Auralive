@@ -603,18 +603,18 @@ class UserPreferences(private val context: Context) {
     suspend fun mergeBackpackItems(itemIds: Set<String>) {
         if (itemIds.isEmpty()) return
         context.auraDataStore.edit { prefs ->
-            val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
-            owned.addAll(itemIds)
-            prefs[Keys.BACKPACK_ITEM_IDS] = owned
+            val current = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+            if (itemIds.all { it in current }) return@edit
+            prefs[Keys.BACKPACK_ITEM_IDS] = current + itemIds
         }
     }
 
     suspend fun addBackpackItem(itemId: String) {
         if (itemId.isBlank()) return
         context.auraDataStore.edit { prefs ->
-            val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
-            owned.add(itemId)
-            prefs[Keys.BACKPACK_ITEM_IDS] = owned
+            val current = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+            if (itemId in current) return@edit
+            prefs[Keys.BACKPACK_ITEM_IDS] = current + itemId
         }
     }
 
@@ -639,8 +639,13 @@ class UserPreferences(private val context: Context) {
                         prefs[Keys.EQUIPPED_ENTRY_ID] = item.id
                         val url = item.frameAssetName.orEmpty().trim()
                         val type = com.auralive.app.room.RoomController.normalizeEntryMediaType(url, null)
-                        if (url.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_URL] = url
-                        if (type.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_TYPE] = type
+                        if (url.isNotBlank()) {
+                            prefs[Keys.EQUIPPED_ENTRY_URL] = url
+                            prefs[Keys.EQUIPPED_ENTRY_TYPE] = type
+                        } else if (current != item.id) {
+                            prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                            prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+                        }
                     }
                 }
                 ShopCategory.CHAT_BUBBLE -> {
@@ -671,19 +676,34 @@ class UserPreferences(private val context: Context) {
         context.auraDataStore.edit { prefs ->
             val cleanId = entryId?.trim().orEmpty()
             if (cleanId.isBlank()) {
+                val hadAny = prefs[Keys.EQUIPPED_ENTRY_ID] != null ||
+                    prefs[Keys.EQUIPPED_ENTRY_URL] != null ||
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE] != null
+                if (!hadAny) return@edit
                 prefs.remove(Keys.EQUIPPED_ENTRY_ID)
                 prefs.remove(Keys.EQUIPPED_ENTRY_URL)
                 prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             } else {
                 val cleanUrl = entryUrl.trim()
                 val normalizedType = com.auralive.app.room.RoomController.normalizeEntryMediaType(cleanUrl, entryType)
+                val sameId = prefs[Keys.EQUIPPED_ENTRY_ID] == cleanId
+                val nextUrl = cleanUrl.ifBlank { if (sameId) prefs[Keys.EQUIPPED_ENTRY_URL].orEmpty() else "" }
+                val nextType = if (nextUrl.isNotBlank()) {
+                    com.auralive.app.room.RoomController.normalizeEntryMediaType(nextUrl, normalizedType)
+                } else {
+                    ""
+                }
+                if (sameId &&
+                    prefs[Keys.EQUIPPED_ENTRY_URL].orEmpty() == nextUrl &&
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE].orEmpty() == nextType
+                ) {
+                    return@edit
+                }
                 prefs[Keys.EQUIPPED_ENTRY_ID] = cleanId
-                if (cleanUrl.isNotBlank()) {
-                    prefs[Keys.EQUIPPED_ENTRY_URL] = cleanUrl
-                }
-                if (normalizedType.isNotBlank()) {
-                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = normalizedType
-                }
+                if (nextUrl.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_URL] = nextUrl
+                else prefs.remove(Keys.EQUIPPED_ENTRY_URL)
+                if (nextType.isNotBlank()) prefs[Keys.EQUIPPED_ENTRY_TYPE] = nextType
+                else prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             }
         }
     }
@@ -848,12 +868,13 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setMyRoomId(roomId: String) {
         context.auraDataStore.edit { prefs ->
+            if (prefs[Keys.MY_ROOM_ID] == roomId) return@edit
             prefs[Keys.MY_ROOM_ID] = roomId
             val emailKey = prefs[Keys.EMAIL].orEmpty().trim().lowercase()
             if (emailKey.isNotBlank()) {
                 val map = decodeAccountCache(prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] ?: "{}").toMutableMap()
                 val existing = map[emailKey]
-                if (existing != null) {
+                if (existing != null && existing.myRoomId != roomId) {
                     map[emailKey] = existing.copy(myRoomId = roomId)
                     prefs[Keys.ACCOUNT_PROFILE_CACHE_JSON] = encodeAccountCache(map)
                 }
@@ -993,15 +1014,23 @@ class UserPreferences(private val context: Context) {
             if (!equippedEntryId.isNullOrBlank()) {
                 val sameEntry = prefs[Keys.EQUIPPED_ENTRY_ID] == equippedEntryId
                 prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
-                if (equippedEntryUrl.isNotBlank()) {
-                    prefs[Keys.EQUIPPED_ENTRY_URL] = equippedEntryUrl
+                val effectiveUrl = equippedEntryUrl.trim()
+                if (effectiveUrl.isNotBlank()) {
+                    val normalizedType = com.auralive.app.room.RoomController.normalizeEntryMediaType(
+                        effectiveUrl,
+                        equippedEntryType
+                    )
+                    prefs[Keys.EQUIPPED_ENTRY_URL] = effectiveUrl
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = normalizedType
                 } else if (!sameEntry) {
                     prefs.remove(Keys.EQUIPPED_ENTRY_URL)
-                }
-                if (equippedEntryType.isNotBlank()) {
-                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = equippedEntryType
-                } else if (!sameEntry) {
                     prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
+                } else if (equippedEntryType.isNotBlank()) {
+                    val existingUrl = prefs[Keys.EQUIPPED_ENTRY_URL].orEmpty()
+                    prefs[Keys.EQUIPPED_ENTRY_TYPE] = com.auralive.app.room.RoomController.normalizeEntryMediaType(
+                        existingUrl,
+                        equippedEntryType
+                    )
                 }
             } else {
                 prefs.remove(Keys.EQUIPPED_ENTRY_ID)
@@ -1250,6 +1279,7 @@ class UserPreferences(private val context: Context) {
         if (roomId.isBlank()) return
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.JOINED_ROOM_IDS] ?: emptySet()
+            if (roomId in current) return@edit
             prefs[Keys.JOINED_ROOM_IDS] = current + roomId
         }
     }
@@ -1264,18 +1294,25 @@ class UserPreferences(private val context: Context) {
         }
         context.auraDataStore.edit { prefs ->
             if (grantedIds.isNotEmpty()) {
-                val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
-                owned.addAll(grantedIds)
-                prefs[Keys.BACKPACK_ITEM_IDS] = owned
+                val current = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+                if (!grantedIds.all { it in current }) {
+                    prefs[Keys.BACKPACK_ITEM_IDS] = current + grantedIds
+                }
             }
-            if (!grantedSpecialUid.isNullOrBlank()) {
-                prefs[Keys.UID] = grantedSpecialUid.trim()
+            val cleanUid = grantedSpecialUid?.trim().orEmpty()
+            if (cleanUid.isNotBlank() && prefs[Keys.UID] != cleanUid) {
+                prefs[Keys.UID] = cleanUid
             }
             if (grantedVipLevel != null && grantedVipLevel > 0) {
-                val ownedVips = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
-                ownedVips.add(grantedVipLevel.toString())
-                prefs[Keys.OWNED_VIP_LEVELS] = ownedVips
-                prefs[Keys.VIP_LEVEL] = maxOf(prefs[Keys.VIP_LEVEL] ?: 0, grantedVipLevel)
+                val vipKey = grantedVipLevel.toString()
+                val currentVips = prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()
+                if (vipKey !in currentVips) {
+                    prefs[Keys.OWNED_VIP_LEVELS] = currentVips + vipKey
+                }
+                val nextLevel = maxOf(prefs[Keys.VIP_LEVEL] ?: 0, grantedVipLevel)
+                if ((prefs[Keys.VIP_LEVEL] ?: 0) != nextLevel) {
+                    prefs[Keys.VIP_LEVEL] = nextLevel
+                }
             }
         }
     }
