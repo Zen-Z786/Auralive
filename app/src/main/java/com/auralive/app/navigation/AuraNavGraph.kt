@@ -355,6 +355,58 @@ fun AuraNavGraph(
         AuraSignalingManager.publish("wallpaper_state", payload, roomId)
     }
 
+    val activeRoomSession by roomController.session.collectAsState()
+    val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
+    val speakerLevels by roomController.speakerLevels.collectAsState()
+    val lastVoiceError by voiceEngine.lastVoiceError.collectAsState()
+
+    LaunchedEffect(lastVoiceError) {
+        val err = lastVoiceError ?: return@LaunchedEffect
+        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+    }
+
+    val songs by musicPlayer.songs.collectAsState()
+    val currentSong by musicPlayer.currentSong.collectAsState()
+    val isMusicPlaying by musicPlayer.isPlaying.collectAsState()
+    val musicVolume by musicPlayer.volume.collectAsState()
+    val isLoadingSongs by musicPlayer.isLoadingSongs.collectAsState()
+    val audioMixingCompletedToken by voiceEngine.audioMixingCompletedToken.collectAsState()
+
+    LaunchedEffect(isSignalingConnected, activeRoomSession?.room?.id) {
+        val rid = activeRoomSession?.room?.id ?: return@LaunchedEffect
+        if (isSignalingConnected) {
+            if (lastStateSyncRoomId != rid) {
+                lastStateSyncRoomId = rid
+                AuraSignalingManager.publish(
+                    type = "state_request",
+                    payload = JSONObject().apply {
+                        put("roomId", rid)
+                        put("requesterUid", currentProfile.uid)
+                        put("requesterNetworkId", AuthManager.currentAuthUid())
+                    },
+                    roomId = rid
+                )
+            }
+        } else {
+            lastStateSyncRoomId = ""
+        }
+    }
+
+    val homeGridState = rememberLazyGridState()
+    val discoverListState = rememberLazyListState()
+    val messagesListState = rememberLazyListState()
+    var rooms by remember { mutableStateOf(savedRooms) }
+    var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
+    var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
+    var showCreateRoomSheet by remember { mutableStateOf(false) }
+    var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
+    var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
+    var selectedEmptySeat by remember { mutableStateOf<RoomSeat?>(null) }
+    var inviteTargetSeatNumber by remember { mutableStateOf<Int?>(null) }
+    var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
+    var showMusicPickerSheet by remember { mutableStateOf(false) }
+    var isMusicBarVisible by remember { mutableStateOf(true) }
+
     LaunchedEffect(Unit) {
         AuraSignalingManager.events.collect { event ->
             val session = roomController.session.value ?: return@collect
@@ -486,58 +538,6 @@ fun AuraNavGraph(
             }
         }
     }
-
-    val activeRoomSession by roomController.session.collectAsState()
-    val isSpeakerOn by roomController.isSpeakerOn.collectAsState()
-    val speakerLevels by roomController.speakerLevels.collectAsState()
-    val lastVoiceError by voiceEngine.lastVoiceError.collectAsState()
-
-    LaunchedEffect(lastVoiceError) {
-        val err = lastVoiceError ?: return@LaunchedEffect
-        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-    }
-
-    val songs by musicPlayer.songs.collectAsState()
-    val currentSong by musicPlayer.currentSong.collectAsState()
-    val isMusicPlaying by musicPlayer.isPlaying.collectAsState()
-    val musicVolume by musicPlayer.volume.collectAsState()
-    val isLoadingSongs by musicPlayer.isLoadingSongs.collectAsState()
-    val audioMixingCompletedToken by voiceEngine.audioMixingCompletedToken.collectAsState()
-
-    LaunchedEffect(isSignalingConnected, activeRoomSession?.room?.id) {
-        val rid = activeRoomSession?.room?.id ?: return@LaunchedEffect
-        if (isSignalingConnected) {
-            if (lastStateSyncRoomId != rid) {
-                lastStateSyncRoomId = rid
-                AuraSignalingManager.publish(
-                    type = "state_request",
-                    payload = JSONObject().apply {
-                        put("roomId", rid)
-                        put("requesterUid", currentProfile.uid)
-                        put("requesterNetworkId", AuthManager.currentAuthUid())
-                    },
-                    roomId = rid
-                )
-            }
-        } else {
-            lastStateSyncRoomId = ""
-        }
-    }
-
-    val homeGridState = rememberLazyGridState()
-    val discoverListState = rememberLazyListState()
-    val messagesListState = rememberLazyListState()
-    var rooms by remember { mutableStateOf(savedRooms) }
-    var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
-    var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
-    var showCreateRoomSheet by remember { mutableStateOf(false) }
-    var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
-    var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
-    var selectedEmptySeat by remember { mutableStateOf<RoomSeat?>(null) }
-    var inviteTargetSeatNumber by remember { mutableStateOf<Int?>(null) }
-    var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
-    var showMusicPickerSheet by remember { mutableStateOf(false) }
-    var isMusicBarVisible by remember { mutableStateOf(true) }
     var showOverlayPermissionDialog by remember { mutableStateOf(false) }
     var showGiftSheet by remember { mutableStateOf(false) }
     var showGiftLowDiamondDialog by remember { mutableStateOf(false) }
