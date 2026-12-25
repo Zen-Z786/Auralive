@@ -18,6 +18,14 @@ service cloud.firestore {
       return get(myUserRef()).data;
     }
 
+    function isOptString(data, field) {
+      return !(field in data) || data[field] is string;
+    }
+
+    function isOptNonNegInt(data, field) {
+      return !(field in data) || (data[field] is int && data[field] >= 0);
+    }
+
     function isNotBanned() {
       return userDocExists() && myUserData().isBanned != true;
     }
@@ -86,6 +94,7 @@ service cloud.firestore {
         && request.resource.data.googleUid == request.auth.uid
         && request.resource.data.uid is int
         && request.resource.data.uid >= 1001
+        && request.resource.data.country is string
         && request.resource.data.myRoomId == expectedRoomIdForUid(request.resource.data.uid)
         && request.resource.data.coin == 0
         && request.resource.data.diamond <= 100
@@ -215,13 +224,16 @@ service cloud.firestore {
         allow create: if isSignedIn()
           && !isBlockedInRoom(roomId, request.auth.uid)
           && request.resource.data.senderGoogleUid == request.auth.uid
-          && request.resource.data.senderName == myUserData().name;
+          && isOptString(request.resource.data, 'senderName')
+          && request.resource.data.giftName is string
+          && request.resource.data.count is int
+          && request.resource.data.count >= 1;
         allow update: if isSignedIn()
           && resource.data.senderGoogleUid == request.auth.uid
           && request.resource.data.senderGoogleUid == resource.data.senderGoogleUid
           && request.resource.data.giftName == resource.data.giftName
           && request.resource.data.count is int
-          && request.resource.data.count >= resource.data.count;
+          && request.resource.data.count > resource.data.count;
         allow delete: if isOwnerOrAdmin(roomId);
       }
 
@@ -259,17 +271,78 @@ service cloud.firestore {
     // Room & User Leaderboard Stats (gifts sent/received & heat)
     match /roomStats/{roomId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.roomId is string
+        && request.resource.data.roomId == roomId
+        && isOptString(request.resource.data, 'country')
+        && isOptNonNegInt(request.resource.data, 'giftScoreTotal')
+        && isOptNonNegInt(request.resource.data, 'giftScoreToday')
+        && isOptNonNegInt(request.resource.data, 'giftScoreWeek')
+        && isOptNonNegInt(request.resource.data, 'giftScoreMonth')
+        && isOptString(request.resource.data, 'giftDayKey')
+        && isOptString(request.resource.data, 'giftWeekKey')
+        && isOptString(request.resource.data, 'giftMonthKey');
+      allow delete: if false;
     }
 
     match /rankStats/{userId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.userId is string
+        && request.resource.data.userId == userId
+        && isOptString(request.resource.data, 'uid')
+        && isOptString(request.resource.data, 'name')
+        && isOptString(request.resource.data, 'photo')
+        && isOptString(request.resource.data, 'equippedFrameId')
+        && isOptString(request.resource.data, 'country')
+        && (!('level' in request.resource.data) || (request.resource.data.level is int && request.resource.data.level >= 1))
+        && isOptNonNegInt(request.resource.data, 'wealthXp')
+        && isOptNonNegInt(request.resource.data, 'followersCount')
+        && isOptNonNegInt(request.resource.data, 'giftTotal')
+        && isOptNonNegInt(request.resource.data, 'giftToday')
+        && isOptNonNegInt(request.resource.data, 'giftWeek')
+        && isOptNonNegInt(request.resource.data, 'giftMonth')
+        && isOptNonNegInt(request.resource.data, 'wealthTotal')
+        && isOptNonNegInt(request.resource.data, 'wealthToday')
+        && isOptNonNegInt(request.resource.data, 'wealthWeek')
+        && isOptNonNegInt(request.resource.data, 'wealthMonth')
+        && isOptNonNegInt(request.resource.data, 'hostTotal')
+        && isOptNonNegInt(request.resource.data, 'hostToday')
+        && isOptNonNegInt(request.resource.data, 'hostWeek')
+        && isOptNonNegInt(request.resource.data, 'hostMonth')
+        && isOptString(request.resource.data, 'giftDayKey')
+        && isOptString(request.resource.data, 'giftWeekKey')
+        && isOptString(request.resource.data, 'giftMonthKey')
+        && isOptString(request.resource.data, 'wealthDayKey')
+        && isOptString(request.resource.data, 'wealthWeekKey')
+        && isOptString(request.resource.data, 'wealthMonthKey')
+        && isOptString(request.resource.data, 'hostDayKey')
+        && isOptString(request.resource.data, 'hostWeekKey')
+        && isOptString(request.resource.data, 'hostMonthKey');
+      allow delete: if false;
     }
 
     match /families/{familyId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.id is string
+        && request.resource.data.id == familyId
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && isOptString(request.resource.data, 'country')
+        && isOptString(request.resource.data, 'leaderUid')
+        && isOptString(request.resource.data, 'leaderName')
+        && isOptString(request.resource.data, 'leaderAvatarUrl')
+        && isOptString(request.resource.data, 'leaderFrameId')
+        && (!('memberCount' in request.resource.data) || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 1))
+        && isOptNonNegInt(request.resource.data, 'pointsTotal')
+        && isOptNonNegInt(request.resource.data, 'pointsToday')
+        && isOptNonNegInt(request.resource.data, 'pointsWeek')
+        && isOptNonNegInt(request.resource.data, 'pointsMonth')
+        && isOptString(request.resource.data, 'pointsDayKey')
+        && isOptString(request.resource.data, 'pointsWeekKey')
+        && isOptString(request.resource.data, 'pointsMonthKey');
+      allow delete: if false;
     }
 
     function chatData(chatId) {
