@@ -75,7 +75,9 @@ import kotlin.math.sin
 
 data class ActiveLaunchGift(
     val id: Long,
-    val gift: RoomGift
+    val gift: RoomGift,
+    val senderSeatNumber: Int? = null,
+    val isRemoteSender: Boolean = false
 )
 
 data class ActiveStageGift(
@@ -89,7 +91,9 @@ data class FlyGiftBurst(
     val id: Long,
     val gift: RoomGift,
     val fromSenderDirect: Boolean,
-    val targetSeatNumbers: List<Int?>
+    val targetSeatNumbers: List<Int?>,
+    val senderSeatNumber: Int? = null,
+    val isRemoteSender: Boolean = false
 )
 
 /**
@@ -245,56 +249,58 @@ fun GiftStageCenterPlayer(
             return@Box
         }
 
-        when (gift.mediaType) {
-            GiftMediaType.SVGA -> {
-                // Square SVGA stage at exact 220.dp in the center of the screen
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(svgaBoxSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    SvgaFrameView(
-                        svgaSource = gift.mediaUrl,
-                        loops = 1,
-                        onFinished = { svgaPlaybackFinished = true },
-                        onError = { failedFile -> svgaErrorSource = failedFile },
+        androidx.compose.runtime.key(stageGift.id) {
+            when (gift.mediaType) {
+                GiftMediaType.SVGA -> {
+                    // Square SVGA stage at exact 220.dp in the center of the screen
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(svgaBoxSize),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SvgaFrameView(
+                            svgaSource = gift.mediaUrl,
+                            loops = 1,
+                            onFinished = { svgaPlaybackFinished = true },
+                            onError = { failedFile -> svgaErrorSource = failedFile },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+
+                GiftMediaType.MP4 -> {
+                    // Heavy MP4 gifts play full screen
+                    Mp4GiftTexturePlayer(
+                        mp4Source = gift.mediaUrl,
+                        fallbackEmoji = gift.emoji,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-            }
 
-            GiftMediaType.MP4 -> {
-                // Heavy MP4 gifts play full screen
-                Mp4GiftTexturePlayer(
-                    mp4Source = gift.mediaUrl,
-                    fallbackEmoji = gift.emoji,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-
-            GiftMediaType.IMAGE -> {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(svgaBoxSize),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncImage(
-                        model = gift.mediaUrl,
-                        contentDescription = gift.name,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                GiftMediaType.IMAGE -> {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .size(svgaBoxSize),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AsyncImage(
+                            model = gift.mediaUrl,
+                            contentDescription = gift.name,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
-            }
 
-            GiftMediaType.NONE -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = gift.emoji,
-                        fontSize = 84.sp
-                    )
+                GiftMediaType.NONE -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = gift.emoji,
+                            fontSize = 84.sp
+                        )
+                    }
                 }
             }
         }

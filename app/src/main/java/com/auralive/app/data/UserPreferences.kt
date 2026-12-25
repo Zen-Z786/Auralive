@@ -63,6 +63,25 @@ data class UserProfile(
     val myRoomId: String = ""
 )
 
+data class PendingGiftSettlement(
+    val comboId: String,
+    val authUid: String,
+    val roomId: String,
+    val senderUid: String,
+    val senderName: String,
+    val senderAvatarUrl: String,
+    val senderFrameId: String,
+    val senderLevel: Int,
+    val senderCountry: String,
+    val recipientNetworkIds: List<String>,
+    val recipientUids: List<String>,
+    val recipientNames: List<String>,
+    val totalDiamonds: Long,
+    val giftCount: Int,
+    val giftName: String,
+    val updatedAt: Long
+)
+
 data class RoomModerationState(
     val adminIds: Set<String> = emptySet(),
     val blockedUsers: List<RoomParticipant> = emptyList(),
@@ -172,6 +191,7 @@ class UserPreferences(private val context: Context) {
         val COINS = stringPreferencesKey("user_coins")
         val IS_BANNED = booleanPreferencesKey("user_is_banned")
         val ACCOUNT_PROFILE_CACHE_JSON = stringPreferencesKey("account_profile_cache_json")
+        val PENDING_GIFT_SETTLEMENTS_JSON = stringPreferencesKey("pending_gift_settlements_json")
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -382,6 +402,155 @@ class UserPreferences(private val context: Context) {
             }
         }
         return success
+    }
+
+    /**
+     * Records a gift send or combo tap locally inside DataStore (0 Firestore writes)
+     * and keeps a crash-safe pending settlement entry so Firebase settles in 1 transaction on end.
+     */
+    suspend fun recordPendingGiftTap(
+        comboId: String,
+        authUid: String,
+        roomId: String,
+        senderUid: String,
+        senderName: String,
+        senderAvatarUrl: String,
+        senderFrameId: String?,
+        senderCountry: String,
+        recipientNetworkIds: List<String>,
+        recipientUids: List<String>,
+        recipientNames: List<String>,
+        unitCost: Int,
+        giftName: String,
+        targetLabel: String,
+        giftCount: Int
+    ): Boolean {
+        if (unitCost < 0) return false
+        var success = false
+        context.auraDataStore.edit { prefs ->
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
+            if (currentDiamonds >= unitCost) {
+                prefs[Keys.DIAMONDS] = currentDiamonds - unitCost
+                val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + unitCost
+                prefs[Keys.WEALTH_XP] = newXp
+                val newLevel = computeLevelForXp(newXp)
+                prefs[Keys.LEVEL] = newLevel
+                val currentScore = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
+                prefs[Keys.MY_GIFT_ACTIVITY_SCORE] = (currentScore + unitCost).toString()
+
+                val list = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
+                    .toMutableList()
+                val idx = list.indexOfFirst { it.comboId == comboId }
+                val updatedTotalForCombo: Int
+                if (idx >= 0) {
+                    val existing = list[idx]
+                    val nextTotal = existing.totalDiamonds + unitCost.toLong()
+                    updatedTotalForCombo = nextTotal.toInt()
+                    list[idx] = existing.copy(
+                        senderLevel = newLevel,
+                        totalDiamonds = nextTotal,
+                        giftCount = giftCount,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                } else {
+                    updatedTotalForCombo = unitCost
+                    list.add(
+                        PendingGiftSettlement(
+                            comboId = comboId,
+                            authUid = authUid,
+                            roomId = roomId,
+                            senderUid = senderUid,
+                            senderName = senderName,
+                            senderAvatarUrl = senderAvatarUrl,
+                            senderFrameId = senderFrameId.orEmpty(),
+                            senderLevel = newLevel,
+                            senderCountry = senderCountry,
+                            recipientNetworkIds = recipientNetworkIds,
+                            recipientUids = recipientUids,
+                            recipientNames = recipientNames,
+                            totalDiamonds = unitCost.toLong(),
+                            giftCount = giftCount,
+                            giftName = giftName,
+                            updatedAt = System.currentTimeMillis()
+                        )
+                    )
+                }
+                prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] = encodePendingSettlements(list)
+                upsertComboWalletTransaction(
+                    prefs = prefs,
+                    txId = "tx_combo_$comboId",
+                    title = if (giftCount > 1) "$giftName x$giftCount ➔ $targetLabel" else "$giftName ➔ $targetLabel",
+                    amountDelta = -updatedTotalForCombo
+                )
+                success = true
+            }
+        }
+        return success
+    }
+
+    /** Reverts one failed signaling tap before settlement so sender is never charged for unsent gifts. */
+    suspend fun rollbackPendingGiftTap(
+        comboId: String,
+        unitCost: Int,
+        targetLabel: String,
+        giftName: String
+    ) {
+        if (unitCost <= 0) return
+        context.auraDataStore.edit { prefs ->
+            val list = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
+                .toMutableList()
+            val idx = list.indexOfFirst { it.comboId == comboId }
+            if (idx < 0) return@edit
+            val existing = list[idx]
+            val refund = unitCost.toLong().coerceAtMost(existing.totalDiamonds).toInt()
+            if (refund <= 0) return@edit
+            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 0
+            prefs[Keys.DIAMONDS] = currentDiamonds + refund
+            val nextXp = ((prefs[Keys.WEALTH_XP] ?: 0) - refund).coerceAtLeast(0)
+            prefs[Keys.WEALTH_XP] = nextXp
+            prefs[Keys.LEVEL] = computeLevelForXp(nextXp)
+            val currentScore = prefs[Keys.MY_GIFT_ACTIVITY_SCORE]?.toLongOrNull() ?: 0L
+            prefs[Keys.MY_GIFT_ACTIVITY_SCORE] = (currentScore - refund).coerceAtLeast(0L).toString()
+
+            val remainingCost = existing.totalDiamonds - refund.toLong()
+            val remainingCount = (existing.giftCount - 1).coerceAtLeast(0)
+            if (remainingCost <= 0L || remainingCount <= 0) {
+                list.removeAt(idx)
+                val history = decodeWalletHistory(prefs[Keys.WALLET_HISTORY_JSON] ?: "[]")
+                    .filterNot { it.id == "tx_combo_$comboId" }
+                prefs[Keys.WALLET_HISTORY_JSON] = encodeWalletHistory(history)
+            } else {
+                list[idx] = existing.copy(
+                    totalDiamonds = remainingCost,
+                    giftCount = remainingCount,
+                    updatedAt = System.currentTimeMillis()
+                )
+                upsertComboWalletTransaction(
+                    prefs = prefs,
+                    txId = "tx_combo_$comboId",
+                    title = if (remainingCount > 1) "$giftName x$remainingCount ➔ $targetLabel" else "$giftName ➔ $targetLabel",
+                    amountDelta = -remainingCost.toInt()
+                )
+            }
+            prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] = encodePendingSettlements(list)
+        }
+    }
+
+    suspend fun getPendingGiftSettlements(authUid: String? = null): List<PendingGiftSettlement> {
+        var result: List<PendingGiftSettlement> = emptyList()
+        context.auraDataStore.edit { prefs ->
+            val all = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
+            result = if (authUid.isNullOrBlank()) all else all.filter { it.authUid == authUid }
+        }
+        return result
+    }
+
+    suspend fun removePendingGiftSettlement(comboId: String) {
+        context.auraDataStore.edit { prefs ->
+            val remaining = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
+                .filterNot { it.comboId == comboId }
+            prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] = encodePendingSettlements(remaining)
+        }
     }
 
     suspend fun purchaseFrameItem(frame: FrameItem): Boolean {
@@ -763,10 +932,15 @@ class UserPreferences(private val context: Context) {
             if (name.isNotBlank()) prefs[Keys.NAME] = name
             if (username.isNotBlank()) prefs[Keys.USERNAME] = username
             if (avatarUrl.isNotBlank()) prefs[Keys.AVATAR_URL] = avatarUrl
+            val pendingSpend = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
+                .sumOf { it.totalDiamonds }
+                .toInt()
+                .coerceAtLeast(0)
             prefs[Keys.COINS] = coins.toString()
-            prefs[Keys.DIAMONDS] = diamonds
-            prefs[Keys.LEVEL] = level.coerceAtLeast(1)
-            prefs[Keys.WEALTH_XP] = wealthXp.coerceAtLeast(0)
+            prefs[Keys.DIAMONDS] = (diamonds - pendingSpend).coerceAtLeast(0)
+            val effectiveXp = (wealthXp + pendingSpend).coerceAtLeast(0)
+            prefs[Keys.LEVEL] = computeLevelForXp(effectiveXp).coerceAtLeast(level.coerceAtLeast(1))
+            prefs[Keys.WEALTH_XP] = effectiveXp
             prefs[Keys.IS_BANNED] = isBanned
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
             if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
@@ -1240,6 +1414,88 @@ class UserPreferences(private val context: Context) {
         return ProfileStoreData.wealthLevels
             .lastOrNull { xp >= it.requiredXp }
             ?.level ?: 1
+    }
+
+    private fun upsertComboWalletTransaction(
+        prefs: androidx.datastore.preferences.core.MutablePreferences,
+        txId: String,
+        title: String,
+        amountDelta: Int
+    ) {
+        val existingList = decodeWalletHistory(prefs[Keys.WALLET_HISTORY_JSON] ?: "[]")
+            .filterNot { it.id == txId }
+        val next = listOf(
+            WalletTransaction(
+                id = txId,
+                title = title,
+                amountDelta = amountDelta,
+                timeLabel = runtimeStr("Just now", "अभी")
+            )
+        ) + existingList
+        prefs[Keys.WALLET_HISTORY_JSON] = encodeWalletHistory(next.take(40))
+    }
+
+    private fun encodePendingSettlements(list: List<PendingGiftSettlement>): String {
+        val arr = JSONArray()
+        list.forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("comboId", item.comboId)
+                    put("authUid", item.authUid)
+                    put("roomId", item.roomId)
+                    put("senderUid", item.senderUid)
+                    put("senderName", item.senderName)
+                    put("senderAvatarUrl", item.senderAvatarUrl)
+                    put("senderFrameId", item.senderFrameId)
+                    put("senderLevel", item.senderLevel)
+                    put("senderCountry", item.senderCountry)
+                    put("recipientNetworkIds", JSONArray(item.recipientNetworkIds))
+                    put("recipientUids", JSONArray(item.recipientUids))
+                    put("recipientNames", JSONArray(item.recipientNames))
+                    put("totalDiamonds", item.totalDiamonds)
+                    put("giftCount", item.giftCount)
+                    put("giftName", item.giftName)
+                    put("updatedAt", item.updatedAt)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodePendingSettlements(json: String): List<PendingGiftSettlement> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val recNetArr = o.optJSONArray("recipientNetworkIds") ?: JSONArray()
+                    val recUidArr = o.optJSONArray("recipientUids") ?: JSONArray()
+                    val recNameArr = o.optJSONArray("recipientNames") ?: JSONArray()
+                    add(
+                        PendingGiftSettlement(
+                            comboId = o.getString("comboId"),
+                            authUid = o.optString("authUid"),
+                            roomId = o.optString("roomId"),
+                            senderUid = o.optString("senderUid"),
+                            senderName = o.optString("senderName"),
+                            senderAvatarUrl = o.optString("senderAvatarUrl"),
+                            senderFrameId = o.optString("senderFrameId"),
+                            senderLevel = o.optInt("senderLevel", 1),
+                            senderCountry = o.optString("senderCountry", "India"),
+                            recipientNetworkIds = List(recNetArr.length()) { recNetArr.optString(it) },
+                            recipientUids = List(recUidArr.length()) { recUidArr.optString(it) },
+                            recipientNames = List(recNameArr.length()) { recNameArr.optString(it) },
+                            totalDiamonds = o.optLong("totalDiamonds", 0L),
+                            giftCount = o.optInt("giftCount", 1),
+                            giftName = o.optString("giftName"),
+                            updatedAt = o.optLong("updatedAt", 0L)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun appendWalletTransaction(

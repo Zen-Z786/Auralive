@@ -122,6 +122,17 @@ data class RoomSessionState(
         return seats.firstOrNull { it.occupant?.userId == userId }?.seatNumber
     }
 
+    fun seatNumberForUidOrUserId(uid: String?, networkId: String?, myAuthUid: String = ""): Int? {
+        val cleanUid = uid?.trim().orEmpty()
+        val cleanNet = networkId?.trim().orEmpty()
+        return seats.firstOrNull { seat ->
+            val occ = seat.occupant ?: return@firstOrNull false
+            (cleanUid.isNotBlank() && occ.uid.trim() == cleanUid) ||
+                (cleanNet.isNotBlank() && occ.userId == cleanNet) ||
+                (myAuthUid.isNotBlank() && cleanNet == myAuthUid && occ.userId == RoomController.LOCAL_USER_ID)
+        }?.seatNumber
+    }
+
     fun findParticipant(userId: String): RoomParticipant? {
         return seats.firstNotNullOfOrNull { it.occupant?.takeIf { p -> p.userId == userId } }
             ?: audience.firstOrNull { it.userId == userId }

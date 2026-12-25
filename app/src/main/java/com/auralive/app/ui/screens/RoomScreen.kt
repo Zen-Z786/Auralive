@@ -199,6 +199,7 @@ import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.RoomEmojiSheet
 import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
+import com.auralive.app.ui.components.SvgaStaticIcon
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -1200,11 +1201,14 @@ fun RoomScreen(
         val mp4StageCenterOffset = Offset(rootSizePx.width * 0.5f, rootSizePx.height * 0.48f)
 
         val mySeatNum = session.seatNumberOf(RoomController.LOCAL_USER_ID)
-        val senderGlobal = if (mySeatNum != null) seatCentersInRoot[mySeatNum] else giftButtonCenterInRoot
-        val senderOriginOffset = if (senderGlobal != null) {
-            senderGlobal - rootOriginInRoot
-        } else {
-            Offset(rootSizePx.width * 0.70f, rootSizePx.height - with(density) { 44.dp.toPx() })
+        fun originForSender(seatNum: Int?, isRemote: Boolean): Offset {
+            val resolvedSeatGlobal = seatNum?.let { seatCentersInRoot[it] }
+            return when {
+                resolvedSeatGlobal != null -> resolvedSeatGlobal - rootOriginInRoot
+                !isRemote && giftButtonCenterInRoot != null -> giftButtonCenterInRoot!! - rootOriginInRoot
+                !isRemote -> Offset(rootSizePx.width * 0.70f, rootSizePx.height - with(density) { 44.dp.toPx() })
+                else -> Offset(rootSizePx.width * 0.85f, rootSizePx.height * 0.16f)
+            }
         }
 
         // Phase 1A: Small Gift launches from Sender Seat (or Gift Button if audience) to Stage
@@ -1214,6 +1218,10 @@ fun RoomScreen(
             } else {
                 svgaStageCenterOffset
             }
+            val launchStart = originForSender(
+                seatNum = activeLaunchGift.senderSeatNumber ?: if (!activeLaunchGift.isRemoteSender) mySeatNum else null,
+                isRemote = activeLaunchGift.isRemoteSender
+            )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1222,7 +1230,7 @@ fun RoomScreen(
                 key(activeLaunchGift.id) {
                     GiftLaunchToStageOverlay(
                         launchGift = activeLaunchGift,
-                        startOffset = senderOriginOffset,
+                        startOffset = launchStart,
                         endOffset = dest,
                         onArrived = onLaunchGiftArrived
                     )
@@ -1245,8 +1253,12 @@ fun RoomScreen(
 
         // Phase 2 / Combo: Shrinking Gift copy/copies flying simultaneously to target seat profile(s)
         if (activeFlyGift != null && rootSizePx.width > 0f && rootSizePx.height > 0f) {
+            val flySenderStart = originForSender(
+                seatNum = activeFlyGift.senderSeatNumber ?: if (!activeFlyGift.isRemoteSender) mySeatNum else null,
+                isRemote = activeFlyGift.isRemoteSender
+            )
             val startOffset = when {
-                activeFlyGift.fromSenderDirect -> senderOriginOffset
+                activeFlyGift.fromSenderDirect -> flySenderStart
                 activeFlyGift.gift.mediaType == GiftMediaType.MP4 -> mp4StageCenterOffset
                 else -> svgaStageCenterOffset
             }
@@ -2682,18 +2694,71 @@ private fun RoomChatRow(
         ProfileStoreData.shopItemById(message.bubbleId)
     }
     if (message.isSystem) {
+        val hasGiftPattiParts = !message.giftPrefixText.isNullOrBlank() ||
+            !message.giftSuffixText.isNullOrBlank() ||
+            !message.giftIconUrl.isNullOrBlank() ||
+            !message.giftFallbackEmoji.isNullOrBlank()
         Surface(
             shape = RoundedCornerShape(12.dp),
             color = GlassPillDark,
-            border = BorderStroke(0.6.dp, GlassBorderSubtle)
-        ) {
-            Text(
-                text = message.text,
-                style = MaterialTheme.typography.labelMedium,
-                color = SeatGoldSofa,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+            border = BorderStroke(
+                0.6.dp,
+                if (hasGiftPattiParts) SeatGoldSofa.copy(alpha = 0.55f) else GlassBorderSubtle
             )
+        ) {
+            if (hasGiftPattiParts) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!message.giftPrefixText.isNullOrBlank()) {
+                        Text(
+                            text = message.giftPrefixText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SeatGoldSofa,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    val iconUrl = message.giftIconUrl?.trim().orEmpty()
+                    val fallbackEmoji = message.giftFallbackEmoji?.ifBlank { null } ?: "🎁"
+                    if (iconUrl.endsWith(".svga", ignoreCase = true)) {
+                        SvgaStaticIcon(
+                            svgaSource = iconUrl,
+                            fallbackEmoji = fallbackEmoji,
+                            fallbackFontSize = 13.sp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else if (iconUrl.startsWith("http://", true) || iconUrl.startsWith("https://", true)) {
+                        AsyncImage(
+                            model = iconUrl,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text(
+                            text = fallbackEmoji,
+                            fontSize = 13.sp
+                        )
+                    }
+                    if (!message.giftSuffixText.isNullOrBlank()) {
+                        Text(
+                            text = message.giftSuffixText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SeatGoldSofa,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = SeatGoldSofa,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
         }
     } else {
         val bubbleColors = bubbleItem?.colorHexList?.map { Color(it) }

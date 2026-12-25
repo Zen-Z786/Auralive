@@ -13,8 +13,12 @@ import io.agora.rtm.RtmEventListener
 import io.agora.rtm.SubscribeOptions
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,6 +51,13 @@ object AuraSignalingManager {
     private val _incomingEvents = MutableStateFlow<SignalEvent?>(null)
     val incomingEvents: StateFlow<SignalEvent?> = _incomingEvents.asStateFlow()
 
+    private val _events = MutableSharedFlow<SignalEvent>(
+        replay = 0,
+        extraBufferCapacity = 128,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+    val events: SharedFlow<SignalEvent> = _events.asSharedFlow()
+
     private var rtmClient: RtmClient? = null
     private var loggedInUserId: String = ""
     private var subscribedChannel: String = ""
@@ -73,7 +84,9 @@ object AuraSignalingManager {
                 val eventId = json.optString("eventId")
                 val publisher = json.optString("senderUid", event.publisherId.orEmpty())
                 Log.d(TAG, "onMessageEvent type=$type eventId=$eventId publisher=$publisher channel=${event.channelName}")
-                _incomingEvents.value = SignalEvent(type, json, publisher, eventId)
+                val signal = SignalEvent(type, json, publisher, eventId)
+                _events.tryEmit(signal)
+                _incomingEvents.value = signal
             } catch (e: Exception) {
                 Log.w(TAG, "Malformed signaling message: $raw", e)
             }
@@ -157,30 +170,46 @@ object AuraSignalingManager {
         }
     }
 
-    fun publish(type: String, payload: JSONObject, roomId: String) {
+    fun publish(
+        type: String,
+        payload: JSONObject,
+        roomId: String,
+        eventIdOverride: String? = null,
+        onResult: ((Boolean) -> Unit)? = null
+    ): Boolean {
         val rtm = rtmClient ?: run {
             Log.w(TAG, "publish skipped: client null (type=$type)")
-            return
+            onResult?.invoke(false)
+            return false
         }
         if (!_isConnected.value || subscribedChannel != "room_$roomId") {
             Log.w(TAG, "publish skipped: not connected to room_$roomId (type=$type, state=${_isConnected.value})")
-            return
+            onResult?.invoke(false)
+            return false
         }
+        val finalEventId = eventIdOverride?.takeIf { it.isNotBlank() }
+            ?: "${System.currentTimeMillis()}_${(Math.random() * 1_000_000).toInt()}"
         val message = JSONObject().apply {
             put("type", type)
-            put("eventId", "${System.currentTimeMillis()}_${(Math.random() * 1_000_000).toInt()}")
+            put("eventId", finalEventId)
             put("senderUid", loggedInUserId)
             for (key in payload.keys()) put(key, payload.get(key))
         }.toString()
         val options = PublishOptions().apply { customType = "" }
         rtm.publish(subscribedChannel, message, options, object : ResultCallback<Void?> {
             override fun onSuccess(responseInfo: Void?) {
-                Log.d(TAG, "publish ok type=$type eventId=${message.hashCode()}")
+                Log.d(TAG, "publish ok type=$type eventId=$finalEventId")
+                onResult?.invoke(true)
             }
             override fun onFailure(errorInfo: ErrorInfo) {
                 Log.e(TAG, "publish failed type=$type: $errorInfo")
+                if (type == "gift") {
+                    _statusMessage.value = "Live khabar nahi jud rahi (${errorInfo.errorReason})"
+                }
+                onResult?.invoke(false)
             }
         })
+        return true
     }
 
     fun disconnect() {

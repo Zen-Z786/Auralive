@@ -72,6 +72,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.auralive.app.audio.AgoraVoiceEngine
+import com.auralive.app.audio.AuraSignalingManager
 import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
 import com.auralive.app.auth.AuthManager
@@ -89,6 +90,7 @@ import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.FirebaseFamilyRankRecord
 import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.FirebaseUserRankRecord
+import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
@@ -156,9 +158,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 private data class ActiveGiftComboState(
     val id: Long,
+    val comboId: String,
+    val roomId: String,
+    val authUid: String,
     val gift: RoomGift,
     val recipients: List<RoomParticipant>,
     val senderName: String,
@@ -170,7 +177,9 @@ private data class ActiveGiftComboState(
 private data class PendingFlyWave(
     val gift: RoomGift,
     val fromSenderDirect: Boolean,
-    val recipients: List<RoomParticipant>
+    val senderSeatNumber: Int? = null,
+    val isRemoteSender: Boolean = false,
+    val recipientTargets: List<Pair<String, String>> = emptyList()
 )
 
 sealed class Screen(val route: String) {
@@ -296,35 +305,50 @@ fun AuraNavGraph(
         }
     }
 
-    val signalingEvent by com.auralive.app.audio.AuraSignalingManager.incomingEvents.collectAsState()
-    val signalingStatus by com.auralive.app.audio.AuraSignalingManager.statusMessage.collectAsState()
-    LaunchedEffect(signalingEvent) {
-        val event = signalingEvent ?: return@LaunchedEffect
-        val session = roomController.session.value ?: return@LaunchedEffect
-        if (event.payload.optString("roomId", session.room.id) != session.room.id) return@LaunchedEffect
-        when (event.type) {
-            "entry" -> {
-                val p = event.payload
-                val entryEvent = com.auralive.app.room.RoomEntryEvent(
-                    id = event.eventId,
-                    roomId = session.room.id,
-                    userId = event.publisherId,
-                    userName = p.optString("userName").ifBlank { "User" },
-                    numericUid = p.optString("numericUid"),
-                    avatarUrl = p.optString("avatarUrl"),
-                    avatarIndex = p.optInt("avatarIndex", 0),
-                    giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null },
-                    entryUrl = p.optString("entryUrl").ifBlank { null },
-                    entryMediaType = p.optString("entryType").ifBlank { null },
-                    level = p.optInt("level", 1),
-                    createdAt = System.currentTimeMillis()
-                )
-                val latest = roomController.session.value ?: return@LaunchedEffect
-                if (latest.room.id == session.room.id) {
-                    roomController.appendSignalEntry(entryEvent)
+    val signalingStatus by AuraSignalingManager.statusMessage.collectAsState()
+    val processedGiftEventIds = remember { LinkedHashSet<String>() }
+    val pendingGiftEventTrigger = remember { androidx.compose.runtime.mutableStateListOf<AuraSignalingManager.SignalEvent>() }
+
+    LaunchedEffect(Unit) {
+        AuraSignalingManager.events.collect { event ->
+            val session = roomController.session.value ?: return@collect
+            if (event.payload.optString("roomId", session.room.id) != session.room.id) return@collect
+            when (event.type) {
+                "entry" -> {
+                    val p = event.payload
+                    val entryEvent = com.auralive.app.room.RoomEntryEvent(
+                        id = event.eventId,
+                        roomId = session.room.id,
+                        userId = event.publisherId,
+                        userName = p.optString("userName").ifBlank { "User" },
+                        numericUid = p.optString("numericUid"),
+                        avatarUrl = p.optString("avatarUrl"),
+                        avatarIndex = p.optInt("avatarIndex", 0),
+                        giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null },
+                        entryUrl = p.optString("entryUrl").ifBlank { null },
+                        entryMediaType = p.optString("entryType").ifBlank { null },
+                        level = p.optInt("level", 1),
+                        createdAt = System.currentTimeMillis()
+                    )
+                    val latest = roomController.session.value ?: return@collect
+                    if (latest.room.id == session.room.id) {
+                        roomController.appendSignalEntry(entryEvent)
+                    }
+                }
+                "emoji" -> roomController.applyRemoteEmoji(event.payload)
+                "gift" -> {
+                    val dedupeId = event.eventId.ifBlank { event.payload.optString("eventId") }
+                    if (dedupeId.isNotBlank()) {
+                        if (processedGiftEventIds.contains(dedupeId)) return@collect
+                        processedGiftEventIds.add(dedupeId)
+                        while (processedGiftEventIds.size > 200) {
+                            val oldest = processedGiftEventIds.firstOrNull() ?: break
+                            processedGiftEventIds.remove(oldest)
+                        }
+                    }
+                    pendingGiftEventTrigger.add(event)
                 }
             }
-            "emoji" -> roomController.applyRemoteEmoji(event.payload)
         }
     }
 
@@ -372,8 +396,6 @@ fun AuraNavGraph(
     var activeGiftCombo by remember { mutableStateOf<ActiveGiftComboState?>(null) }
     var activeVipBanner by remember { mutableStateOf<VipGiftBannerEvent?>(null) }
     var vipBannerQueue by remember { mutableStateOf<List<VipGiftBannerEvent>>(emptyList()) }
-    var playedGiftBannerCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var giftBannerInitializedRoomId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(vipBannerQueue, activeVipBanner) {
         if (activeVipBanner == null && vipBannerQueue.isNotEmpty()) {
@@ -382,100 +404,309 @@ fun AuraNavGraph(
         }
     }
 
-    // Gift patti banners are Firebase-backed so every person in the room (seats + audience)
-    // sees the same sliding patti exactly once per gift.
-    LaunchedEffect(activeRoomSession?.room?.id, activeRoomSession?.giftBanners) {
-        val session = activeRoomSession ?: return@LaunchedEffect
-        val roomId = session.room.id
-        val banners = session.giftBanners
-        if (giftBannerInitializedRoomId != roomId) {
-            giftBannerInitializedRoomId = roomId
-            playedGiftBannerCounts = banners.associate { it.id to it.count }
-            return@LaunchedEffect
+    suspend fun settlePendingItem(item: com.auralive.app.data.PendingGiftSettlement) {
+        if (item.totalDiamonds <= 0L) {
+            userPreferences.removePendingGiftSettlement(item.comboId)
+            return
         }
-        val cutoff = System.currentTimeMillis() - 60_000L
-        val updatedCounts = playedGiftBannerCounts.toMutableMap()
-        for (banner in banners) {
-            if (banner.createdAt < cutoff) continue
-            val previousCount = updatedCounts[banner.id]
-            if (previousCount == null) {
-                // First time this patti arrives: queue it exactly once.
-                updatedCounts[banner.id] = banner.count
-                vipBannerQueue = vipBannerQueue + VipGiftBannerEvent(
-                    id = System.nanoTime(),
-                    roomId = banner.roomId,
-                    sourceBannerId = banner.id,
-                    comboGroupId = null,
-                    revision = System.nanoTime(),
-                    senderName = banner.senderName,
-                    senderAvatarIndex = banner.senderAvatarIndex,
-                    senderAvatarUrl = banner.senderPhotoUrl,
-                    senderFrameSvga = ProfileStoreData.frameSvgaForId(banner.senderFrameId),
-                    vipLevel = banner.senderVipLevel,
-                    wealthLevel = banner.senderWealthLevel,
-                    giftName = banner.giftName,
-                    giftEmoji = banner.giftEmoji,
-                    giftIconUrl = banner.giftIconUrl,
-                    count = banner.count,
-                    recipientName = banner.recipientName,
-                    giftPattiUrl = banner.giftPattiUrl
-                )
-            } else if (banner.count > previousCount) {
-                // Combo continued on the SAME patti: just bump the count (x79), never a second patti.
-                updatedCounts[banner.id] = banner.count
-                val now = System.nanoTime()
-                val active = activeVipBanner
-                if (active != null && active.sourceBannerId == banner.id) {
-                    activeVipBanner = active.copy(count = banner.count, revision = now)
-                } else {
-                    vipBannerQueue = vipBannerQueue.map { queued ->
-                        if (queued.sourceBannerId == banner.id) {
-                            queued.copy(count = banner.count, revision = now)
-                        } else {
-                            queued
-                        }
-                    }
-                }
-            }
+        val settled = FirebaseRoomRepository.settleRoomGiftComboInFirestore(
+            context = context,
+            roomId = item.roomId,
+            senderUid = item.senderUid,
+            senderName = item.senderName,
+            senderAvatarUrl = item.senderAvatarUrl,
+            senderFrameId = item.senderFrameId,
+            senderLevel = item.senderLevel,
+            senderCountry = item.senderCountry,
+            recipientNetworkIds = item.recipientNetworkIds,
+            recipientUids = item.recipientUids,
+            recipientNames = item.recipientNames,
+            totalDiamonds = item.totalDiamonds
+        )
+        if (settled) {
+            userPreferences.removePendingGiftSettlement(item.comboId)
         }
-        playedGiftBannerCounts = updatedCounts
     }
 
-    fun pushRoomGiftBanner(
-        senderProfile: UserProfile,
+    suspend fun flushAllPendingGiftSettlements(targetAuthUid: String = AuthManager.currentAuthUid()) {
+        val pendingList = userPreferences.getPendingGiftSettlements(targetAuthUid)
+        for (item in pendingList) {
+            settlePendingItem(item)
+        }
+    }
+
+    fun settleActiveComboNow(comboToSettle: ActiveGiftComboState?) {
+        val combo = comboToSettle ?: return
+        coroutineScope.launch {
+            val item = userPreferences.getPendingGiftSettlements(combo.authUid)
+                .firstOrNull { it.comboId == combo.comboId } ?: return@launch
+            settlePendingItem(item)
+        }
+    }
+
+    fun enqueueOrUpdateSignalVipBanner(
+        roomId: String,
+        comboId: String,
+        senderName: String,
+        senderAvatarIndex: Int,
+        senderAvatarUrl: String,
+        senderFrameId: String?,
+        senderVipLevel: Int,
+        senderWealthLevel: Int,
         giftName: String,
         giftEmoji: String,
         giftIconUrl: String?,
         recipientName: String,
-        count: Int = 1,
-        comboGroupId: Long? = null,
-        targetRoomId: String = activeRoomSession?.room?.id.orEmpty()
+        count: Int,
+        giftPattiUrl: String?
     ) {
-        if (targetRoomId.isBlank()) return
-        val event = com.auralive.app.room.RoomGiftBannerEvent(
-            // Combo taps update the SAME patti document so the count grows (x79) on one patti.
-            id = if (comboGroupId != null) {
-                "gb_combo_${senderProfile.uid}_$comboGroupId"
-            } else {
-                "gb_${senderProfile.uid}_${System.currentTimeMillis()}_${System.nanoTime()}"
-            },
-            roomId = targetRoomId,
-            senderName = senderProfile.name.ifBlank { runtimeStr("You", "आप") },
-            senderPhotoUrl = senderProfile.avatarUrl,
-            senderAvatarIndex = senderProfile.avatarIndex,
-            senderFrameId = senderProfile.equippedFrameId,
-            senderVipLevel = senderProfile.vipLevel,
-            senderWealthLevel = senderProfile.level,
-            senderUsername = senderProfile.username,
+        if (roomId.isBlank() || senderVipLevel <= 0) return
+        val bannerKey = "signal_$comboId"
+        val now = System.nanoTime()
+        val active = activeVipBanner
+        if (active != null && active.sourceBannerId == bannerKey) {
+            if (count > active.count) {
+                activeVipBanner = active.copy(count = count, revision = now)
+            }
+            return
+        }
+        val queuedMatch = vipBannerQueue.any { it.sourceBannerId == bannerKey }
+        if (queuedMatch) {
+            vipBannerQueue = vipBannerQueue.map { queued ->
+                if (queued.sourceBannerId == bannerKey && count > queued.count) {
+                    queued.copy(count = count, revision = now)
+                } else queued
+            }
+            return
+        }
+        vipBannerQueue = vipBannerQueue + VipGiftBannerEvent(
+            id = now,
+            roomId = roomId,
+            sourceBannerId = bannerKey,
+            comboGroupId = null,
+            revision = now,
+            senderName = senderName.ifBlank { runtimeStr("You", "आप") },
+            senderAvatarIndex = senderAvatarIndex,
+            senderAvatarUrl = senderAvatarUrl,
+            senderFrameSvga = ProfileStoreData.frameSvgaForId(senderFrameId),
+            vipLevel = senderVipLevel,
+            wealthLevel = senderWealthLevel.coerceAtLeast(1),
             giftName = giftName,
             giftEmoji = giftEmoji,
             giftIconUrl = giftIconUrl,
-            recipientName = recipientName,
             count = count,
-            giftPattiUrl = ProfileStoreData.shopItemById(senderProfile.equippedGiftPattiId)?.frameAssetName
+            recipientName = recipientName,
+            giftPattiUrl = giftPattiUrl
         )
-        coroutineScope.launch {
-            FirebaseRoomRepository.pushGiftBanner(context, event)
+    }
+
+    fun triggerRoomGiftAnimationAndPatti(
+        session: RoomSessionState,
+        gift: RoomGift,
+        comboId: String,
+        comboCount: Int,
+        senderUid: String,
+        senderNetworkId: String,
+        senderName: String,
+        senderPhotoUrl: String,
+        senderAvatarIndex: Int,
+        senderFrameId: String?,
+        senderVipLevel: Int,
+        senderLevel: Int,
+        giftPattiUrl: String?,
+        targetLabel: String,
+        recipientPairs: List<Pair<String, String>>,
+        isRemote: Boolean,
+        isComboTap: Boolean
+    ) {
+        val myAuthUid = AuthManager.currentAuthUid()
+        roomController.upsertSignalGiftChatMessage(
+            comboId = comboId,
+            senderName = senderName,
+            gift = gift,
+            count = comboCount,
+            recipientName = targetLabel
+        )
+        val iconUrl = if (
+            gift.mediaType == GiftMediaType.SVGA ||
+            gift.mediaType == GiftMediaType.IMAGE
+        ) gift.mediaUrl else null
+        enqueueOrUpdateSignalVipBanner(
+            roomId = session.room.id,
+            comboId = comboId,
+            senderName = senderName,
+            senderAvatarIndex = senderAvatarIndex,
+            senderAvatarUrl = senderPhotoUrl,
+            senderFrameId = senderFrameId,
+            senderVipLevel = senderVipLevel,
+            senderWealthLevel = senderLevel,
+            giftName = gift.name,
+            giftEmoji = gift.emoji,
+            giftIconUrl = iconUrl,
+            recipientName = targetLabel,
+            count = comboCount,
+            giftPattiUrl = giftPattiUrl
+        )
+
+        val now = System.nanoTime()
+        val senderSeatNum = session.seatNumberForUidOrUserId(senderUid, senderNetworkId, myAuthUid)
+        val targetSeatsNow = recipientPairs.map { (recUid, recNetId) ->
+            session.seatNumberForUidOrUserId(recUid, recNetId, myAuthUid)
+        }
+        if (isComboTap && gift.mediaType != GiftMediaType.MP4) {
+            if (activeLaunchGift == null) {
+                pendingStageAfterLaunch = null
+                pendingFlyAfterStage = null
+                activeStageGift = ActiveStageGift(
+                    id = now,
+                    gift = gift,
+                    senderName = senderName,
+                    targetLabel = targetLabel
+                )
+            }
+            currentFlyWave = FlyGiftBurst(
+                id = now + 1L,
+                gift = gift,
+                fromSenderDirect = true,
+                senderSeatNumber = senderSeatNum,
+                isRemoteSender = isRemote,
+                targetSeatNumbers = targetSeatsNow
+            )
+        } else {
+            pendingFlyAfterStage = PendingFlyWave(
+                gift = gift,
+                fromSenderDirect = false,
+                senderSeatNumber = senderSeatNum,
+                isRemoteSender = isRemote,
+                recipientTargets = recipientPairs
+            )
+            pendingStageAfterLaunch = ActiveStageGift(
+                id = now,
+                gift = gift,
+                senderName = senderName,
+                targetLabel = targetLabel
+            )
+            activeLaunchGift = ActiveLaunchGift(
+                id = now,
+                gift = gift,
+                senderSeatNumber = senderSeatNum,
+                isRemoteSender = isRemote
+            )
+        }
+    }
+
+    fun buildGiftSignalPayload(
+        roomId: String,
+        eventId: String,
+        comboId: String,
+        comboCount: Int,
+        gift: RoomGift,
+        senderProfile: UserProfile,
+        senderName: String,
+        myAuthUid: String,
+        recipients: List<RoomParticipant>,
+        targetLabel: String,
+        isAll: Boolean,
+        isSelf: Boolean
+    ): JSONObject {
+        val normalizedRecNets = recipients.map {
+            if (it.userId == RoomController.LOCAL_USER_ID) myAuthUid else it.userId
+        }
+        return JSONObject().apply {
+            put("roomId", roomId)
+            put("eventId", eventId)
+            put("comboId", comboId)
+            put("comboCount", comboCount)
+            put("senderUid", senderProfile.uid)
+            put("senderNetworkId", myAuthUid)
+            put("senderName", senderName)
+            put("senderPhoto", senderProfile.avatarUrl)
+            put("senderAvatarIndex", senderProfile.avatarIndex)
+            put("senderFrameId", senderProfile.equippedFrameId.orEmpty())
+            put("senderVipLevel", senderProfile.vipLevel)
+            put("senderLevel", senderProfile.level)
+            put(
+                "giftPattiUrl",
+                ProfileStoreData.shopItemById(senderProfile.equippedGiftPattiId)?.frameAssetName.orEmpty()
+            )
+            put("recipientUids", JSONArray(recipients.map { it.uid }))
+            put("recipientNetworkIds", JSONArray(normalizedRecNets))
+            put("targetLabel", targetLabel)
+            put("isAll", isAll)
+            put("isSelf", isSelf)
+            put("giftId", gift.id)
+            put("giftName", gift.name)
+            put("giftEmoji", gift.emoji)
+            put("giftMediaUrl", gift.mediaUrl.orEmpty())
+            put("giftMediaType", gift.mediaType.name)
+            put("giftPrice", gift.priceDiamonds)
+        }
+    }
+
+    LaunchedEffect(pendingGiftEventTrigger.size) {
+        while (pendingGiftEventTrigger.isNotEmpty()) {
+            val event = pendingGiftEventTrigger.removeAt(0)
+            val session = roomController.session.value ?: continue
+            val p = event.payload
+            val roomId = p.optString("roomId", session.room.id)
+            if (roomId != session.room.id) continue
+
+            val giftId = p.optString("giftId")
+            val mediaTypeStr = p.optString("giftMediaType", "SVGA")
+            val mediaType = GiftMediaType.entries.firstOrNull {
+                it.name.equals(mediaTypeStr, ignoreCase = true)
+            } ?: GiftMediaType.SVGA
+            val gift = RoomGiftCatalog.giftById(giftId) ?: RoomGift(
+                id = giftId.ifBlank { "sig_gift_${p.optString("giftName")}" },
+                name = p.optString("giftName").ifBlank { "Gift" },
+                priceDiamonds = p.optInt("giftPrice", 0),
+                emoji = p.optString("giftEmoji").ifBlank { "🎁" },
+                mediaType = mediaType,
+                mediaUrl = p.optString("giftMediaUrl").ifBlank { null }
+            )
+            val comboId = p.optString("comboId").ifBlank {
+                event.eventId.ifBlank { "${System.nanoTime()}" }
+            }
+            val comboCount = p.optInt("comboCount", 1).coerceAtLeast(1)
+            val senderUid = p.optString("senderUid", event.publisherId)
+            val senderNetworkId = p.optString("senderNetworkId")
+            val senderName = p.optString("senderName").ifBlank { "User" }
+            val senderPhoto = p.optString("senderPhoto")
+            val senderAvatarIndex = p.optInt("senderAvatarIndex", 0)
+            val senderFrameId = p.optString("senderFrameId").ifBlank { null }
+            val senderVipLevel = p.optInt("senderVipLevel", 0)
+            val senderLevel = p.optInt("senderLevel", 1)
+            val giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null }
+            val targetLabel = p.optString("targetLabel").ifBlank { "All" }
+
+            val recUidArr = p.optJSONArray("recipientUids") ?: JSONArray()
+            val recNetArr = p.optJSONArray("recipientNetworkIds") ?: JSONArray()
+            val maxRec = maxOf(recUidArr.length(), recNetArr.length())
+            val recPairs = List(maxRec) { idx ->
+                recUidArr.optString(idx) to recNetArr.optString(idx)
+            }
+
+            val myAuthUid = AuthManager.currentAuthUid()
+            val isRemote = senderNetworkId != myAuthUid
+            triggerRoomGiftAnimationAndPatti(
+                session = session,
+                gift = gift,
+                comboId = comboId,
+                comboCount = comboCount,
+                senderUid = senderUid,
+                senderNetworkId = senderNetworkId,
+                senderName = senderName,
+                senderPhotoUrl = senderPhoto,
+                senderAvatarIndex = senderAvatarIndex,
+                senderFrameId = senderFrameId,
+                senderVipLevel = senderVipLevel,
+                senderLevel = senderLevel,
+                giftPattiUrl = giftPattiUrl,
+                targetLabel = targetLabel,
+                recipientPairs = recPairs,
+                isRemote = isRemote,
+                isComboTap = comboCount > 1 && gift.mediaType != GiftMediaType.MP4
+            )
         }
     }
 
@@ -496,13 +727,16 @@ fun AuraNavGraph(
         ) {
             val nextWave = flyWaveQueue.first()
             flyWaveQueue = flyWaveQueue.drop(1)
-            val seatNums = nextWave.recipients.map { recipient ->
-                activeRoomSession?.seatNumberOf(recipient.userId)
+            val myAuthUid = AuthManager.currentAuthUid()
+            val seatNums = nextWave.recipientTargets.map { (recUid, recNetId) ->
+                activeRoomSession?.seatNumberForUidOrUserId(recUid, recNetId, myAuthUid)
             }
             currentFlyWave = FlyGiftBurst(
                 id = System.nanoTime(),
                 gift = nextWave.gift,
                 fromSenderDirect = nextWave.fromSenderDirect,
+                senderSeatNumber = nextWave.senderSeatNumber,
+                isRemoteSender = nextWave.isRemoteSender,
                 targetSeatNumbers = seatNums
             )
         }
@@ -633,6 +867,8 @@ fun AuraNavGraph(
             rankedFamilies = emptyList()
             return@LaunchedEffect
         }
+        // Recover and commit any interrupted gift combo before pulling authoritative Firestore snapshot.
+        flushAllPendingGiftSettlements()
         val fbUser = FirebaseRoomRepository.ensureOrFetchFirestoreUser(
             context = context,
             fallbackName = currentProfile.name,
@@ -985,8 +1221,12 @@ fun AuraNavGraph(
                 )
             }
         }
+        val comboToSettle = activeGiftCombo
+        activeGiftCombo = null
+        settleActiveComboNow(comboToSettle)
         roomController.leaveRoom()
-        com.auralive.app.audio.AuraSignalingManager.disconnect()
+        AuraSignalingManager.disconnect()
+        processedGiftEventIds.clear()
         musicPlayer.stopAndClear()
         isMusicBarVisible = true
         selectedParticipant = null
@@ -1005,8 +1245,6 @@ fun AuraNavGraph(
         activeGiftCombo = null
         activeVipBanner = null
         vipBannerQueue = emptyList()
-        playedGiftBannerCounts = emptyMap()
-        giftBannerInitializedRoomId = null
         FloatingRoomBridge.updateSnapshot(null)
         RoomFloatingService.stop(context)
         if (wasInRoom) {
@@ -2670,23 +2908,49 @@ fun AuraNavGraph(
                     comboResetToken = activeGiftCombo?.resetToken ?: 0L,
                     onComboTap = {
                         val combo = activeGiftCombo ?: return@RoomScreen
+                        val liveSession = activeRoomSession ?: return@RoomScreen
                         val unitCost = combo.gift.priceDiamonds * combo.recipients.size
+                        val myAuthUid = AuthManager.currentAuthUid()
+                        if (!AuraSignalingManager.isConnected.value) {
+                            val myNumUid = currentProfile.uid.ifBlank { myAuthUid }
+                            AuraSignalingManager.connect(
+                                context = context.applicationContext,
+                                scope = coroutineScope,
+                                userId = myNumUid,
+                                roomId = combo.roomId
+                            )
+                            Toast.makeText(
+                                context,
+                                "Live khabar nahi jud rahi",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@RoomScreen
+                        }
                         coroutineScope.launch {
                             val nextCount = combo.count + 1
-                            val paid = userPreferences.spendDiamondsForRoomGift(
-                                totalCost = unitCost,
-                                giftTitle = "${combo.gift.name} x$nextCount ➔ ${combo.targetLabel}"
+                            val recNetIds = combo.recipients.map {
+                                if (it.userId == RoomController.LOCAL_USER_ID) myAuthUid else it.userId
+                            }
+                            val paid = userPreferences.recordPendingGiftTap(
+                                comboId = combo.comboId,
+                                authUid = myAuthUid,
+                                roomId = combo.roomId,
+                                senderUid = currentProfile.uid,
+                                senderName = combo.senderName,
+                                senderAvatarUrl = currentProfile.avatarUrl,
+                                senderFrameId = currentProfile.equippedFrameId,
+                                senderCountry = currentProfile.country.ifBlank { "India" },
+                                recipientNetworkIds = recNetIds,
+                                recipientUids = combo.recipients.map { it.uid },
+                                recipientNames = combo.recipients.map { it.name },
+                                unitCost = unitCost,
+                                giftName = combo.gift.name,
+                                targetLabel = combo.targetLabel,
+                                giftCount = nextCount
                             )
                             if (!paid) {
-                                if (combo.count > 1) {
-                                    roomController.postGiftMessage(
-                                        senderName = combo.senderName,
-                                        gift = combo.gift,
-                                        count = combo.count,
-                                        recipientName = combo.targetLabel
-                                    )
-                                }
                                 activeGiftCombo = null
+                                settleActiveComboNow(combo)
                                 Toast.makeText(
                                     context,
                                     runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
@@ -2694,65 +2958,94 @@ fun AuraNavGraph(
                                 ).show()
                                 showGiftLowDiamondDialog = true
                             } else {
-                                FirebaseRoomRepository.recordGiftRankingStats(
-                                    context = context,
-                                    roomId = session.room.id,
-                                    senderUid = currentProfile.uid,
+                                val eventId = "gift_${currentProfile.uid}_${System.currentTimeMillis()}_${System.nanoTime()}"
+                                processedGiftEventIds.add(eventId)
+                                val signalPayload = buildGiftSignalPayload(
+                                    roomId = combo.roomId,
+                                    eventId = eventId,
+                                    comboId = combo.comboId,
+                                    comboCount = nextCount,
+                                    gift = combo.gift,
+                                    senderProfile = currentProfile,
                                     senderName = combo.senderName,
-                                    senderAvatarUrl = currentProfile.avatarUrl,
-                                    senderFrameId = currentProfile.equippedFrameId,
-                                    senderLevel = currentProfile.level,
-                                    senderWealthXp = (currentProfile.wealthXp + unitCost).toLong(),
-                                    senderCountry = currentProfile.country.ifBlank { "India" },
-                                    recipientNetworkIds = combo.recipients.map { it.userId },
-                                    totalDiamonds = unitCost.toLong(),
-                                    perRecipientDiamonds = combo.gift.priceDiamonds.toLong()
+                                    myAuthUid = myAuthUid,
+                                    recipients = combo.recipients,
+                                    targetLabel = combo.targetLabel,
+                                    isAll = combo.targetLabel == "All",
+                                    isSelf = combo.recipients.size == 1 &&
+                                        combo.recipients.first().userId == RoomController.LOCAL_USER_ID
                                 )
-                                FirebaseRoomRepository.spendDiamondsInFirestore(
-                                    context = context,
-                                    amount = unitCost,
-                                    newLevel = currentProfile.level,
-                                    newWealthXp = currentProfile.wealthXp + unitCost
+                                val published = AuraSignalingManager.publish(
+                                    type = "gift",
+                                    payload = signalPayload,
+                                    roomId = combo.roomId,
+                                    eventIdOverride = eventId,
+                                    onResult = { ok ->
+                                        if (!ok) {
+                                            coroutineScope.launch {
+                                                userPreferences.rollbackPendingGiftTap(
+                                                    comboId = combo.comboId,
+                                                    unitCost = unitCost,
+                                                    targetLabel = combo.targetLabel,
+                                                    giftName = combo.gift.name
+                                                )
+                                                Toast.makeText(
+                                                    context,
+                                                    "Live khabar nahi jud rahi",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
                                 )
+                                if (!published) {
+                                    userPreferences.rollbackPendingGiftTap(
+                                        comboId = combo.comboId,
+                                        unitCost = unitCost,
+                                        targetLabel = combo.targetLabel,
+                                        giftName = combo.gift.name
+                                    )
+                                    Toast.makeText(
+                                        context,
+                                        "Live khabar nahi jud rahi",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    return@launch
+                                }
+
                                 activeGiftCombo = combo.copy(
                                     count = nextCount,
                                     resetToken = System.nanoTime()
                                 )
-                                pushRoomGiftBanner(
-                                    senderProfile = currentProfile,
-                                    giftName = combo.gift.name,
-                                    giftEmoji = combo.gift.emoji,
-                                    giftIconUrl = if (
-                                        combo.gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA ||
-                                        combo.gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
-                                    ) combo.gift.mediaUrl else null,
-                                    count = nextCount,
-                                    comboGroupId = combo.id,
-                                    recipientName = combo.targetLabel
-                                )
-                                // Combo tap flies immediately (never waits for the previous wave)
-                                currentFlyWave = FlyGiftBurst(
-                                    id = System.nanoTime(),
+                                val giftPattiUrl = ProfileStoreData
+                                    .shopItemById(currentProfile.equippedGiftPattiId)
+                                    ?.frameAssetName
+                                triggerRoomGiftAnimationAndPatti(
+                                    session = liveSession,
                                     gift = combo.gift,
-                                    fromSenderDirect = true,
-                                    targetSeatNumbers = combo.recipients.map { recipient ->
-                                        activeRoomSession?.seatNumberOf(recipient.userId)
-                                    }
+                                    comboId = combo.comboId,
+                                    comboCount = nextCount,
+                                    senderUid = currentProfile.uid,
+                                    senderNetworkId = myAuthUid,
+                                    senderName = combo.senderName,
+                                    senderPhotoUrl = currentProfile.avatarUrl,
+                                    senderAvatarIndex = currentProfile.avatarIndex,
+                                    senderFrameId = currentProfile.equippedFrameId,
+                                    senderVipLevel = currentProfile.vipLevel,
+                                    senderLevel = currentProfile.level,
+                                    giftPattiUrl = giftPattiUrl,
+                                    targetLabel = combo.targetLabel,
+                                    recipientPairs = combo.recipients.map { it.uid to it.userId },
+                                    isRemote = false,
+                                    isComboTap = true
                                 )
                             }
                         }
                     },
                     onComboExpired = {
                         val combo = activeGiftCombo ?: return@RoomScreen
-                        if (combo.count > 1) {
-                            roomController.postGiftMessage(
-                                senderName = combo.senderName,
-                                gift = combo.gift,
-                                count = combo.count,
-                                recipientName = combo.targetLabel
-                            )
-                        }
                         activeGiftCombo = null
+                        settleActiveComboNow(combo)
                     }
                 )
             }
@@ -3601,6 +3894,32 @@ fun AuraNavGraph(
             },
             onSendGift = { gift, recipients, isAll, isSelf ->
                 showGiftSheet = false
+                val liveSession = activeRoomSession ?: return@RoomGiftSheet
+                val roomId = liveSession.room.id
+                val myAuthUid = AuthManager.currentAuthUid()
+                if (!AuraSignalingManager.isConnected.value) {
+                    val myNumUid = currentProfile.uid.ifBlank { myAuthUid }
+                    AuraSignalingManager.connect(
+                        context = context.applicationContext,
+                        scope = coroutineScope,
+                        userId = myNumUid,
+                        roomId = roomId
+                    )
+                    Toast.makeText(
+                        context,
+                        "Live khabar nahi jud rahi",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@RoomGiftSheet
+                }
+
+                // Settle any lingering previous combo before launching a new one.
+                val prevCombo = activeGiftCombo
+                if (prevCombo != null) {
+                    activeGiftCombo = null
+                    settleActiveComboNow(prevCombo)
+                }
+
                 val totalCost = gift.priceDiamonds * recipients.size
                 val senderName = currentProfile.name.ifBlank { runtimeStr("You", "आप") }
                 val targetLabel = when {
@@ -3611,9 +3930,27 @@ fun AuraNavGraph(
                 }
 
                 coroutineScope.launch {
-                    val paid = userPreferences.spendDiamondsForRoomGift(
-                        totalCost = totalCost,
-                        giftTitle = "${gift.name} ➔ $targetLabel"
+                    val now = System.nanoTime()
+                    val comboId = "${currentProfile.uid.ifBlank { myAuthUid }}_$now"
+                    val recNetIds = recipients.map {
+                        if (it.userId == RoomController.LOCAL_USER_ID) myAuthUid else it.userId
+                    }
+                    val paid = userPreferences.recordPendingGiftTap(
+                        comboId = comboId,
+                        authUid = myAuthUid,
+                        roomId = roomId,
+                        senderUid = currentProfile.uid,
+                        senderName = senderName,
+                        senderAvatarUrl = currentProfile.avatarUrl,
+                        senderFrameId = currentProfile.equippedFrameId,
+                        senderCountry = currentProfile.country.ifBlank { "India" },
+                        recipientNetworkIds = recNetIds,
+                        recipientUids = recipients.map { it.uid },
+                        recipientNames = recipients.map { it.name },
+                        unitCost = totalCost,
+                        giftName = gift.name,
+                        targetLabel = targetLabel,
+                        giftCount = 1
                     )
                     if (!paid) {
                         Toast.makeText(
@@ -3625,75 +3962,104 @@ fun AuraNavGraph(
                         return@launch
                     }
 
-                    roomController.postGiftMessage(
-                        senderName = senderName,
+                    val eventId = "gift_${currentProfile.uid}_${System.currentTimeMillis()}_$now"
+                    processedGiftEventIds.add(eventId)
+                    val signalPayload = buildGiftSignalPayload(
+                        roomId = roomId,
+                        eventId = eventId,
+                        comboId = comboId,
+                        comboCount = 1,
                         gift = gift,
-                        count = 1,
-                        recipientName = targetLabel
-                    )
-                    FirebaseRoomRepository.recordGiftRankingStats(
-                        context = context,
-                        roomId = activeRoomSession?.room?.id,
-                        senderUid = currentProfile.uid,
-                        senderName = senderName,
-                        senderAvatarUrl = currentProfile.avatarUrl,
-                        senderFrameId = currentProfile.equippedFrameId,
-                        senderLevel = currentProfile.level,
-                        senderWealthXp = (currentProfile.wealthXp + totalCost).toLong(),
-                        senderCountry = currentProfile.country.ifBlank { "India" },
-                        recipientNetworkIds = recipients.map { it.userId },
-                        totalDiamonds = totalCost.toLong(),
-                        perRecipientDiamonds = gift.priceDiamonds.toLong()
-                    )
-                    FirebaseRoomRepository.spendDiamondsInFirestore(
-                        context = context,
-                        amount = totalCost,
-                        newLevel = currentProfile.level,
-                        newWealthXp = currentProfile.wealthXp + totalCost
-                    )
-
-                    val now = System.nanoTime()
-                    pushRoomGiftBanner(
                         senderProfile = currentProfile,
-                        giftName = gift.name,
-                        giftEmoji = gift.emoji,
-                        giftIconUrl = if (
-                            gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA ||
-                            gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
-                        ) gift.mediaUrl else null,
-                        count = 1,
-                        comboGroupId = if (gift.mediaType != com.auralive.app.data.GiftMediaType.MP4) now else null,
-                        recipientName = targetLabel
+                        senderName = senderName,
+                        myAuthUid = myAuthUid,
+                        recipients = recipients,
+                        targetLabel = targetLabel,
+                        isAll = isAll,
+                        isSelf = isSelf
                     )
-                    // Heavy MP4 gifts do NOT show COMBO
-                    if (gift.mediaType != com.auralive.app.data.GiftMediaType.MP4) {
-                        activeGiftCombo = ActiveGiftComboState(
-                            id = now,
-                            gift = gift,
-                            recipients = recipients,
-                            senderName = senderName,
+                    val published = AuraSignalingManager.publish(
+                        type = "gift",
+                        payload = signalPayload,
+                        roomId = roomId,
+                        eventIdOverride = eventId,
+                        onResult = { ok ->
+                            if (!ok) {
+                                coroutineScope.launch {
+                                    userPreferences.rollbackPendingGiftTap(
+                                        comboId = comboId,
+                                        unitCost = totalCost,
+                                        targetLabel = targetLabel,
+                                        giftName = gift.name
+                                    )
+                                    if (activeGiftCombo?.comboId == comboId) {
+                                        activeGiftCombo = null
+                                    }
+                                    Toast.makeText(
+                                        context,
+                                        "Live khabar nahi jud rahi",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    )
+                    if (!published) {
+                        userPreferences.rollbackPendingGiftTap(
+                            comboId = comboId,
+                            unitCost = totalCost,
                             targetLabel = targetLabel,
-                            count = 1,
-                            resetToken = now
+                            giftName = gift.name
                         )
-                    } else {
-                        activeGiftCombo = null
+                        Toast.makeText(
+                            context,
+                            "Live khabar nahi jud rahi",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        return@launch
                     }
 
-                    pendingFlyAfterStage = PendingFlyWave(
-                        gift = gift,
-                        fromSenderDirect = false,
-                        recipients = recipients
-                    )
-                    pendingStageAfterLaunch = ActiveStageGift(
+                    val comboState = ActiveGiftComboState(
                         id = now,
+                        comboId = comboId,
+                        roomId = roomId,
+                        authUid = myAuthUid,
                         gift = gift,
+                        recipients = recipients,
                         senderName = senderName,
-                        targetLabel = targetLabel
+                        targetLabel = targetLabel,
+                        count = 1,
+                        resetToken = now
                     )
-                    activeLaunchGift = ActiveLaunchGift(
-                        id = now,
-                        gift = gift
+                    // Heavy MP4 gifts have NO combo; settle immediately in 1 Firestore tx.
+                    if (gift.mediaType != GiftMediaType.MP4) {
+                        activeGiftCombo = comboState
+                    } else {
+                        activeGiftCombo = null
+                        settleActiveComboNow(comboState)
+                    }
+
+                    val giftPattiUrl = ProfileStoreData
+                        .shopItemById(currentProfile.equippedGiftPattiId)
+                        ?.frameAssetName
+                    triggerRoomGiftAnimationAndPatti(
+                        session = liveSession,
+                        gift = gift,
+                        comboId = comboId,
+                        comboCount = 1,
+                        senderUid = currentProfile.uid,
+                        senderNetworkId = myAuthUid,
+                        senderName = senderName,
+                        senderPhotoUrl = currentProfile.avatarUrl,
+                        senderAvatarIndex = currentProfile.avatarIndex,
+                        senderFrameId = currentProfile.equippedFrameId,
+                        senderVipLevel = currentProfile.vipLevel,
+                        senderLevel = currentProfile.level,
+                        giftPattiUrl = giftPattiUrl,
+                        targetLabel = targetLabel,
+                        recipientPairs = recipients.map { it.uid to it.userId },
+                        isRemote = false,
+                        isComboTap = false
                     )
                 }
             }

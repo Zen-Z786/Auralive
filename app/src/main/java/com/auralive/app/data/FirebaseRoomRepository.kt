@@ -558,6 +558,184 @@ object FirebaseRoomRepository {
         }
     }
 
+    /**
+     * Settles an entire gift / combo session in ONE atomic Firestore transaction:
+     * 1) Deducts total spent diamonds and advances sender wealthXp/level on users/{authUid}.
+     * 2) Increments sender gift + wealth period counters on rankStats/{authUid}.
+     * 3) Increments room gift score on roomStats/{roomId}.
+     * 4) Increments each recipient's host ranking counters on rankStats/{recipientUid}.
+     *
+     * 50 combo taps = 0 intermediate Firestore writes + 1 settled transaction at combo finish.
+     */
+    suspend fun settleRoomGiftComboInFirestore(
+        context: Context,
+        roomId: String?,
+        senderUid: String,
+        senderName: String,
+        senderAvatarUrl: String,
+        senderFrameId: String?,
+        senderLevel: Int,
+        senderCountry: String,
+        recipientNetworkIds: List<String>,
+        recipientUids: List<String>,
+        recipientNames: List<String>,
+        totalDiamonds: Long
+    ): Boolean {
+        if (totalDiamonds <= 0L) return true
+        val fs = getFirestore(context) ?: return false
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return false
+
+        val dayKey = currentDayKey()
+        val weekKey = currentWeekKey()
+        val monthKey = currentMonthKey()
+
+        data class RecipientInfo(val netId: String, val uid: String, val name: String)
+        val normalizedRecipients = recipientNetworkIds.mapIndexedNotNull { idx, raw ->
+            val netId = if (raw == RoomController.LOCAL_USER_ID) authUid else sanitizeKey(raw)
+            if (netId.isBlank()) null else RecipientInfo(
+                netId = netId,
+                uid = recipientUids.getOrNull(idx).orEmpty(),
+                name = recipientNames.getOrNull(idx).orEmpty()
+            )
+        }.distinctBy { it.netId }
+
+        val perRecipientDiamonds = if (normalizedRecipients.isNotEmpty()) {
+            (totalDiamonds / normalizedRecipients.size.toLong()).coerceAtLeast(1L)
+        } else {
+            totalDiamonds
+        }
+        val senderAlsoRecipient = normalizedRecipients.any { it.netId == authUid }
+        val otherRecipients = normalizedRecipients.filter { it.netId != authUid }
+
+        val userRef = fs.collection(COL_USERS).document(authUid)
+        val senderRankRef = fs.collection(COL_RANK_STATS).document(authUid)
+        val roomStatsRef = roomId?.takeIf { it.isNotBlank() }?.let { fs.collection(COL_ROOM_STATS).document(it) }
+        val otherRefs = otherRecipients.associateWith { fs.collection(COL_RANK_STATS).document(it.netId) }
+
+        fun applyPeriodDelta(
+            data: MutableMap<String, Any>,
+            totalField: String,
+            todayField: String,
+            weekField: String,
+            monthField: String,
+            dayKeyField: String,
+            weekKeyField: String,
+            monthKeyField: String,
+            delta: Long
+        ) {
+            if (delta <= 0L) return
+            fun readL(k: String): Long = (data[k] as? Number)?.toLong() ?: 0L
+            data[totalField] = readL(totalField) + delta
+            data[todayField] = (if (data[dayKeyField] == dayKey) readL(todayField) else 0L) + delta
+            data[weekField] = (if (data[weekKeyField] == weekKey) readL(weekField) else 0L) + delta
+            data[monthField] = (if (data[monthKeyField] == monthKey) readL(monthField) else 0L) + delta
+            data[dayKeyField] = dayKey
+            data[weekKeyField] = weekKey
+            data[monthKeyField] = monthKey
+        }
+
+        return try {
+            fs.runTransaction { tx ->
+                // 1) Read ALL docs before writing
+                val userSnap = tx.get(userRef)
+                val senderRankSnap = tx.get(senderRankRef)
+                val roomStatsSnap = roomStatsRef?.let { tx.get(it) }
+                val otherSnaps = otherRefs.mapValues { (_, ref) -> tx.get(ref) }
+
+                val currentDiamonds = userSnap.getLong("diamond") ?: 0L
+                val actualDeduct = totalDiamonds.coerceAtMost(currentDiamonds).coerceAtLeast(0L)
+                val newDiamonds = (currentDiamonds - actualDeduct).coerceAtLeast(0L)
+                val oldWealthXp = userSnap.getLong("wealthXp") ?: 0L
+                val updatedWealthXp = oldWealthXp + actualDeduct
+                val computedLevel = ProfileStoreData.wealthLevels
+                    .lastOrNull { updatedWealthXp.toInt() >= it.requiredXp }
+                    ?.level
+                    ?.coerceAtLeast(senderLevel.coerceAtLeast(1))
+                    ?: senderLevel.coerceAtLeast(1)
+
+                // Prepare sender rank doc
+                val senderData = (senderRankSnap.data ?: emptyMap()).toMutableMap()
+                senderData["userId"] = authUid
+                senderData["uid"] = senderUid
+                senderData["name"] = senderName.trim().ifBlank { "Aura User" }
+                senderData["photo"] = senderAvatarUrl.trim()
+                senderData["equippedFrameId"] = senderFrameId.orEmpty()
+                senderData["level"] = computedLevel
+                senderData["wealthXp"] = updatedWealthXp
+                senderData["country"] = senderCountry.ifBlank { "India" }
+                if (actualDeduct > 0L) {
+                    applyPeriodDelta(
+                        senderData, "giftTotal", "giftToday", "giftWeek", "giftMonth",
+                        "giftDayKey", "giftWeekKey", "giftMonthKey", actualDeduct
+                    )
+                    applyPeriodDelta(
+                        senderData, "wealthTotal", "wealthToday", "wealthWeek", "wealthMonth",
+                        "wealthDayKey", "wealthWeekKey", "wealthMonthKey", actualDeduct
+                    )
+                    if (senderAlsoRecipient) {
+                        val hostDelta = if (normalizedRecipients.size > 1) {
+                            perRecipientDiamonds.coerceAtMost(actualDeduct)
+                        } else actualDeduct
+                        applyPeriodDelta(
+                            senderData, "hostTotal", "hostToday", "hostWeek", "hostMonth",
+                            "hostDayKey", "hostWeekKey", "hostMonthKey", hostDelta
+                        )
+                    }
+                }
+
+                val roomData = roomStatsSnap?.let { snap ->
+                    (snap.data ?: emptyMap()).toMutableMap().apply {
+                        put("roomId", roomId.orEmpty())
+                        put("country", senderCountry.ifBlank { "India" })
+                        if (actualDeduct > 0L) {
+                            applyPeriodDelta(
+                                this, "giftScoreTotal", "giftScoreToday", "giftScoreWeek", "giftScoreMonth",
+                                "giftDayKey", "giftWeekKey", "giftMonthKey", actualDeduct
+                            )
+                        }
+                    }
+                }
+
+                val otherWrites = otherSnaps.map { (rec, snap) ->
+                    val data = (snap.data ?: emptyMap()).toMutableMap()
+                    data.putIfAbsent("userId", rec.netId)
+                    if (rec.uid.isNotBlank()) data.putIfAbsent("uid", rec.uid)
+                    if (rec.name.isNotBlank()) data.putIfAbsent("name", rec.name)
+                    data.putIfAbsent("country", senderCountry.ifBlank { "India" })
+                    if (actualDeduct > 0L) {
+                        val share = (actualDeduct / normalizedRecipients.size.toLong().coerceAtLeast(1L)).coerceAtLeast(1L)
+                        applyPeriodDelta(
+                            data, "hostTotal", "hostToday", "hostWeek", "hostMonth",
+                            "hostDayKey", "hostWeekKey", "hostMonthKey", share
+                        )
+                    }
+                    otherRefs.getValue(rec) to data
+                }
+
+                // 2) Execute all writes atomically
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "diamond" to newDiamonds,
+                        "level" to computedLevel,
+                        "wealthXp" to updatedWealthXp
+                    )
+                )
+                tx.set(senderRankRef, senderData)
+                if (roomStatsRef != null && roomData != null) {
+                    tx.set(roomStatsRef, roomData)
+                }
+                otherWrites.forEach { (ref, data) ->
+                    tx.set(ref, data)
+                }
+                true
+            }.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     suspend fun spendDiamondsInFirestore(
         context: Context,
         amount: Int,

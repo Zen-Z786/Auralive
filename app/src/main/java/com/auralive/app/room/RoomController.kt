@@ -1296,6 +1296,48 @@ class RoomController(
         )
     }
 
+    /**
+     * Updates or inserts a single gift combo patti message in Room Chat (0 Firestore writes).
+     * Each combo session (sender + comboId) occupies exactly ONE chat row whose count grows
+     * live (x1 -> x2 -> x79) across all devices via Agora Signaling.
+     */
+    fun upsertSignalGiftChatMessage(
+        comboId: String,
+        senderName: String,
+        gift: RoomGift,
+        count: Int,
+        recipientName: String
+    ) {
+        val current = _session.value ?: return
+        val cleanSender = senderName.trim().ifBlank { "User" }
+        val iconUrl = if (
+            gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA ||
+            gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
+        ) {
+            gift.mediaUrl?.trim()?.ifBlank { null }
+        } else {
+            null
+        }
+        val msgId = "gift_combo_$comboId"
+        val updatedMsg = RoomChatMessage(
+            id = msgId,
+            senderName = cleanSender,
+            text = "$cleanSender sent ${gift.name} x$count to $recipientName",
+            isSystem = true,
+            giftIconUrl = iconUrl,
+            giftFallbackEmoji = gift.emoji,
+            giftPrefixText = "$cleanSender sent ",
+            giftSuffixText = " ${gift.name} x$count to $recipientName"
+        )
+        val existingIdx = current.messages.indexOfFirst { it.id == msgId }
+        val updatedMessages = if (existingIdx >= 0) {
+            current.messages.toMutableList().apply { set(existingIdx, updatedMsg) }
+        } else {
+            (current.messages + updatedMsg).takeLast(90)
+        }
+        _session.value = current.copy(messages = updatedMessages)
+    }
+
     fun postGiftMessage(
         senderName: String,
         gift: RoomGift,
@@ -1674,7 +1716,8 @@ class RoomController(
             val remoteIds = snapshot.messages.map { it.id }.toSet()
             val localOnly = current.messages.filter {
                 !it.id.startsWith("sys_welcome_") && !remoteIds.contains(it.id) &&
-                    (it.id.startsWith("sys_") && !it.id.startsWith("sys_entry_"))
+                    ((it.id.startsWith("sys_") && !it.id.startsWith("sys_entry_")) ||
+                        it.id.startsWith("gift_combo_"))
             }
             (welcome + snapshot.messages + localOnly).distinctBy { it.id }.takeLast(90)
         }
