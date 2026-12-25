@@ -3147,6 +3147,9 @@ fun AuraNavGraph(
                     onConsumeEntryBanner = { bannerId ->
                         roomController.consumeEntryBanner(bannerId)
                     },
+                    onConsumeEntryEvent = { eventId ->
+                        roomController.consumeEntryEvent(eventId)
+                    },
                     ownedWallpaperIds = backpackItemIds,
                     myDiamonds = currentProfile.diamonds,
                     onBuyWallpaper = { wp ->

@@ -75,6 +75,7 @@ class RoomController(
     private var knownRemotePresenceIds: Set<String>? = null
     private var lastChatClearedAt: Long = 0L
     private var presenceHeartbeatJob: Job? = null
+    private val consumedEntryEventIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
 
     // Live Signaling mic states (userId -> (isMicOn, isMutedByMod)) so Firestore snapshots never overwrite them.
     @Volatile
@@ -217,6 +218,7 @@ class RoomController(
         lastLocalSeatEditAtMs = 0L
         knownRemotePresenceIds = null
         lastChatClearedAt = 0L
+        consumedEntryEventIds.clear()
         signalMicStatesByUserId = emptyMap()
         signalSeatOccupantsBySeat = emptyMap()
 
@@ -392,6 +394,7 @@ class RoomController(
         knownRemotePresenceIds = null
         signalMicStatesByUserId = emptyMap()
         signalSeatOccupantsBySeat = emptyMap()
+        consumedEntryEventIds.clear()
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = null
         _session.value = null
@@ -1892,6 +1895,7 @@ class RoomController(
         } else {
             event.copy(entryMediaType = normalizedMediaType.ifBlank { null })
         }
+        if (consumedEntryEventIds.contains(normalizedEvent.id)) return
         if (current.entryEvents.any { it.id == normalizedEvent.id }) return
         val entryUrl = normalizedEvent.entryUrl?.trim().orEmpty()
         if (normalizedMediaType == "mp4" && entryUrl.isNotBlank() && appContext != null) {
@@ -1930,6 +1934,17 @@ class RoomController(
                 listenerCount = (current.seats.count { it.occupant != null } + updatedAudience.size)
                     .coerceAtLeast(1).toString()
             )
+        )
+    }
+
+    /** Marks an entry effect as played/dismissed so minimize or RoomEdit navigation never replays it. */
+    fun consumeEntryEvent(eventId: String) {
+        if (eventId.isBlank()) return
+        consumedEntryEventIds.add(eventId)
+        val current = _session.value ?: return
+        if (current.entryEvents.none { it.id == eventId }) return
+        _session.value = current.copy(
+            entryEvents = current.entryEvents.filterNot { it.id == eventId }
         )
     }
 

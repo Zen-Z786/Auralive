@@ -279,6 +279,7 @@ fun RoomScreen(
     myDiamonds: Int = 0,
     onBuyWallpaper: (RoomWallpaper) -> Unit = {},
     onConsumeEntryBanner: (Long) -> Unit = {},
+    onConsumeEntryEvent: (String) -> Unit = {},
     pendingMentionName: String? = null,
     onMentionConsumed: () -> Unit = {},
     onTogglePrivateRoom: (Boolean) -> Unit = {},
@@ -304,16 +305,7 @@ fun RoomScreen(
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
     var voiceVolume by remember { mutableStateOf(1f) }
-    var playedEntryEventIds by remember(session.room.id) { mutableStateOf<Set<String>>(emptySet()) }
-    LaunchedEffect(session.room.id, session.entryEvents) {
-        if (playedEntryEventIds.isNotEmpty()) {
-            val activeIds = session.entryEvents.mapTo(HashSet()) { it.id }
-            val pruned = playedEntryEventIds.intersect(activeIds)
-            if (pruned.size != playedEntryEventIds.size) {
-                playedEntryEventIds = pruned
-            }
-        }
-    }
+    var playedEntryEventIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
     var showEmojiSheet by remember { mutableStateOf(false) }
@@ -1360,6 +1352,7 @@ fun RoomScreen(
                     event = activeEntryEvent,
                     onFinished = {
                         playedEntryEventIds = playedEntryEventIds + activeEntryEvent.id
+                        onConsumeEntryEvent(activeEntryEvent.id)
                     },
                     modifier = Modifier
                         .fillMaxSize()
