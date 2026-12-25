@@ -1,5 +1,8 @@
 package com.auralive.app.ui.components
 
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,29 +29,61 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
 import com.auralive.app.data.EmojiMediaType
 import com.auralive.app.data.RoomEmoji
 import com.auralive.app.data.appStr
+import com.auralive.app.data.resolveEmojiMediaType
 import com.auralive.app.ui.theme.AuraTheme
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-private const val EMOJI_PLAY_WINDOW_MS = 3500L
+private const val EMOJI_PLAY_WINDOW_MS = 4500L
+private val emojiVideoThumbCache = ConcurrentHashMap<String, ImageBitmap>()
+
+private fun extractVideoEmojiThumbnail(localPath: String, cacheKey: String): ImageBitmap? {
+    emojiVideoThumbCache[cacheKey]?.let { return it }
+    val retriever = MediaMetadataRetriever()
+    return try {
+        retriever.setDataSource(localPath)
+        val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            ?.toLongOrNull() ?: 0L
+        val candidateTimeUs = if (durationMs > 400L) (durationMs * 1000L) / 3L else 150_000L
+        val bmp = retriever.getFrameAtTime(candidateTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            ?: retriever.frameAtTime
+        bmp?.asImageBitmap()?.also { emojiVideoThumbCache[cacheKey] = it }
+    } catch (_: Throwable) {
+        null
+    } finally {
+        runCatching { retriever.release() }
+    }
+}
 
 @Composable
 private fun rememberLottieFile(path: String): com.airbnb.lottie.LottieComposition? {
@@ -100,42 +135,66 @@ fun EmojiProfileOverlay(
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         val source = localPath ?: return@Box
-        when {
-            emojiType.equals("mp4", ignoreCase = true) || source.endsWith(".mp4", true) -> {
-                Mp4GiftTexturePlayer(
-                    mp4Source = source,
-                    fallbackEmoji = "✨",
-                    modifier = Modifier.fillMaxSize(),
-                    onFinished = { visible = false }
-                )
-            }
-            source.endsWith(".json", true) -> {
-                // Lottie JSON animated emoji
-                com.airbnb.lottie.compose.LottieAnimation(
-                    composition = rememberLottieFile(source),
-                    iterations = 1,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            source.endsWith(".svg", true) || emojiType.equals("svg", true) -> {
-                coil.compose.AsyncImage(
-                    model = source,
-                    contentDescription = "Emoji",
-                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            else -> {
-                SvgaFrameView(
-                    svgaSource = source,
-                    loops = 1,
-                    onFinished = { visible = false },
-                    onError = { failed ->
-                        android.util.Log.e("RoomEmojiEffects", "Emoji SVGA failed: $failed (source=$source)")
-                        visible = false
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+        val resolvedType = resolveEmojiMediaType(emojiType, emojiUrl)
+        key(emojiUrl, triggerAt) {
+            when (resolvedType) {
+                EmojiMediaType.WEBM, EmojiMediaType.MP4 -> {
+                    Mp4GiftTexturePlayer(
+                        mp4Source = source,
+                        fallbackEmoji = "",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape),
+                        onFinished = { visible = false }
+                    )
+                }
+                EmojiMediaType.LOTTIE -> {
+                    com.airbnb.lottie.compose.LottieAnimation(
+                        composition = rememberLottieFile(source),
+                        iterations = 1,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                EmojiMediaType.SVG -> {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(File(source))
+                            .decoderFactory(SvgDecoder.Factory())
+                            .build(),
+                        contentDescription = "Emoji",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                EmojiMediaType.WEBP, EmojiMediaType.GIF -> {
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(File(source))
+                            .decoderFactory(
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                    ImageDecoderDecoder.Factory()
+                                } else {
+                                    GifDecoder.Factory()
+                                }
+                            )
+                            .build(),
+                        contentDescription = "Emoji",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                EmojiMediaType.SVGA -> {
+                    SvgaFrameView(
+                        svgaSource = source,
+                        loops = 1,
+                        onFinished = { visible = false },
+                        onError = { failed ->
+                            android.util.Log.e("RoomEmojiEffects", "Emoji SVGA failed: $failed (source=$source)")
+                            visible = false
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
     }
@@ -190,8 +249,8 @@ fun RoomEmojiSheet(
                 ) {
                     Text(
                         text = appStr(
-                            "No emojis uploaded yet.\nUpload SVGA or MP4 files to the emoji/ folder in Cloudflare R2.",
-                            "अभी कोई इमोजी अपलोड नहीं हुई।\nCloudflare R2 के emoji/ फ़ोल्डर में SVGA या MP4 फ़ाइलें अपलोड करें।"
+                            "No emojis uploaded yet.\nUpload WebM, MP4, Lottie, SVG, or SVGA files to the emoji/ folder in Cloudflare R2.",
+                            "अभी कोई इमोजी अपलोड नहीं हुई।\nCloudflare R2 के emoji/ फ़ोल्डर में WebM, MP4, Lottie, SVG या SVGA फ़ाइलें अपलोड करें।"
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
@@ -226,53 +285,95 @@ fun RoomEmojiSheet(
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (emoji.url.endsWith(".json", true)) {
-                                    val lottie = rememberLottieFile(emoji.url)
-                                    if (lottie != null) {
-                                        com.airbnb.lottie.compose.LottieAnimation(
-                                            composition = lottie,
-                                            iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Text("🎬", fontSize = 22.sp)
-                                    }
-                                } else if (emoji.url.endsWith(".svg", true)) {
-                                    // Show real SVG image from local cache (avoids Cloudflare 403).
-                                    val ctx = LocalContext.current
-                                    var localSvg by remember(emoji.url) { mutableStateOf<String?>(null) }
-                                    LaunchedEffect(emoji.url) {
-                                        localSvg = withContext(Dispatchers.IO) {
-                                            RoomEntryVideoPrefetcher.cachedPath(ctx, emoji.url)
-                                                ?: RoomEntryVideoPrefetcher.downloadNow(ctx, emoji.url)
-                                        }
-                                    }
-                                    if (localSvg != null) {
-                                        coil.compose.AsyncImage(
-                                            model = java.io.File(localSvg!!),
-                                            contentDescription = emoji.name,
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        coil.compose.AsyncImage(
-                                            model = emoji.url,
-                                            contentDescription = emoji.name,
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
-                                } else if (emoji.url.endsWith(".svga", true)) {
+                                val ctx = LocalContext.current
+                                val resolvedType = resolveEmojiMediaType(emoji.mediaType.name, emoji.url)
+                                if (resolvedType == EmojiMediaType.SVGA) {
                                     SvgaStaticIcon(
                                         svgaSource = emoji.url,
                                         fallbackEmoji = "✨",
                                         modifier = Modifier.fillMaxSize()
                                     )
                                 } else {
-                                    Text(
-                                        text = if (emoji.mediaType == EmojiMediaType.MP4) "🎬" else "✨",
-                                        fontSize = 24.sp
-                                    )
+                                    var localFile by remember(emoji.url) { mutableStateOf<String?>(null) }
+                                    var videoThumb by remember(emoji.url) {
+                                        mutableStateOf(emojiVideoThumbCache[emoji.url])
+                                    }
+                                    LaunchedEffect(emoji.url, resolvedType) {
+                                        val path = withContext(Dispatchers.IO) {
+                                            RoomEntryVideoPrefetcher.cachedPath(ctx, emoji.url)
+                                                ?: RoomEntryVideoPrefetcher.downloadNow(ctx, emoji.url)
+                                        }
+                                        localFile = path
+                                        if (path != null &&
+                                            (resolvedType == EmojiMediaType.WEBM || resolvedType == EmojiMediaType.MP4) &&
+                                            videoThumb == null
+                                        ) {
+                                            videoThumb = withContext(Dispatchers.IO) {
+                                                extractVideoEmojiThumbnail(path, emoji.url)
+                                            }
+                                        }
+                                    }
+                                    when (resolvedType) {
+                                        EmojiMediaType.WEBM, EmojiMediaType.MP4 -> {
+                                            val thumb = videoThumb
+                                            if (thumb != null) {
+                                                Image(
+                                                    bitmap = thumb,
+                                                    contentDescription = emoji.name,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Text("✨", fontSize = 22.sp)
+                                            }
+                                        }
+                                        EmojiMediaType.LOTTIE -> {
+                                            val path = localFile
+                                            val lottie = if (path != null) rememberLottieFile(path) else null
+                                            if (lottie != null) {
+                                                com.airbnb.lottie.compose.LottieAnimation(
+                                                    composition = lottie,
+                                                    iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever,
+                                                    modifier = Modifier.fillMaxSize()
+                                                )
+                                            } else {
+                                                Text("✨", fontSize = 22.sp)
+                                            }
+                                        }
+                                        EmojiMediaType.SVG -> {
+                                            val modelData: Any = localFile?.let { File(it) } ?: emoji.url
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(ctx)
+                                                    .data(modelData)
+                                                    .decoderFactory(SvgDecoder.Factory())
+                                                    .build(),
+                                                contentDescription = emoji.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .padding(6.dp)
+                                            )
+                                        }
+                                        EmojiMediaType.WEBP, EmojiMediaType.GIF -> {
+                                            val modelData: Any = localFile?.let { File(it) } ?: emoji.url
+                                            AsyncImage(
+                                                model = ImageRequest.Builder(ctx)
+                                                    .data(modelData)
+                                                    .decoderFactory(
+                                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                                            ImageDecoderDecoder.Factory()
+                                                        } else {
+                                                            GifDecoder.Factory()
+                                                        }
+                                                    )
+                                                    .build(),
+                                                contentDescription = emoji.name,
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        EmojiMediaType.SVGA -> Unit
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(4.dp))

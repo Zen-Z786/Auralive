@@ -101,6 +101,8 @@ function inferContentTypeFromKey(key) {
   if (lower.endsWith(".mov")) return "video/quicktime";
   if (lower.endsWith(".m4v")) return "video/x-m4v";
   if (lower.endsWith(".svga")) return "application/octet-stream";
+  if (lower.endsWith(".svg")) return "image/svg+xml";
+  if (lower.endsWith(".json")) return "application/json";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
@@ -365,7 +367,10 @@ async function handleListEmojis(env, url) {
     if (lower.endsWith(".svga")) mediaType = "svga";
     else if (lower.endsWith(".svg")) mediaType = "svg";
     else if (lower.endsWith(".json")) mediaType = "lottie";
-    else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
+    else if (lower.endsWith(".webm")) mediaType = "webm";
+    else if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) mediaType = "mp4";
+    else if (lower.endsWith(".webp")) mediaType = "webp";
+    else if (lower.endsWith(".gif")) mediaType = "gif";
     if (!mediaType) continue;
     const cleanTitle = baseName
       .replace(/\.[^.]+$/, "")

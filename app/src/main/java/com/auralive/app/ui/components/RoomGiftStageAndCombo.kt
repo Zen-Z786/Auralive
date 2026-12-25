@@ -3,6 +3,7 @@ package com.auralive.app.ui.components
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.net.Uri
+import android.util.Log
 import android.view.Surface
 import android.view.TextureView
 import android.widget.Toast
@@ -317,7 +318,15 @@ fun Mp4GiftTexturePlayer(
     val context = LocalContext.current
     val cleanSource = mp4Source?.trim().orEmpty()
     var videoReady by remember(cleanSource) { mutableStateOf(false) }
-    var hasVideoSource by remember(cleanSource) { mutableStateOf(false) }
+    var hasVideoSource by remember(cleanSource) {
+        mutableStateOf(
+            cleanSource.isNotEmpty() &&
+                (cleanSource.startsWith("http://", true) ||
+                    cleanSource.startsWith("https://", true) ||
+                    ((cleanSource.startsWith("/") || cleanSource.startsWith("file://", true)) &&
+                        java.io.File(cleanSource.removePrefix("file://")).exists()))
+        )
+    }
 
     LaunchedEffect(cleanSource) {
         hasVideoSource = when {
@@ -345,18 +354,34 @@ fun Mp4GiftTexturePlayer(
     }
 
     var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+    var activeSurface by remember { mutableStateOf<Surface?>(null) }
+    var isDisposed by remember { mutableStateOf(false) }
+
+    fun releaseResources() {
+        val mp = playerRef
+        val surface = activeSurface
+        playerRef = null
+        activeSurface = null
+        videoReady = false
+        try {
+            mp?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            mp?.release()
+        } catch (_: Throwable) {
+        }
+        try {
+            surface?.release()
+        } catch (_: Throwable) {
+        }
+    }
 
     DisposableEffect(cleanSource) {
+        isDisposed = false
         onDispose {
-            try {
-                playerRef?.stop()
-            } catch (_: Throwable) {
-            }
-            try {
-                playerRef?.release()
-            } catch (_: Throwable) {
-            }
-            playerRef = null
+            isDisposed = true
+            releaseResources()
         }
     }
 
@@ -368,10 +393,14 @@ fun Mp4GiftTexturePlayer(
                     isOpaque = false
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                            if (isDisposed) return
                             try {
+                                releaseResources()
                                 val mp = MediaPlayer()
                                 playerRef = mp
-                                mp.setSurface(Surface(st))
+                                val surface = Surface(st)
+                                activeSurface = surface
+                                mp.setSurface(surface)
                                 mp.isLooping = false
                                 when {
                                     cleanSource.startsWith("http://", true) ||
@@ -389,30 +418,36 @@ fun Mp4GiftTexturePlayer(
                                     }
                                 }
                                 mp.setOnPreparedListener { readyMp ->
+                                    if (isDisposed || playerRef !== readyMp) {
+                                        runCatching { readyMp.stop() }
+                                        runCatching { readyMp.release() }
+                                        return@setOnPreparedListener
+                                    }
                                     videoReady = true
                                     readyMp.start()
                                 }
                                 mp.setOnCompletionListener {
                                     videoReady = false
-                                    onFinished?.invoke()
+                                    if (!isDisposed) onFinished?.invoke()
                                 }
-                                mp.setOnErrorListener { _, _, _ ->
+                                mp.setOnErrorListener { _, what, extra ->
+                                    Log.e("Mp4GiftTexturePlayer", "Video playback error what=$what extra=$extra source=$cleanSource")
                                     videoReady = false
+                                    if (!isDisposed) onFinished?.invoke()
                                     true
                                 }
                                 mp.prepareAsync()
-                            } catch (_: Throwable) {
+                            } catch (e: Throwable) {
+                                Log.e("Mp4GiftTexturePlayer", "Video setup failed for $cleanSource", e)
                                 videoReady = false
+                                if (!isDisposed) onFinished?.invoke()
                             }
                         }
 
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                            try {
-                                playerRef?.release()
-                            } catch (_: Throwable) {
-                            }
-                            playerRef = null
+                            isDisposed = true
+                            releaseResources()
                             return true
                         }
                         override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
@@ -421,7 +456,7 @@ fun Mp4GiftTexturePlayer(
             }
         )
 
-        if (!videoReady) {
+        if (!videoReady && fallbackEmoji.isNotBlank()) {
             AnimatedGiftBurstFallback(
                 emoji = fallbackEmoji,
                 modifier = Modifier.fillMaxSize()

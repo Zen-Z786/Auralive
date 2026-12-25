@@ -315,11 +315,7 @@ object CloudflareR2Uploader {
                         RoomEmoji(
                             id = o.optString("id").ifBlank { o.optString("key") },
                             name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
-                            mediaType = if (typeRaw == "mp4" || typeRaw == "video") {
-                                EmojiMediaType.MP4
-                            } else {
-                                EmojiMediaType.SVGA
-                            },
+                            mediaType = resolveEmojiMediaType(typeRaw, url),
                             url = url
                         )
                     )

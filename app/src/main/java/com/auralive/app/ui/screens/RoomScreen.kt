@@ -363,7 +363,7 @@ fun RoomScreen(
     LaunchedEffect(showEmojiSheet) {
         if (showEmojiSheet) {
             withContext(Dispatchers.IO) {
-                RoomEmojiCatalog.mergeRemote(CloudflareR2Uploader.fetchEmojiCatalog())
+                RoomEmojiCatalog.mergeRemote(CloudflareR2Uploader.fetchEmojiCatalog(forceRefresh = true))
             }
         }
     }

@@ -37,6 +37,10 @@ object RoomEntryVideoPrefetcher {
             cleanPath.endsWith(".m4v") -> "m4v"
             cleanPath.endsWith(".webm") -> "webm"
             cleanPath.endsWith(".svga") -> "svga"
+            cleanPath.endsWith(".svg") -> "svg"
+            cleanPath.endsWith(".json") -> "json"
+            cleanPath.endsWith(".webp") -> "webp"
+            cleanPath.endsWith(".gif") -> "gif"
             else -> "media"
         }
         return "entry_${url.trim().hashCode()}.$ext"

@@ -98,6 +98,7 @@ dependencies {
     implementation libs.kotlinx.coroutines.android
     implementation libs.coil.compose
     implementation libs.coil.gif
+    implementation libs.coil.svg
     implementation 'com.github.yyued:SVGAPlayer-Android:2.6.1'
     implementation 'io.agora.rtc:voice-sdk:4.6.4'
     // Agora Signaling (RTM) 2.x for ephemeral entry & emoji events; lite variant avoids
