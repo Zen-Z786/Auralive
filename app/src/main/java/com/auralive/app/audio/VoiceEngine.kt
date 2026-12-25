@@ -100,6 +100,7 @@ interface VoiceEngine {
     val speakerLevels: StateFlow<Map<String, Float>>
     val isChannelJoined: StateFlow<Boolean>
     val lastVoiceError: StateFlow<String?>
+    val audioMixingCompletedToken: StateFlow<Long>
 
     fun joinChannel(
         channelName: String,
@@ -120,6 +121,7 @@ interface VoiceEngine {
     fun resumeAudioMixing()
     fun stopAudioMixing()
     fun setAudioMixingVolume(volumePercent: Int)
+    fun setRemoteUserAudioVolume(agoraUid: Int, volumePercent: Int)
     fun setVoicePlaybackVolume(volumePercent: Int)
 
     fun updateParticipantUidMap(
@@ -156,6 +158,9 @@ class AgoraVoiceEngine(
 
     private val _lastVoiceError = MutableStateFlow<String?>(null)
     override val lastVoiceError: StateFlow<String?> = _lastVoiceError.asStateFlow()
+
+    private val _audioMixingCompletedToken = MutableStateFlow(0L)
+    override val audioMixingCompletedToken: StateFlow<Long> = _audioMixingCompletedToken.asStateFlow()
 
     private val joinScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var joinGeneration = 0
@@ -235,6 +240,15 @@ class AgoraVoiceEngine(
                 val updated = _speakerLevels.value - mappedId
                 _speakerLevels.value = updated
                 _activeSpeakers.value = updated.keys
+            }
+        }
+
+        override fun onAudioMixingStateChanged(state: Int, reason: Int) {
+            if ((state == Constants.AUDIO_MIXING_STATE_STOPPED &&
+                    reason != Constants.AUDIO_MIXING_REASON_STOPPED_BY_USER) ||
+                state == Constants.AUDIO_MIXING_STATE_FAILED
+            ) {
+                _audioMixingCompletedToken.value = System.nanoTime()
             }
         }
     }
@@ -453,7 +467,12 @@ class AgoraVoiceEngine(
         return runCatching {
             engine.stopAudioMixing()
             // loopback=false publishes the mix to all channel users; cycle -1 = loop, 1 = once.
-            engine.startAudioMixing(filePath, false, if (loop) -1 else 1, 0) == 0
+            val started = engine.startAudioMixing(filePath, false, if (loop) -1 else 1, 0) == 0
+            if (started) {
+                // Keep published music gentle so voices remain clear over background music.
+                engine.adjustAudioMixingPublishVolume(36)
+            }
+            started
         }.getOrDefault(false)
     }
 
@@ -472,8 +491,16 @@ class AgoraVoiceEngine(
     override fun setAudioMixingVolume(volumePercent: Int) {
         val volume = volumePercent.coerceIn(0, 100)
         runCatching {
-            rtcEngine?.adjustAudioMixingVolume(volume)
-            rtcEngine?.adjustAudioMixingPublishVolume(volume)
+            // Playout only: local slider adjusts my own phone without changing anyone else's volume.
+            rtcEngine?.adjustAudioMixingPlayoutVolume(volume)
+        }
+    }
+
+    override fun setRemoteUserAudioVolume(agoraUid: Int, volumePercent: Int) {
+        if (agoraUid <= 0) return
+        val volume = volumePercent.coerceIn(0, 100)
+        runCatching {
+            rtcEngine?.adjustUserPlaybackSignalVolume(agoraUid, volume)
         }
     }
 

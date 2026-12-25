@@ -174,6 +174,18 @@ object CloudflareR2Uploader {
         }
     }
 
+    fun isValidWallpaperAsset(urlOrKey: String): Boolean {
+        val clean = urlOrKey.trim().lowercase()
+        if (clean.isEmpty()) return true
+        val forbiddenFolders = listOf(
+            "chat_bubble", "chat_buble", "bubble/", "bubbles/",
+            "frames/", "frame/", "entry/", "entries/",
+            "gift_patti", "patti/", "gifts/", "gift/"
+        )
+        if (forbiddenFolders.any { clean.contains(it) }) return false
+        return clean.startsWith("wallpapers/") || clean.contains("/wallpapers/")
+    }
+
     suspend fun fetchRoomWallpapers(
         workerUrl: String = DEFAULT_WORKER_URL
     ): List<RoomWallpaper> = withContext(Dispatchers.IO) {
@@ -191,20 +203,22 @@ object CloudflareR2Uploader {
                 buildList {
                     for (i in 0 until arr.length()) {
                         val o = arr.optJSONObject(i) ?: continue
+                        val key = o.optString("key")
                         val url = o.optString("url")
-                        if (url.isNotBlank()) {
+                        if (url.isNotBlank() && isValidWallpaperAsset(key.ifBlank { url })) {
                             val typeRaw = o.optString("mediaType", "")
                                 .ifBlank { if (isVideoWallpaperUrl(url)) "video" else "image" }
+                            val price = o.optInt("priceDiamonds", 0)
                             add(
                                 RoomWallpaper(
-                                    key = o.optString("key"),
+                                    key = key,
                                     name = o.optString("name", "Wallpaper ${i + 1}"),
                                     url = url,
                                     mediaType = typeRaw,
                                     size = o.optLong("size", 0L),
                                     fileName = o.optString("fileName"),
-                                    priceDiamonds = o.optInt("priceDiamonds", 0),
-                                    isPaid = o.optBoolean("isPaid", typeRaw == "video")
+                                    priceDiamonds = price,
+                                    isPaid = o.optBoolean("isPaid", typeRaw == "video" || price > 0)
                                 )
                             )
                         }

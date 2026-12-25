@@ -306,13 +306,60 @@ fun AuraNavGraph(
     }
 
     val signalingStatus by AuraSignalingManager.statusMessage.collectAsState()
+    val isSignalingConnected by AuraSignalingManager.isConnected.collectAsState()
     val processedGiftEventIds = remember { LinkedHashSet<String>() }
     val pendingGiftEventTrigger = remember { androidx.compose.runtime.mutableStateListOf<AuraSignalingManager.SignalEvent>() }
+    var lastStateSyncRoomId by remember { mutableStateOf("") }
+    var musicStartedByNumericUid by remember { mutableStateOf("") }
+    var listenerMusicVolume by remember { mutableStateOf(0.45f) }
+
+    fun publishMusicStateSignal(
+        roomId: String,
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        startedBy: String,
+        startedByUid: String,
+        startedByNumericUid: String,
+        volume: Float
+    ) {
+        if (roomId.isBlank()) return
+        val payload = JSONObject().apply {
+            put("roomId", roomId)
+            put("title", title)
+            put("artist", artist)
+            put("isPlaying", isPlaying)
+            put("startedBy", startedBy)
+            put("startedByUid", startedByUid)
+            put("startedByNumericUid", startedByNumericUid)
+            put("volume", volume.toDouble())
+        }
+        AuraSignalingManager.publish("music_state", payload, roomId)
+    }
+
+    fun publishWallpaperStateSignal(
+        roomId: String,
+        wallpaperUrl: String,
+        ownerUid: String,
+        ownerNetworkId: String
+    ) {
+        if (roomId.isBlank()) return
+        val mediaType = if (CloudflareR2Uploader.isVideoWallpaperUrl(wallpaperUrl)) "video" else "image"
+        val payload = JSONObject().apply {
+            put("roomId", roomId)
+            put("wallpaperUrl", wallpaperUrl)
+            put("mediaType", mediaType)
+            put("ownerUid", ownerUid)
+            put("ownerNetworkId", ownerNetworkId)
+        }
+        AuraSignalingManager.publish("wallpaper_state", payload, roomId)
+    }
 
     LaunchedEffect(Unit) {
         AuraSignalingManager.events.collect { event ->
             val session = roomController.session.value ?: return@collect
             if (event.payload.optString("roomId", session.room.id) != session.room.id) return@collect
+            val myAuthUid = AuthManager.currentAuthUid()
             when (event.type) {
                 "entry" -> {
                     val p = event.payload
@@ -348,6 +395,94 @@ fun AuraNavGraph(
                     }
                     pendingGiftEventTrigger.add(event)
                 }
+                "mic_state" -> {
+                    val alert = roomController.applySignalMicState(event.payload)
+                    if (!alert.isNullOrBlank()) {
+                        Toast.makeText(context, alert, Toast.LENGTH_LONG).show()
+                    }
+                }
+                "music_state" -> {
+                    val p = event.payload
+                    val starterNetId = p.optString("startedByUid")
+                    val starterNumUid = p.optString("startedByNumericUid")
+                    val title = p.optString("title")
+                    val artist = p.optString("artist")
+                    val isPlaying = p.optBoolean("isPlaying", false)
+                    val starterName = p.optString("startedBy")
+                    if (starterNetId != myAuthUid) {
+                        val prevTitle = session.room.activeMusicTitle
+                        if (title.isNotBlank() && isPlaying && musicPlayer.currentSong.value != null) {
+                            // Another user started a track: stop our own mixing immediately.
+                            voiceEngine.stopAudioMixing()
+                            musicPlayer.stopAndClear()
+                        }
+                        musicStartedByNumericUid = if (title.isNotBlank()) starterNumUid else ""
+                        roomController.updateRoomMusic(
+                            title = title,
+                            artist = artist,
+                            isPlaying = isPlaying,
+                            startedBy = starterName,
+                            startedByUid = starterNetId
+                        )
+                        if (title.isNotBlank() && title != prevTitle) {
+                            isMusicBarVisible = true
+                        }
+                        val remoteAudioUid = starterNumUid.toIntOrNull() ?: 0
+                        if (remoteAudioUid > 0 && title.isNotBlank()) {
+                            voiceEngine.setRemoteUserAudioVolume(
+                                remoteAudioUid,
+                                (listenerMusicVolume * 100).toInt()
+                            )
+                        }
+                    }
+                }
+                "wallpaper_state" -> {
+                    val p = event.payload
+                    val ownerNetId = p.optString("ownerNetworkId")
+                    val ownerNumUid = p.optString("ownerUid")
+                    val roomOwnerRaw = session.room.ownerId.removePrefix("owner_")
+                    val isAuthorizedOwner =
+                        (ownerNetId.isNotBlank() && (ownerNetId == session.room.ownerUid || ownerNetId == roomOwnerRaw)) ||
+                            (ownerNumUid.isNotBlank() && ownerNumUid == session.room.ownerUid)
+                    if (!isAuthorizedOwner) return@collect
+                    val newWallpaperUrl = p.optString("wallpaperUrl").trim()
+                    if (newWallpaperUrl.isNotBlank() && !CloudflareR2Uploader.isValidWallpaperAsset(newWallpaperUrl)) {
+                        return@collect
+                    }
+                    if (ownerNetId != myAuthUid) {
+                        roomController.updateRoomWallpaper(newWallpaperUrl)?.let { updated ->
+                            rooms = rooms.map { if (it.id == updated.id) updated else it }
+                        }
+                    }
+                }
+                "state_request" -> {
+                    val reqNet = event.payload.optString("requesterNetworkId")
+                    if (reqNet.isNotBlank() && reqNet == myAuthUid) return@collect
+                    roomController.publishMyMicStateIfSeated()
+                    val activeSong = musicPlayer.currentSong.value
+                    if (activeSong != null && session.seatNumberOf(RoomController.LOCAL_USER_ID) != null) {
+                        publishMusicStateSignal(
+                            roomId = session.room.id,
+                            title = activeSong.title,
+                            artist = activeSong.artist,
+                            isPlaying = musicPlayer.isPlaying.value,
+                            startedBy = currentProfile.name.ifBlank { "Host" },
+                            startedByUid = myAuthUid,
+                            startedByNumericUid = currentProfile.uid,
+                            volume = musicPlayer.volume.value
+                        )
+                    }
+                    if (session.roleOf(RoomController.LOCAL_USER_ID) == RoomRole.OWNER &&
+                        session.room.wallpaperUrl.isNotBlank()
+                    ) {
+                        publishWallpaperStateSignal(
+                            roomId = session.room.id,
+                            wallpaperUrl = session.room.wallpaperUrl,
+                            ownerUid = currentProfile.uid,
+                            ownerNetworkId = myAuthUid
+                        )
+                    }
+                }
             }
         }
     }
@@ -367,6 +502,27 @@ fun AuraNavGraph(
     val isMusicPlaying by musicPlayer.isPlaying.collectAsState()
     val musicVolume by musicPlayer.volume.collectAsState()
     val isLoadingSongs by musicPlayer.isLoadingSongs.collectAsState()
+    val audioMixingCompletedToken by voiceEngine.audioMixingCompletedToken.collectAsState()
+
+    LaunchedEffect(isSignalingConnected, activeRoomSession?.room?.id) {
+        val rid = activeRoomSession?.room?.id ?: return@LaunchedEffect
+        if (isSignalingConnected) {
+            if (lastStateSyncRoomId != rid) {
+                lastStateSyncRoomId = rid
+                AuraSignalingManager.publish(
+                    type = "state_request",
+                    payload = JSONObject().apply {
+                        put("roomId", rid)
+                        put("requesterUid", currentProfile.uid)
+                        put("requesterNetworkId", AuthManager.currentAuthUid())
+                    },
+                    roomId = rid
+                )
+            }
+        } else {
+            lastStateSyncRoomId = ""
+        }
+    }
 
     val homeGridState = rememberLazyGridState()
     val discoverListState = rememberLazyListState()
@@ -1126,6 +1282,29 @@ fun AuraNavGraph(
     var mixingSongId by remember { mutableStateOf<Long?>(null) }
     var mixingPaused by remember { mutableStateOf(false) }
 
+    LaunchedEffect(audioMixingCompletedToken) {
+        if (audioMixingCompletedToken == 0L) return@LaunchedEffect
+        val room = activeRoomSession?.room ?: return@LaunchedEffect
+        val myAuthUid = AuthManager.currentAuthUid()
+        if (currentSong != null || room.musicStartedByUid == myAuthUid) {
+            musicPlayer.stopAndClear()
+            voiceEngine.stopAudioMixing()
+            mixingSongId = null
+            mixingPaused = false
+            roomController.updateRoomMusic("", "", false, "", "")
+            publishMusicStateSignal(
+                roomId = room.id,
+                title = "",
+                artist = "",
+                isPlaying = false,
+                startedBy = "",
+                startedByUid = "",
+                startedByNumericUid = "",
+                volume = musicVolume
+            )
+        }
+    }
+
     LaunchedEffect(
         currentSong?.id,
         currentSong?.title,
@@ -1133,7 +1312,8 @@ fun AuraNavGraph(
         isMusicPlaying,
         activeRoomSession?.room?.id,
         activeRoomSession?.room?.musicStartedByUid,
-        activeRoomSession?.room?.isMusicActive
+        activeRoomSession?.room?.isMusicActive,
+        activeRoomSession?.seatNumberOf(RoomController.LOCAL_USER_ID)
     ) {
         val session = activeRoomSession
         if (session == null) {
@@ -1144,7 +1324,7 @@ fun AuraNavGraph(
         }
         val room = session.room
         val song = currentSong
-        val myAuthUid = com.auralive.app.auth.AuthManager.currentAuthUid()
+        val myAuthUid = AuthManager.currentAuthUid()
         val seated = session.seatNumberOf(RoomController.LOCAL_USER_ID) != null
 
         // Another user is playing room music: my device must not keep mixing anything.
@@ -1160,10 +1340,24 @@ fun AuraNavGraph(
         }
 
         if (song == null || !seated) {
+            val wasMixingOwned = mixingSongId != null || room.musicStartedByUid == myAuthUid
             if (song != null && !seated) musicPlayer.stopAndClear()
             voiceEngine.stopAudioMixing()
             mixingSongId = null
             mixingPaused = false
+            if (wasMixingOwned && room.activeMusicTitle.isNotBlank()) {
+                roomController.updateRoomMusic("", "", false, "", "")
+                publishMusicStateSignal(
+                    roomId = room.id,
+                    title = "",
+                    artist = "",
+                    isPlaying = false,
+                    startedBy = "",
+                    startedByUid = "",
+                    startedByNumericUid = "",
+                    volume = musicVolume
+                )
+            }
             return@LaunchedEffect
         }
 
@@ -1185,6 +1379,7 @@ fun AuraNavGraph(
         voiceEngine.setAudioMixingVolume((musicVolume * 100).toInt())
 
         val starter = currentProfile.name.ifBlank { "Host" }
+        musicStartedByNumericUid = currentProfile.uid
         roomController.updateRoomMusic(
             title = song.title,
             artist = song.artist,
@@ -1192,14 +1387,15 @@ fun AuraNavGraph(
             startedBy = starter,
             startedByUid = myAuthUid
         )
-        FirebaseRoomRepository.setRoomMusicState(
-            context = context,
+        publishMusicStateSignal(
             roomId = room.id,
             title = song.title,
             artist = song.artist,
             isPlaying = isMusicPlaying,
             startedBy = starter,
-            startedByUid = myAuthUid
+            startedByUid = myAuthUid,
+            startedByNumericUid = currentProfile.uid,
+            volume = musicVolume
         )
     }
 
@@ -1208,24 +1404,29 @@ fun AuraNavGraph(
             latestRoute == Screen.RoomSettings.route ||
             latestRoute == Screen.RoomEdit.route
         val closingRoomId = activeRoomSession?.room?.id
+        val myAuthUid = AuthManager.currentAuthUid()
         persistOwnedRoomModerationOnLeave(roomController.session.value)
-        if (closingRoomId != null && currentSong != null) {
-            coroutineScope.launch {
-                FirebaseRoomRepository.setRoomMusicState(
-                    context = context,
-                    roomId = closingRoomId,
-                    title = "",
-                    artist = "",
-                    isPlaying = false,
-                    startedBy = ""
-                )
-            }
+        if (closingRoomId != null &&
+            (currentSong != null || activeRoomSession?.room?.musicStartedByUid == myAuthUid)
+        ) {
+            publishMusicStateSignal(
+                roomId = closingRoomId,
+                title = "",
+                artist = "",
+                isPlaying = false,
+                startedBy = "",
+                startedByUid = "",
+                startedByNumericUid = "",
+                volume = musicVolume
+            )
         }
         val comboToSettle = activeGiftCombo
         activeGiftCombo = null
         settleActiveComboNow(comboToSettle)
         roomController.leaveRoom()
         AuraSignalingManager.disconnect()
+        lastStateSyncRoomId = ""
+        musicStartedByNumericUid = ""
         processedGiftEventIds.clear()
         musicPlayer.stopAndClear()
         isMusicBarVisible = true
@@ -2605,7 +2806,7 @@ fun AuraNavGraph(
                     currentSong = currentSong,
                     isMusicPlaying = isMusicPlaying,
                     isMusicBarVisible = isMusicBarVisible,
-                    musicVolume = musicVolume,
+                    musicVolume = if (currentSong != null) musicVolume else listenerMusicVolume,
                     onSeatClick = { seat ->
                         when (val result = roomController.tapSeat(seat.seatNumber)) {
                             SeatTapResult.None -> Unit
@@ -2709,9 +2910,16 @@ fun AuraNavGraph(
                         musicPlayer.playNext()
                     },
                     onHideMusicBar = { isMusicBarVisible = false },
+                    onRestoreMusicBar = { isMusicBarVisible = true },
                     onMusicVolumeChange = { vol ->
-                        musicPlayer.setVolume(vol)
-                        voiceEngine.setAudioMixingVolume((vol * 100).toInt())
+                        if (currentSong != null) {
+                            musicPlayer.setVolume(vol)
+                            voiceEngine.setAudioMixingVolume((vol * 100).toInt())
+                        } else {
+                            listenerMusicVolume = vol
+                            val remoteAudioUid = musicStartedByNumericUid.toIntOrNull() ?: 0
+                            voiceEngine.setRemoteUserAudioVolume(remoteAudioUid, (vol * 100).toInt())
+                        }
                     },
                     onVoiceVolumeChange = { vol ->
                         voiceEngine.setVoicePlaybackVolume((vol * 100).toInt())
@@ -2800,10 +3008,24 @@ fun AuraNavGraph(
                         }
                     },
                     onSelectWallpaper = { wallpaperUrl ->
-                        if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
+                        if (myRole == RoomRole.OWNER) {
+                            if (wallpaperUrl.isNotBlank() && !CloudflareR2Uploader.isValidWallpaperAsset(wallpaperUrl)) {
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Invalid wallpaper file", "अमान्य वॉलपेपर फ़ाइल"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                return@RoomScreen
+                            }
                             val updated = roomController.updateRoomWallpaper(wallpaperUrl)
                             if (updated != null) {
                                 rooms = rooms.map { if (it.id == updated.id) updated else it }
+                                publishWallpaperStateSignal(
+                                    roomId = updated.id,
+                                    wallpaperUrl = wallpaperUrl,
+                                    ownerUid = currentProfile.uid,
+                                    ownerNetworkId = AuthManager.currentAuthUid()
+                                )
                                 coroutineScope.launch {
                                     userPreferences.upsertSavedRoom(updated)
                                     FirebaseRoomRepository.setRoomWallpaper(
@@ -2825,8 +3047,8 @@ fun AuraNavGraph(
                             Toast.makeText(
                                 context,
                                 runtimeStr(
-                                    "Only Owner or Admin can change room wallpaper",
-                                    "केवल ओनर या एडमिन रूम वॉलपेपर बदल सकते हैं"
+                                    "Only Room Owner can change room wallpaper",
+                                    "केवल रूम ओनर वॉलपेपर बदल सकते हैं"
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -3375,17 +3597,22 @@ fun AuraNavGraph(
             onRemoveFromSeat = {
                 val msg = if (freshTarget.userId == RoomController.LOCAL_USER_ID) {
                     // Leaving the seat stops the music I was playing for the room.
+                    val wasPlaying = musicPlayer.currentSong.value != null ||
+                        activeRoomSession?.room?.musicStartedByUid == AuthManager.currentAuthUid()
                     musicPlayer.stopAndClear()
-                    activeRoomSession?.room?.id?.let { rid ->
-                        coroutineScope.launch {
-                            FirebaseRoomRepository.setRoomMusicState(
-                                context = context,
+                    voiceEngine.stopAudioMixing()
+                    if (wasPlaying) {
+                        roomController.updateRoomMusic("", "", false, "", "")
+                        activeRoomSession?.room?.id?.let { rid ->
+                            publishMusicStateSignal(
                                 roomId = rid,
                                 title = "",
                                 artist = "",
                                 isPlaying = false,
                                 startedBy = "",
-                                startedByUid = ""
+                                startedByUid = "",
+                                startedByNumericUid = "",
+                                volume = musicVolume
                             )
                         }
                     }
@@ -3698,24 +3925,26 @@ fun AuraNavGraph(
             },
             onStopSong = {
                 musicPlayer.stopAndClear()
+                voiceEngine.stopAudioMixing()
                 roomController.updateRoomMusic(
                     title = "",
                     artist = "",
                     isPlaying = false,
-                    startedBy = ""
+                    startedBy = "",
+                    startedByUid = ""
                 )
                 val rid = activeRoom?.id
                 if (rid != null) {
-                    coroutineScope.launch {
-                        FirebaseRoomRepository.setRoomMusicState(
-                            context = context,
-                            roomId = rid,
-                            title = "",
-                            artist = "",
-                            isPlaying = false,
-                            startedBy = ""
-                        )
-                    }
+                    publishMusicStateSignal(
+                        roomId = rid,
+                        title = "",
+                        artist = "",
+                        isPlaying = false,
+                        startedBy = "",
+                        startedByUid = "",
+                        startedByNumericUid = "",
+                        volume = musicVolume
+                    )
                 }
             },
             onRequestPermission = { audioPermissionLauncher.launch(audioPermission) },
@@ -3735,7 +3964,17 @@ fun AuraNavGraph(
                     ).show()
                 } else {
                     isMusicBarVisible = true
-                    // Ek time par ek hi gaana: naya lagte hi purana mixing band ho jata hai.
+                    val myAuthUid = AuthManager.currentAuthUid()
+                    val starter = currentProfile.name.ifBlank { "Host" }
+                    musicStartedByNumericUid = currentProfile.uid
+                    roomController.updateRoomMusic(
+                        title = song.title,
+                        artist = song.artist,
+                        isPlaying = true,
+                        startedBy = starter,
+                        startedByUid = myAuthUid
+                    )
+                    // Claim ownership immediately before LaunchedEffect so another user's track stops cleanly.
                     musicPlayer.playSong(song)
                 }
             },

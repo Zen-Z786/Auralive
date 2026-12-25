@@ -258,6 +258,7 @@ fun RoomScreen(
     onToggleMusicPlayPause: () -> Unit,
     onNextMusic: () -> Unit,
     onHideMusicBar: () -> Unit,
+    onRestoreMusicBar: () -> Unit = {},
     onMusicVolumeChange: (Float) -> Unit,
     onVoiceVolumeChange: (Float) -> Unit = {},
     onOpenRoomEdit: () -> Unit,
@@ -383,55 +384,67 @@ fun RoomScreen(
         )
     }
 
-    // Modular menu actions (4-column grid; easy to add more options later)
-    val menuActions = remember(room.id, currentLang) {
-        listOf(
-            RoomMenuAction(
-                id = "music",
-                label = if (currentLang == AppLanguage.HINDI) "संगीत" else "Music",
-                icon = Icons.Rounded.MusicNote,
-                onClick = {
-                    showBottomMenuSheet = false
-                    onOpenMusic()
-                }
-            ),
-            RoomMenuAction(
-                id = "setting",
-                label = if (currentLang == AppLanguage.HINDI) "सेटिंग" else "Settings",
-                icon = Icons.Rounded.Settings,
-                onClick = {
-                    showBottomMenuSheet = false
-                    onOpenSettings()
-                }
-            ),
-            RoomMenuAction(
-                id = "share",
-                label = if (currentLang == AppLanguage.HINDI) "शेयर" else "Share",
-                icon = Icons.Rounded.Share,
-                onClick = {
-                    showBottomMenuSheet = false
-                    shareRoom()
-                }
-            ),
-            RoomMenuAction(
-                id = "clear_chat",
-                label = if (currentLang == AppLanguage.HINDI) "चैट साफ" else "Clear Chat",
-                iconRes = R.drawable.ic_clear_chat,
-                onClick = {
-                    showBottomMenuSheet = false
-                    onClearRoomChat()
-                }
-            ),
-            RoomMenuAction(
-                id = "wallpaper",
-                label = if (currentLang == AppLanguage.HINDI) "वॉलपेपर" else "Wallpaper",
-                iconRes = R.drawable.ic_wallpaper,
-                onClick = {
-                    showBottomMenuSheet = false
-                    showWallpaperSheet = true
-                }
+    // Modular menu actions (4-column grid; Wallpaper restricted strictly to Room Owner)
+    val menuActions = remember(room.id, currentLang, myRole) {
+        buildList {
+            add(
+                RoomMenuAction(
+                    id = "music",
+                    label = if (currentLang == AppLanguage.HINDI) "संगीत" else "Music",
+                    icon = Icons.Rounded.MusicNote,
+                    onClick = {
+                        showBottomMenuSheet = false
+                        onOpenMusic()
+                    }
+                )
             )
-        )
+            add(
+                RoomMenuAction(
+                    id = "setting",
+                    label = if (currentLang == AppLanguage.HINDI) "सेटिंग" else "Settings",
+                    icon = Icons.Rounded.Settings,
+                    onClick = {
+                        showBottomMenuSheet = false
+                        onOpenSettings()
+                    }
+                )
+            )
+            add(
+                RoomMenuAction(
+                    id = "share",
+                    label = if (currentLang == AppLanguage.HINDI) "शेयर" else "Share",
+                    icon = Icons.Rounded.Share,
+                    onClick = {
+                        showBottomMenuSheet = false
+                        shareRoom()
+                    }
+                )
+            )
+            add(
+                RoomMenuAction(
+                    id = "clear_chat",
+                    label = if (currentLang == AppLanguage.HINDI) "चैट साफ" else "Clear Chat",
+                    iconRes = R.drawable.ic_clear_chat,
+                    onClick = {
+                        showBottomMenuSheet = false
+                        onClearRoomChat()
+                    }
+                )
+            )
+            if (myRole == RoomRole.OWNER) {
+                add(
+                    RoomMenuAction(
+                        id = "wallpaper",
+                        label = if (currentLang == AppLanguage.HINDI) "वॉलपेपर" else "Wallpaper",
+                        iconRes = R.drawable.ic_wallpaper,
+                        onClick = {
+                            showBottomMenuSheet = false
+                            showWallpaperSheet = true
+                        }
+                    )
+                )
+            }
+        }
     }
 
     Box(
@@ -665,7 +678,13 @@ fun RoomScreen(
                     Surface(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .clickable(onClick = onOpenMusic),
+                            .clickable {
+                                if (!isSeated && hasActiveMusic) {
+                                    onRestoreMusicBar()
+                                } else {
+                                    onOpenMusic()
+                                }
+                            },
                         shape = RoundedCornerShape(50),
                         color = GlassPillDark,
                         border = BorderStroke(
@@ -934,8 +953,19 @@ fun RoomScreen(
                 }
             }
 
-            // Mini Music Player Bar (X hides only the bar; music keeps playing until paused)
-            if (currentSong != null && isMusicBarVisible) {
+            // Mini Music Player Bar (visible to everyone in the room; X hides only locally)
+            val barTitle = currentSong?.title ?: room.activeMusicTitle
+            val barArtist = currentSong?.artist ?: room.activeMusicArtist
+            val isLocalMusicPlayer = currentSong != null
+            val barIsPlaying = if (isLocalMusicPlayer) isMusicPlaying else room.isMusicActive
+            val barStarterName = room.musicStartedBy.trim()
+            val barCleanArtist = barArtist.takeIf { it.isNotBlank() && it != "<unknown>" }.orEmpty()
+            val barSubtitle = when {
+                barStarterName.isNotBlank() && barCleanArtist.isNotBlank() -> "$barStarterName • $barCleanArtist"
+                barStarterName.isNotBlank() -> appStr("Played by $barStarterName", "$barStarterName चला रहे हैं")
+                else -> barCleanArtist
+            }
+            if (barTitle.isNotBlank() && isMusicBarVisible) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     color = colors.surface,
@@ -966,49 +996,53 @@ fun RoomScreen(
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = currentSong.title,
+                                    text = if (barIsPlaying) barTitle else "$barTitle (Paused)",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = colors.textPrimary,
                                     maxLines = 1,
                                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
                                 )
-                                Text(
-                                    text = currentSong.artist,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                if (barSubtitle.isNotBlank()) {
+                                    Text(
+                                        text = barSubtitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            IconButton(
-                                onClick = onPreviousMusic,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = appStr("Previous Track", "पिछला गाना"),
-                                    tint = colors.textPrimary
-                                )
-                            }
-                            IconButton(
-                                onClick = onToggleMusicPlayPause,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
-                                    tint = colors.accentPink
-                                )
-                            }
-                            IconButton(
-                                onClick = onNextMusic,
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = appStr("Next Track", "अगला गाना"),
-                                    tint = colors.textPrimary
-                                )
+                            if (isLocalMusicPlayer) {
+                                IconButton(
+                                    onClick = onPreviousMusic,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = appStr("Previous Track", "पिछला गाना"),
+                                        tint = colors.textPrimary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onToggleMusicPlayPause,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isMusicPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
+                                        tint = colors.accentPink
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onNextMusic,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = appStr("Next Track", "अगला गाना"),
+                                        tint = colors.textPrimary
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = onHideMusicBar,
@@ -2246,12 +2280,15 @@ private fun RoomMicSeatItem(
     val micBadgeSize = if (compactMode) 20.dp else 24.dp
     val micIconSize = if (compactMode) 13.dp else 16.dp
 
-    // Hold mic badge for ~0.5s after speaking stops, independently per seat
+    // Hold mic badge for ~0.5s after speaking stops, but clear immediately if mic is muted/off
+    val micActuallyOn = occupant != null && occupant.isMicOn && !occupant.isMutedByMod
     var showMicBadge by remember(seat.seatNumber, occupant?.userId) {
-        mutableStateOf(isSpeaking)
+        mutableStateOf(isSpeaking && micActuallyOn)
     }
-    LaunchedEffect(isSpeaking, occupant?.userId) {
-        if (isSpeaking && occupant != null) {
+    LaunchedEffect(isSpeaking, micActuallyOn, occupant?.userId) {
+        if (!micActuallyOn) {
+            showMicBadge = false
+        } else if (isSpeaking) {
             showMicBadge = true
         } else if (showMicBadge) {
             delay(500)
@@ -2930,6 +2967,7 @@ private fun RoomWallpaperSheet(
     LaunchedEffect(reloadTick) {
         isLoading = true
         wallpapers = CloudflareR2Uploader.fetchRoomWallpapers()
+            .filter { CloudflareR2Uploader.isValidWallpaperAsset(it.key.ifBlank { it.url }) }
         isLoading = false
     }
 
@@ -3408,7 +3446,7 @@ private fun WallpaperOptionCard(
     ) {
         previewContent()
 
-        if (isVideo) {
+        if (isVideo || badgeLabel != null || priceDiamonds > 0) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)

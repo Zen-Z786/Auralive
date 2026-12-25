@@ -318,15 +318,16 @@ async function handleListWallpapers(env, url) {
       .replace(/[_-]+/g, " ")
       .trim() || "Wallpaper";
     const listedPrice = priceMatch ? parseInt(priceMatch[2], 10) : NaN;
+    const finalPrice = Number.isFinite(listedPrice) ? listedPrice : (isVideo ? 400 : 0);
     items.push({
       key,
       category: "wallpaper",
       folder: "wallpapers",
       name: cleanTitle,
       fileName: baseName,
-      // Video wallpapers are paid: price comes from the trailing number in the file name, default 400.
-      priceDiamonds: isVideo ? (Number.isFinite(listedPrice) ? listedPrice : 400) : 0,
-      isPaid: isVideo,
+      // Price comes from the trailing number in the filename; videos default to 400 diamonds.
+      priceDiamonds: finalPrice,
+      isPaid: finalPrice > 0,
       mediaType: isVideo ? "video" : "image",
       size: obj.size || 0,
       uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
