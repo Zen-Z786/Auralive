@@ -130,6 +130,7 @@ interface VoiceEngine {
         micOnByParticipantId: Map<String, Boolean> = emptyMap()
     )
     fun muteRemoteUser(agoraUid: Int, muted: Boolean)
+    fun prewarm() = Unit
     fun destroy()
 }
 
@@ -173,6 +174,9 @@ class AgoraVoiceEngine(
 
     @Volatile
     private var isDestroyed = false
+
+    @Volatile
+    private var appliedSpeakerphone: Boolean? = null
 
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
@@ -223,8 +227,12 @@ class AgoraVoiceEngine(
             tokenRetryCount = 0
             _isChannelJoined.value = true
             _lastVoiceError.value = null
-            runCatching {
-                rtcEngine?.setEnableSpeakerphone(_isSpeakerOn.value)
+            val desiredSpeaker = _isSpeakerOn.value
+            if (appliedSpeakerphone != desiredSpeaker) {
+                runCatching {
+                    rtcEngine?.setEnableSpeakerphone(desiredSpeaker)
+                    appliedSpeakerphone = desiredSpeaker
+                }
             }
         }
 
@@ -259,7 +267,15 @@ class AgoraVoiceEngine(
         }
     }
 
-    private fun ensureEngine(): RtcEngine? {
+    override fun prewarm() {
+        if (isDestroyed || rtcEngine != null) return
+        rtcLifecycleScope.launch {
+            if (!isDestroyed) ensureEngine()
+        }
+    }
+
+    private fun ensureEngine(): RtcEngine? = synchronized(this) {
+        if (isDestroyed) return null
         rtcEngine?.let { return it }
         return try {
             val config = RtcEngineConfig().apply {
@@ -273,7 +289,9 @@ class AgoraVoiceEngine(
                 setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
                 setAudioProfile(Constants.AUDIO_PROFILE_DEFAULT, Constants.AUDIO_SCENARIO_CHATROOM)
                 setDefaultAudioRoutetoSpeakerphone(true)
+                runCatching { setParameters("{\"che.audio.keep.audiosession\":true}") }
                 enableAudioVolumeIndication(200, 3, true)
+                appliedSpeakerphone = null
                 rtcEngine = this
             }
         } catch (_: Throwable) {
@@ -349,7 +367,6 @@ class AgoraVoiceEngine(
                 engine.setClientRole(role)
                 engine.muteLocalAudioStream(!publishMic)
                 engine.muteAllRemoteAudioStreams(false)
-                engine.setEnableSpeakerphone(true)
 
                 val options = ChannelMediaOptions().apply {
                     channelProfile = Constants.CHANNEL_PROFILE_LIVE_BROADCASTING
@@ -389,6 +406,7 @@ class AgoraVoiceEngine(
         activeChannelName = ""
         activeUid = 0
         tokenRetryCount = 0
+        appliedSpeakerphone = null
         uidMap = emptyMap()
         _isChannelJoined.value = false
         _lastVoiceError.value = null
@@ -466,8 +484,9 @@ class AgoraVoiceEngine(
         val engine = rtcEngine ?: return
         runCatching {
             engine.muteAllRemoteAudioStreams(!enabled)
-            if (enabled) {
+            if (enabled && appliedSpeakerphone != true) {
                 engine.setEnableSpeakerphone(true)
+                appliedSpeakerphone = true
             }
         }
     }
@@ -542,6 +561,7 @@ class AgoraVoiceEngine(
         joinScope.coroutineContext.cancelChildren()
         val engine = rtcEngine
         rtcEngine = null
+        appliedSpeakerphone = null
         isInChannel = false
         isBroadcaster = false
         activeChannelName = ""

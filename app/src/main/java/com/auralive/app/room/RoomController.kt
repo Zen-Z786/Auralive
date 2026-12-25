@@ -235,9 +235,6 @@ class RoomController(
             initialBroadcaster = isLocalOwner,
             initialMicOn = false
         )
-        if (isLocalOwner) {
-            voiceEngine.setMicEnabled(false)
-        }
         syncVoiceSpeakers(newState)
 
         if (appContext != null) {

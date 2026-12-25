@@ -1079,6 +1079,7 @@ fun AuraNavGraph(
             rankedFamilies = emptyList()
             return@LaunchedEffect
         }
+        voiceEngine.prewarm()
         // Recover and commit any interrupted gift combo before pulling authoritative Firestore snapshot.
         flushAllPendingGiftSettlements()
         val fbUser = FirebaseRoomRepository.ensureOrFetchFirestoreUser(

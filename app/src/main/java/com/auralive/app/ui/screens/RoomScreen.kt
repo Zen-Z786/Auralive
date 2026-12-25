@@ -1,11 +1,16 @@
 package com.auralive.app.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.view.Surface
 import android.view.TextureView
 import android.widget.Toast
@@ -3248,9 +3253,75 @@ fun RoomVideoWallpaperBackdrop(
         }
 
         key(cleanUrl) {
+            val context = androidx.compose.ui.platform.LocalContext.current
             var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
             var activeSurface by remember { mutableStateOf<Surface?>(null) }
+            var audioFocusRequestRef by remember { mutableStateOf<AudioFocusRequest?>(null) }
+            var legacyFocusListenerRef by remember { mutableStateOf<AudioManager.OnAudioFocusChangeListener?>(null) }
             var isDisposed by remember { mutableStateOf(false) }
+
+            fun resolveEntryAudioAttributes(ctx: Context): AudioAttributes {
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val inVoiceRoute = am != null &&
+                    (am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_IN_CALL) &&
+                    am.isSpeakerphoneOn
+                return AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .setUsage(
+                        if (inVoiceRoute) {
+                            AudioAttributes.USAGE_VOICE_COMMUNICATION
+                        } else {
+                            AudioAttributes.USAGE_MEDIA
+                        }
+                    )
+                    .build()
+            }
+
+            fun requestAudioFocusIfNeeded(ctx: Context, attrs: AudioAttributes) {
+                if (!withAudio) return
+                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                val listener = AudioManager.OnAudioFocusChangeListener { change ->
+                    // Ignore transient/duck focus loss from Agora route changes so entry audio does not cut out.
+                    if (change == AudioManager.AUDIOFOCUS_GAIN || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                        runCatching { playerRef?.setVolume(1f, 1f) }
+                    }
+                }
+                legacyFocusListenerRef = listener
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                        .setAudioAttributes(attrs)
+                        .setAcceptsDelayedFocusGain(false)
+                        .setWillPauseWhenDucked(false)
+                        .setOnAudioFocusChangeListener(listener)
+                        .build()
+                    audioFocusRequestRef = req
+                    runCatching { am.requestAudioFocus(req) }
+                } else {
+                    @Suppress("DEPRECATION")
+                    runCatching {
+                        am.requestAudioFocus(
+                            listener,
+                            AudioManager.STREAM_MUSIC,
+                            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                        )
+                    }
+                }
+            }
+
+            fun abandonAudioFocusIfHeld() {
+                if (!withAudio) return
+                val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+                val req = audioFocusRequestRef
+                val listener = legacyFocusListenerRef
+                audioFocusRequestRef = null
+                legacyFocusListenerRef = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && req != null) {
+                    runCatching { am.abandonAudioFocusRequest(req) }
+                } else if (listener != null) {
+                    @Suppress("DEPRECATION")
+                    runCatching { am.abandonAudioFocus(listener) }
+                }
+            }
 
             fun releasePlayerAndSurfaceAsync() {
                 val mp = playerRef
@@ -3258,6 +3329,7 @@ fun RoomVideoWallpaperBackdrop(
                 playerRef = null
                 activeSurface = null
                 isVideoReady = false
+                abandonAudioFocusIfHeld()
                 if (mp == null && surface == null) return
                 videoReleaseScope.launch {
                     try {
@@ -3315,12 +3387,9 @@ fun RoomVideoWallpaperBackdrop(
                                     mp.setSurface(surface)
                                     mp.isLooping = !withAudio
                                     if (withAudio) {
-                                        mp.setAudioAttributes(
-                                            android.media.AudioAttributes.Builder()
-                                                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE)
-                                                .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-                                                .build()
-                                        )
+                                        val audioAttrs = resolveEntryAudioAttributes(ctx)
+                                        mp.setAudioAttributes(audioAttrs)
+                                        requestAudioFocusIfNeeded(ctx, audioAttrs)
                                     }
                                     if (cleanUrl.startsWith("/")) {
                                         mp.setDataSource(cleanUrl)
@@ -3341,7 +3410,18 @@ fun RoomVideoWallpaperBackdrop(
                                             }
                                             return@setOnPreparedListener
                                         }
-                                        if (!withAudio) readyMp.setVolume(0f, 0f)
+                                        if (!withAudio) {
+                                            readyMp.setVolume(0f, 0f)
+                                            runCatching {
+                                                readyMp.trackInfo.forEachIndexed { idx, info ->
+                                                    if (info.trackType == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_AUDIO) {
+                                                        readyMp.deselectTrack(idx)
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            readyMp.setVolume(1f, 1f)
+                                        }
                                         videoWidth = readyMp.videoWidth
                                         videoHeight = readyMp.videoHeight
                                         applyCenterCrop(width, height)
@@ -3350,10 +3430,12 @@ fun RoomVideoWallpaperBackdrop(
                                     }
                                     mp.setOnCompletionListener {
                                         isVideoReady = false
+                                        abandonAudioFocusIfHeld()
                                         if (!isDisposed) onFinished?.invoke()
                                     }
                                     mp.setOnErrorListener { _, what, extra ->
                                         isVideoReady = false
+                                        abandonAudioFocusIfHeld()
                                         if (!isDisposed) onError?.invoke("MediaPlayer error what=$what extra=$extra")
                                         true
                                     }
