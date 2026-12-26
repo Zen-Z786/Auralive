@@ -687,6 +687,7 @@ fun RoomScreen(
                 ) {
                     Surface(
                         modifier = Modifier
+                            .width(126.dp)
                             .clip(RoundedCornerShape(50))
                             .clickable {
                                 if (hasActiveMusic && (!isSeated || currentSong == null)) {
@@ -702,38 +703,39 @@ fun RoomScreen(
                             if (hasActiveMusic && isPlayingNow) colors.accentPink.copy(alpha = 0.7f) else GlassBorderSubtle
                         )
                     ) {
-                        if (hasActiveMusic) {
-                            Row(
-                                modifier = Modifier
-                                    .widthIn(max = 210.dp)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MusicNote,
-                                    contentDescription = "Music Window",
-                                    tint = if (isPlayingNow) SeatGoldSofa else colors.accentPink,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(5.dp))
-                                Text(
-                                    text = if (isPlayingNow) slidingMusicLabel else "$slidingMusicLabel (Paused)",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                                )
-                            }
-                        } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MusicNote,
+                                contentDescription = "Music Window",
+                                tint = if (hasActiveMusic && isPlayingNow) {
+                                    SeatGoldSofa
+                                } else if (hasActiveMusic) {
+                                    colors.accentPink
+                                } else {
+                                    Color.White.copy(alpha = 0.86f)
+                                },
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = "${room.emoji} ${room.category} • ${room.seatCount} Seats",
-                                color = Color.White.copy(alpha = 0.86f),
+                                text = when {
+                                    hasActiveMusic && isPlayingNow -> slidingMusicLabel
+                                    hasActiveMusic -> "$slidingMusicLabel (Paused)"
+                                    else -> appStr("Music", "संगीत")
+                                },
+                                color = Color.White,
                                 fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium,
+                                fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                softWrap = false,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .basicMarquee(iterations = Int.MAX_VALUE)
                             )
                         }
                     }
@@ -1170,15 +1172,25 @@ fun RoomScreen(
                             isActive = isSpeakerOn,
                             onClick = onToggleSpeaker
                         )
-                        // Emoji appears only for seated users; audience never sees it.
-                        if (isSeated) {
-                            RoomControlIconButton(
-                                icon = Icons.Rounded.EmojiEmotions,
-                                label = "Emoji",
-                                isActive = showEmojiSheet,
-                                onClick = { showEmojiSheet = true }
-                            )
-                        }
+                        RoomControlIconButton(
+                            icon = Icons.Rounded.EmojiEmotions,
+                            label = "Emoji",
+                            isActive = showEmojiSheet,
+                            onClick = {
+                                if (isSeated) {
+                                    showEmojiSheet = true
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        appStr(
+                                            "Only seated users can play emoji",
+                                            "सिर्फ सीट पर बैठे यूज़र ही इमोजी चला सकते हैं"
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        )
                         Box(
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val pos = coords.positionInRoot()
