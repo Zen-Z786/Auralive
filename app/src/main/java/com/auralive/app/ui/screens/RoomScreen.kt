@@ -172,6 +172,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import coil.size.Scale
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
@@ -204,6 +209,7 @@ import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.RoomEmojiSheet
 import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
+import com.auralive.app.ui.components.SvgaFrameView
 import com.auralive.app.ui.components.SvgaStaticIcon
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -2800,89 +2806,135 @@ private fun RoomChatRow(
         val bubbleColors = bubbleItem?.colorHexList?.map { Color(it) }
         val bubbleAsset = bubbleItem?.frameAssetName?.trim().orEmpty()
         val hasRemoteBubble = bubbleAsset.startsWith("http://", true) || bubbleAsset.startsWith("https://", true)
-        val borderBrush = if (!bubbleColors.isNullOrEmpty()) {
-            Brush.horizontalGradient(bubbleColors)
-        } else {
-            Brush.linearGradient(listOf(GlassBorderSubtle, GlassBorderSubtle))
+        val isStartsWithMention = message.text.startsWith("@")
+        val mentionRegex = Regex("@([A-Za-z0-9_.]+)")
+        val annotatedMessage = buildAnnotatedString {
+            if (!isStartsWithMention) {
+                withStyle(
+                    SpanStyle(
+                        color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8),
+                        fontWeight = FontWeight.Bold
+                    )
+                ) {
+                    append("${message.senderName}: ")
+                }
+            }
+            var cursor = 0
+            for (match in mentionRegex.findAll(message.text)) {
+                if (match.range.first > cursor) {
+                    append(message.text.substring(cursor, match.range.first))
+                }
+                val handle = match.groupValues[1]
+                pushStringAnnotation(tag = "MENTION", annotation = handle)
+                withStyle(
+                    SpanStyle(
+                        color = Color(0xFF38BDF8),
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                ) {
+                    append(match.value)
+                }
+                pop()
+                cursor = match.range.last + 1
+            }
+            if (cursor < message.text.length) {
+                append(message.text.substring(cursor))
+            }
         }
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (bubbleColors != null) Color.Transparent else GlassPillDark,
-            border = BorderStroke(0.8.dp, borderBrush)
-        ) {
-            Box {
-                if (hasRemoteBubble) {
-                    AsyncImage(
-                        model = bubbleAsset,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
+        val chatTextBlock: @Composable (Modifier) -> Unit = { boxMod ->
+            Box(
+                modifier = boxMod,
+                contentAlignment = Alignment.CenterStart
+            ) {
+                ClickableText(
+                    text = annotatedMessage,
+                    style = TextStyle(
+                        color = Color.White,
+                        fontSize = MaterialTheme.typography.bodyMedium.fontSize,
+                        fontWeight = MaterialTheme.typography.bodyMedium.fontWeight,
+                        lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
+                    ),
+                    onClick = { offset ->
+                        annotatedMessage.getStringAnnotations("MENTION", offset, offset)
+                            .firstOrNull()?.let { annotation ->
+                                participants.firstOrNull {
+                                    it.username.equals(annotation.item, ignoreCase = true)
+                                }?.let(onOpenMentionedUser)
+                            }
+                    }
+                )
+            }
+        }
+
+        if (hasRemoteBubble) {
+            val context = LocalContext.current
+            val cleanBubbleUrl = bubbleAsset.substringBefore('?').substringBefore('#').lowercase()
+            val isSvgaBubble = cleanBubbleUrl.endsWith(".svga")
+            val isSvgBubble = cleanBubbleUrl.endsWith(".svg")
+            Box(
+                modifier = Modifier.widthIn(min = 104.dp, max = 296.dp)
+            ) {
+                if (isSvgaBubble) {
+                    SvgaFrameView(
+                        svgaSource = bubbleAsset,
+                        scaleType = android.widget.ImageView.ScaleType.FIT_XY,
                         modifier = Modifier.matchParentSize()
                     )
-                } else if (bubbleColors != null && bubbleColors.size >= 2) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    bubbleColors.map { it.copy(alpha = 0.45f) }
-                                )
-                            )
+                } else {
+                    val bubbleRequest = remember(context, bubbleAsset, isSvgBubble) {
+                        ImageRequest.Builder(context)
+                            .data(bubbleAsset)
+                            .apply {
+                                if (isSvgBubble) {
+                                    decoderFactory(SvgDecoder.Factory())
+                                    scale(Scale.FILL)
+                                } else {
+                                    decoderFactory(
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                            ImageDecoderDecoder.Factory()
+                                        } else {
+                                            GifDecoder.Factory()
+                                        }
+                                    )
+                                }
+                            }
+                            .crossfade(false)
+                            .build()
+                    }
+                    AsyncImage(
+                        model = bubbleRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.matchParentSize()
                     )
                 }
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    val isStartsWithMention = message.text.startsWith("@")
-                    if (!isStartsWithMention) {
-                        Text(
-                            text = "${message.senderName}: ",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = if (message.isFromMe) SeatGreenRing else Color(0xFF38BDF8)
+                chatTextBlock(Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+            }
+        } else {
+            val borderBrush = if (!bubbleColors.isNullOrEmpty()) {
+                Brush.horizontalGradient(bubbleColors)
+            } else {
+                Brush.linearGradient(listOf(GlassBorderSubtle, GlassBorderSubtle))
+            }
+            Surface(
+                modifier = Modifier.widthIn(max = 296.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = if (bubbleColors != null) Color.Transparent else GlassPillDark,
+                border = BorderStroke(0.8.dp, borderBrush)
+            ) {
+                Box {
+                    if (bubbleColors != null && bubbleColors.size >= 2) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        bubbleColors.map { it.copy(alpha = 0.45f) }
+                                    )
+                                )
                         )
                     }
-                    val mentionRegex = Regex("@([A-Za-z0-9_.]+)")
-                    val annotatedBody = buildAnnotatedString {
-                        var cursor = 0
-                        for (match in mentionRegex.findAll(message.text)) {
-                            if (match.range.first > cursor) {
-                                append(message.text.substring(cursor, match.range.first))
-                            }
-                            val handle = match.groupValues[1]
-                            pushStringAnnotation(tag = "MENTION", annotation = handle)
-                            withStyle(
-                                SpanStyle(
-                                    color = Color(0xFF38BDF8),
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                            ) {
-                                append(match.value)
-                            }
-                            pop()
-                            cursor = match.range.last + 1
-                        }
-                        if (cursor < message.text.length) {
-                            append(message.text.substring(cursor))
-                        }
-                    }
-                    ClickableText(
-                        text = annotatedBody,
-                        style = TextStyle(
-                            color = Color.White,
-                            fontSize = MaterialTheme.typography.bodyMedium.fontSize,
-                            fontWeight = MaterialTheme.typography.bodyMedium.fontWeight,
-                            lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
-                        ),
-                        onClick = { offset ->
-                            annotatedBody.getStringAnnotations("MENTION", offset, offset)
-                                .firstOrNull()?.let { annotation ->
-                                    participants.firstOrNull {
-                                        it.username.equals(annotation.item, ignoreCase = true)
-                                    }?.let(onOpenMentionedUser)
-                                }
-                        }
-                    )
+                    chatTextBlock(Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
         }

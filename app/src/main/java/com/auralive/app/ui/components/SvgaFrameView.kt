@@ -191,6 +191,7 @@ fun SvgaFrameView(
     svgaSource: String?,
     modifier: Modifier = Modifier,
     loops: Int = 0,
+    scaleType: ImageView.ScaleType = ImageView.ScaleType.FIT_CENTER,
     onFinished: (() -> Unit)? = null,
     onError: ((failedSource: String) -> Unit)? = null
 ) {
@@ -341,7 +342,7 @@ fun SvgaFrameView(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    this.scaleType = scaleType
                     this.loops = loops
                     clearsAfterStop = false
                     clearsAfterDetached = false

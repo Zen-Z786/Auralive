@@ -65,6 +65,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
+import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -383,6 +384,7 @@ private object AuraFrameImageLoader {
                     } else {
                         add(GifDecoder.Factory())
                     }
+                    add(SvgDecoder.Factory())
                 }
                 .build()
                 .also { instance = it }
@@ -760,8 +762,10 @@ fun ShopItemVisualPreview(
                 if (asset.isNotEmpty() && asset.endsWith(".svga", ignoreCase = true)) {
                     SvgaFrameView(svgaSource = asset, modifier = Modifier.size(92.dp))
                 } else if (asset.startsWith("http://", true) || asset.startsWith("https://", true)) {
+                    val context = LocalContext.current
                     AsyncImage(
                         model = asset,
+                        imageLoader = remember(context) { AuraFrameImageLoader.get(context) },
                         contentDescription = previewLabel,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(92.dp)
