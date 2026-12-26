@@ -182,7 +182,28 @@ object FirebaseRoomRepository {
     @Volatile
     private var isDebuggableBuild: Boolean = false
 
+    @Volatile
+    private var appContextRef: Context? = null
+
+    private const val PREFS_DEDUPE = "aura_firestore_dedupe_cache"
+    private val auraWriteTotal = java.util.concurrent.atomic.AtomicInteger(0)
+    private val auraWriteByAction = java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>()
+
+    private fun dedupePrefs(context: Context? = appContextRef) =
+        (context?.applicationContext ?: context ?: appContextRef)
+            ?.getSharedPreferences(PREFS_DEDUPE, Context.MODE_PRIVATE)
+
+    private fun stableMapHash(map: Map<String, Any>): Int {
+        var h = 17
+        map.entries.sortedBy { it.key }.forEach { (k, v) ->
+            h = 31 * h + k.hashCode()
+            h = 31 * h + v.toString().hashCode()
+        }
+        return h
+    }
+
     private fun getFirestore(context: Context): FirebaseFirestore? {
+        appContextRef = context.applicationContext ?: context
         if (!AuthManager.isFirebaseConfigured(context)) return null
         isDebuggableBuild = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         return try {
@@ -294,8 +315,12 @@ object FirebaseRoomRepository {
      * with sequential UID (1001, 1002, 1003...) via Firestore `counters/userCounter` transaction.
      * Existing UID, country, coin, diamond, and myRoomId are never overwritten on re-login.
      */
-    private fun logWrite(caller: String, docPath: String) {
+    private fun logWrite(caller: String, docPath: String, writeCount: Int = 1) {
         if (!isDebuggableBuild) return
+        val actionTotal = auraWriteByAction
+            .getOrPut(caller) { java.util.concurrent.atomic.AtomicInteger(0) }
+            .addAndGet(writeCount)
+        val sessionTotal = auraWriteTotal.addAndGet(writeCount)
         val stack = Throwable().stackTrace
             .asSequence()
             .filter { frame ->
@@ -304,6 +329,10 @@ object FirebaseRoomRepository {
             }
             .take(5)
             .joinToString(" <- ") { "${it.fileName}:${it.lineNumber}#${it.methodName}" }
+        android.util.Log.d(
+            "AURA_WRITE",
+            "action=$caller +$writeCount actionTotal=$actionTotal sessionTotal=$sessionTotal docPath=$docPath"
+        )
         android.util.Log.d("FirestoreWrite", "Caller: $caller docPath: $docPath stack=[$stack]")
     }
 
@@ -315,8 +344,8 @@ object FirebaseRoomRepository {
     private var cachedUserProfile: FirebaseUserProfile? = null
     private val syncedBackpackByUid = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
     private val lastUserProfilePayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
-    private val lastRankProfilePayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
-    private val lastEconomyPayloadByUid = java.util.concurrent.ConcurrentHashMap<String, Map<String, Any>>()
+    private val lastRankProfilePayloadHashByUid = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val lastEconomyPayloadHashByUid = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val lastRoomPayloadHashByRoom = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val lastModerationHashByRoom = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val lastBlockedIdsByRoom = java.util.concurrent.ConcurrentHashMap<String, Set<String>>()
@@ -324,13 +353,68 @@ object FirebaseRoomRepository {
     private val lastRoomLiveStateByRoom = java.util.concurrent.ConcurrentHashMap<String, Pair<Boolean, Int>>()
     private val lastSeatWriteByKey = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
+    private fun getSyncedBackpackCached(context: Context, authUid: String): Set<String> {
+        syncedBackpackByUid[authUid]?.let { return it }
+        val stored = dedupePrefs(context)?.getStringSet("backpack_$authUid", null)?.toSet().orEmpty()
+        if (stored.isNotEmpty()) syncedBackpackByUid[authUid] = stored
+        return stored
+    }
+
+    private fun saveSyncedBackpackCached(context: Context, authUid: String, items: Set<String>) {
+        syncedBackpackByUid[authUid] = items
+        dedupePrefs(context)?.edit()?.putStringSet("backpack_$authUid", items)?.apply()
+    }
+
+    private fun getIntHashCached(
+        cache: java.util.concurrent.ConcurrentHashMap<String, Int>,
+        prefKey: String,
+        mapKey: String,
+        context: Context
+    ): Int? {
+        cache[mapKey]?.let { return it }
+        val prefs = dedupePrefs(context) ?: return null
+        if (!prefs.contains(prefKey)) return null
+        val value = prefs.getInt(prefKey, 0)
+        cache[mapKey] = value
+        return value
+    }
+
+    private fun putIntHashCached(
+        cache: java.util.concurrent.ConcurrentHashMap<String, Int>,
+        prefKey: String,
+        mapKey: String,
+        hash: Int,
+        context: Context
+    ) {
+        cache[mapKey] = hash
+        dedupePrefs(context)?.edit()?.putInt(prefKey, hash)?.apply()
+    }
+
+    private fun getMemberSnapshotCached(context: Context, roomId: String): Map<String, String> {
+        lastMemberSnapshotByRoom[roomId]?.let { return it }
+        val raw = dedupePrefs(context)?.getString("members_$roomId", null) ?: return emptyMap()
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            buildMap<String, String> {
+                obj.keys().forEach { k -> put(k, obj.optString(k)) }
+            }.also { lastMemberSnapshotByRoom[roomId] = it }
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun saveMemberSnapshotCached(context: Context, roomId: String, map: Map<String, String>) {
+        lastMemberSnapshotByRoom[roomId] = map
+        val obj = org.json.JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        dedupePrefs(context)?.edit()?.putString("members_$roomId", obj.toString())?.apply()
+    }
+
     fun clearCachedUserProfile() {
         cachedUserForAuthUid = ""
         cachedUserProfile = null
         syncedBackpackByUid.clear()
         lastUserProfilePayloadByUid.clear()
-        lastRankProfilePayloadByUid.clear()
-        lastEconomyPayloadByUid.clear()
+        lastRankProfilePayloadHashByUid.clear()
+        lastEconomyPayloadHashByUid.clear()
         lastEconomySync.clear()
         lastRoomPayloadHashByRoom.clear()
         lastModerationHashByRoom.clear()
@@ -338,6 +422,9 @@ object FirebaseRoomRepository {
         lastMemberSnapshotByRoom.clear()
         lastRoomLiveStateByRoom.clear()
         lastSeatWriteByKey.clear()
+        auraWriteTotal.set(0)
+        auraWriteByAction.clear()
+        dedupePrefs()?.edit()?.clear()?.apply()
     }
 
     suspend fun ensureOrFetchFirestoreUser(
@@ -511,7 +598,7 @@ object FirebaseRoomRepository {
             QuotaGuard.recordSuccess()
             cachedUserForAuthUid = authUid
             cachedUserProfile = profile
-            syncedBackpackByUid[authUid] = profile.backpackItemIds
+            saveSyncedBackpackCached(context, authUid, getSyncedBackpackCached(context, authUid) + profile.backpackItemIds)
             Result.success(profile)
         } catch (_: TimeoutCancellationException) {
             Result.failure(
@@ -574,7 +661,7 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
         if (authUid.isBlank() || itemIds.isEmpty()) return
-        val alreadySynced = syncedBackpackByUid[authUid].orEmpty()
+        val alreadySynced = getSyncedBackpackCached(context, authUid)
         val missing = itemIds.filterNot { it in alreadySynced }.toSet()
         if (missing.isEmpty()) return
         logWrite("addBackpackItemsToFirestore", "$COL_USERS/$authUid (${missing.size} new)")
@@ -583,7 +670,7 @@ object FirebaseRoomRepository {
                 "backpackItemIds",
                 com.google.firebase.firestore.FieldValue.arrayUnion(*missing.toTypedArray())
             ).await()
-            syncedBackpackByUid[authUid] = alreadySynced + missing
+            saveSyncedBackpackCached(context, authUid, alreadySynced + missing)
             if (cachedUserForAuthUid == authUid) {
                 cachedUserProfile = cachedUserProfile?.let { it.copy(backpackItemIds = it.backpackItemIds + missing) }
             }
@@ -652,17 +739,18 @@ object FirebaseRoomRepository {
                 }
             }
 
-            val rankPayload = mapOf(
+            val rankPayload = mapOf<String, Any>(
                 "userId" to authUid,
                 "uid" to ownerUid.trim(),
                 "name" to cleanName,
                 "photo" to cleanPhoto,
                 "equippedFrameId" to (equippedFrameId ?: cached?.equippedFrameId.orEmpty())
             )
-            if (lastRankProfilePayloadByUid[authUid] != rankPayload) {
+            val rankPayloadHash = stableMapHash(rankPayload)
+            if (getIntHashCached(lastRankProfilePayloadHashByUid, "rank_profile_$authUid", authUid, context) != rankPayloadHash) {
                 logWrite("saveUserProfile", "$COL_RANK_STATS/$authUid")
                 fs.collection(COL_RANK_STATS).document(authUid).set(rankPayload, SetOptions.merge()).await()
-                lastRankProfilePayloadByUid[authUid] = rankPayload
+                putIntHashCached(lastRankProfilePayloadHashByUid, "rank_profile_$authUid", authUid, rankPayloadHash, context)
             }
         } catch (_: Exception) {
         }
@@ -743,7 +831,9 @@ object FirebaseRoomRepository {
             totalDiamonds
         }
         val senderAlsoRecipient = normalizedRecipients.any { it.netId == authUid }
-        val otherRecipients = normalizedRecipients.filter { it.netId != authUid }
+        // Limit rankStats fan-out on multi-recipient "All" gifts to at most 3 unique recipients
+        // so one combo settlement never bursts 10+ Firestore writes.
+        val otherRecipients = normalizedRecipients.filter { it.netId != authUid }.take(3)
 
         val userRef = fs.collection(COL_USERS).document(authUid)
         val senderRankRef = fs.collection(COL_RANK_STATS).document(authUid)
@@ -773,8 +863,9 @@ object FirebaseRoomRepository {
         }
 
         return try {
-            logWrite("settleRoomGiftComboInFirestore", "$COL_USERS/$authUid + $COL_RANK_STATS + ${roomId ?: "-"}")
-            fs.runTransaction { tx ->
+            val expectedWrites = 1 + if (totalDiamonds > 0L) (1 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size) else 0
+            logWrite("settleRoomGiftComboInFirestore", "$COL_USERS/$authUid + $COL_RANK_STATS + ${roomId ?: "-"}", expectedWrites)
+            val settled = fs.runTransaction { tx ->
                 // 1) Read ALL docs before writing
                 val userSnap = tx.get(userRef)
                 val senderRankSnap = tx.get(senderRankRef)
@@ -860,15 +951,27 @@ object FirebaseRoomRepository {
                         "wealthXp" to updatedWealthXp
                     )
                 )
-                tx.set(senderRankRef, senderData)
-                if (roomStatsRef != null && roomData != null) {
-                    tx.set(roomStatsRef, roomData)
+                if (actualDeduct > 0L) {
+                    tx.set(senderRankRef, senderData)
+                    if (roomStatsRef != null && roomData != null) {
+                        tx.set(roomStatsRef, roomData)
+                    }
+                    otherWrites.forEach { (ref, data) ->
+                        tx.set(ref, data)
+                    }
                 }
-                otherWrites.forEach { (ref, data) ->
-                    tx.set(ref, data)
-                }
-                true
+                if (actualDeduct > 0L) computedLevel to updatedWealthXp else null
             }.await()
+            if (settled != null) {
+                val (syncedLevel, syncedWealth) = settled
+                lastEconomySync[authUid] = System.currentTimeMillis()
+                dedupePrefs(context)?.edit()
+                    ?.putLong("economy_ts_$authUid", lastEconomySync[authUid] ?: 0L)
+                    ?.putInt("economy_synced_lvl_$authUid", syncedLevel)
+                    ?.putLong("economy_synced_xp_$authUid", syncedWealth)
+                    ?.apply()
+            }
+            true
         } catch (_: Exception) {
             false
         }
@@ -1188,10 +1291,18 @@ object FirebaseRoomRepository {
         val authUid = currentAuthUid()
         if (authUid.isBlank()) return
         val now = System.currentTimeMillis()
-        // Throttle non-critical economy/rank sync to once per 5 minutes (saves writes).
-        val last = lastEconomySync[authUid] ?: 0L
-        if (now - last < 300_000L) return
-        lastEconomySync[authUid] = now
+        // Persist throttle across cold starts + skip if gift settlement already synced this level/wealthXp.
+        val prefs = dedupePrefs(context)
+        val persistedTs = lastEconomySync[authUid] ?: (prefs?.getLong("economy_ts_$authUid", 0L) ?: 0L).also {
+            if (it > 0L) lastEconomySync[authUid] = it
+        }
+        if (now - persistedTs < 300_000L) return
+        if (prefs != null &&
+            prefs.getInt("economy_synced_lvl_$authUid", -1) == level.coerceAtLeast(1) &&
+            prefs.getLong("economy_synced_xp_$authUid", -1L) == wealthXp.coerceAtLeast(0L)
+        ) {
+            return
+        }
         try {
             val rankMap = mutableMapOf<String, Any>(
                 "userId" to authUid,
@@ -1204,11 +1315,14 @@ object FirebaseRoomRepository {
                 "followersCount" to followersCount.toLong()
             )
             if (country.isNotBlank()) rankMap["country"] = country
-            if (lastEconomyPayloadByUid[authUid] == rankMap) return
+            val rankHash = stableMapHash(rankMap)
+            if (getIntHashCached(lastEconomyPayloadHashByUid, "economy_hash_$authUid", authUid, context) == rankHash) return
             logWrite("syncUserEconomyStats", "$COL_RANK_STATS/$authUid")
             // Single write to rankStats; user profile is only written on explicit profile changes.
             fs.collection(COL_RANK_STATS).document(authUid).set(rankMap, SetOptions.merge()).await()
-            lastEconomyPayloadByUid[authUid] = rankMap.toMap()
+            lastEconomySync[authUid] = now
+            putIntHashCached(lastEconomyPayloadHashByUid, "economy_hash_$authUid", authUid, rankHash, context)
+            prefs?.edit()?.putLong("economy_ts_$authUid", now)?.apply()
         } catch (_: Exception) {
             lastEconomySync.remove(authUid)
         }
@@ -1312,14 +1426,15 @@ object FirebaseRoomRepository {
             "adminIds" to moderation.adminIds.map { if (it == RoomController.LOCAL_USER_ID) authUid else it }.distinct()
         )
         try {
-            val payloadHash = payload.hashCode()
-            if (lastRoomPayloadHashByRoom[canonicalRoomId] != payloadHash) {
+            val payloadHash = stableMapHash(payload)
+            if (getIntHashCached(lastRoomPayloadHashByRoom, "room_hash_$canonicalRoomId", canonicalRoomId, context) != payloadHash) {
                 logWrite("saveRoom", "$COL_ROOMS/$canonicalRoomId")
                 roomRef.set(payload, SetOptions.merge()).await()
-                lastRoomPayloadHashByRoom[canonicalRoomId] = payloadHash
+                putIntHashCached(lastRoomPayloadHashByRoom, "room_hash_$canonicalRoomId", canonicalRoomId, payloadHash, context)
             }
-            val prevMembers = lastMemberSnapshotByRoom[canonicalRoomId].orEmpty()
+            val prevMembers = getMemberSnapshotCached(context, canonicalRoomId)
             val nextMembers = prevMembers.toMutableMap()
+            var membersChanged = false
             members.forEach { member ->
                 val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
                 val key = sanitizeKey(netId)
@@ -1340,9 +1455,12 @@ object FirebaseRoomRepository {
                         SetOptions.merge()
                     ).await()
                     nextMembers[key] = sig
+                    membersChanged = true
                 }
             }
-            lastMemberSnapshotByRoom[canonicalRoomId] = nextMembers
+            if (membersChanged || (prevMembers.isEmpty() && nextMembers.isNotEmpty())) {
+                saveMemberSnapshotCached(context, canonicalRoomId, nextMembers)
+            }
         } catch (_: Exception) {
         }
     }
@@ -1492,8 +1610,9 @@ object FirebaseRoomRepository {
                 }
             }
 
-            val prevMembers = lastMemberSnapshotByRoom[roomId].orEmpty()
+            val prevMembers = getMemberSnapshotCached(context, roomId)
             val nextMembers = prevMembers.toMutableMap()
+            var membersChanged = false
             members.forEach { member ->
                 val netId = if (member.userId == RoomController.LOCAL_USER_ID) authUid else member.userId
                 val key = sanitizeKey(netId)
@@ -1516,11 +1635,14 @@ object FirebaseRoomRepository {
                                 SetOptions.merge()
                             ).await()
                             nextMembers[key] = sig
+                            membersChanged = true
                         }
                     }
                 }
             }
-            lastMemberSnapshotByRoom[roomId] = nextMembers
+            if (membersChanged) {
+                saveMemberSnapshotCached(context, roomId, nextMembers)
+            }
 
             val desiredBlockedIds = moderation.blockedUsers.map {
                 if (it.userId == RoomController.LOCAL_USER_ID) authUid else it.userId

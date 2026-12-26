@@ -482,7 +482,7 @@ fun AuraNavGraph(
                     )
                     val latest = roomController.session.value ?: return@collect
                     if (latest.room.id == session.room.id) {
-                        roomController.appendSignalEntry(entryEvent)
+                        roomController.appendSignalEntry(entryEvent, p.optString("entryChatText"))
                     }
                 }
                 "emoji" -> roomController.applyRemoteEmoji(event.payload)
@@ -1221,6 +1221,7 @@ fun AuraNavGraph(
         }
     }
 
+    var lastSyncedEconomyKey by remember { mutableStateOf("") }
     LaunchedEffect(
         currentProfile.isLoggedIn,
         currentProfile.uid,
@@ -1230,7 +1231,13 @@ fun AuraNavGraph(
         currentProfile.followers,
         currentProfile.equippedFrameId
     ) {
-        if (!currentProfile.isLoggedIn || currentProfile.uid.isBlank()) return@LaunchedEffect
+        if (!currentProfile.isLoggedIn || currentProfile.uid.isBlank()) {
+            lastSyncedEconomyKey = ""
+            return@LaunchedEffect
+        }
+        val economyKey = "${currentProfile.uid}|${currentProfile.country}|${currentProfile.level}|${currentProfile.wealthXp}|${currentProfile.followers}|${currentProfile.equippedFrameId.orEmpty()}"
+        if (lastSyncedEconomyKey == economyKey) return@LaunchedEffect
+        lastSyncedEconomyKey = economyKey
         FirebaseRoomRepository.syncUserEconomyStats(
             context = context,
             ownerUid = currentProfile.uid,

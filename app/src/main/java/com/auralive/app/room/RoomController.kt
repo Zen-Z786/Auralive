@@ -76,6 +76,7 @@ class RoomController(
     private var lastChatClearedAt: Long = 0L
     private var presenceHeartbeatJob: Job? = null
     private val consumedEntryEventIds = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val seatWriteSeq = java.util.concurrent.atomic.AtomicLong(0L)
 
     // Live Signaling mic states (userId -> (isMicOn, isMutedByMod)) so Firestore snapshots never overwrite them.
     @Volatile
@@ -219,6 +220,7 @@ class RoomController(
         knownRemotePresenceIds = null
         lastChatClearedAt = 0L
         consumedEntryEventIds.clear()
+        seatWriteSeq.incrementAndGet()
         signalMicStatesByUserId = emptyMap()
         signalSeatOccupantsBySeat = emptyMap()
 
@@ -333,6 +335,7 @@ class RoomController(
                     put("entryType", finalEvent.entryMediaType.orEmpty())
                     put("giftPattiUrl", finalEvent.giftPattiUrl.orEmpty())
                     put("level", finalEvent.level)
+                    put("entryChatText", entryChatText)
                 }
                 val ready = com.auralive.app.audio.AuraSignalingManager.awaitReadyForRoom(room.id)
                 if (!ready) {
@@ -343,16 +346,6 @@ class RoomController(
                     payload = signalPayload,
                     roomId = room.id,
                     eventIdOverride = finalEvent.id
-                )
-                // Entry animation ke baad hi chat me "entered the room" line aati hai.
-                delay(5200L)
-                FirebaseRoomRepository.pushRoomChatMessage(
-                    context = appContext,
-                    roomId = room.id,
-                    senderNetworkId = myNetworkId,
-                    senderNumericUid = myNumericUid,
-                    senderPhotoUrl = myPhotoUrl,
-                    message = entryChatMsg
                 )
             }
             startPresenceHeartbeat(room.id)
@@ -395,6 +388,7 @@ class RoomController(
         signalMicStatesByUserId = emptyMap()
         signalSeatOccupantsBySeat = emptyMap()
         consumedEntryEventIds.clear()
+        seatWriteSeq.incrementAndGet()
         presenceHeartbeatJob?.cancel()
         presenceHeartbeatJob = null
         _session.value = null
@@ -524,6 +518,7 @@ class RoomController(
         )
         if (appContext != null && myNetworkId.isNotBlank()) {
             val isModOrOwner = myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN
+            val mySeq = seatWriteSeq.incrementAndGet()
             scope.launch {
                 val outcome = FirebaseRoomRepository.sitOnSeatTransaction(
                     context = appContext,
@@ -558,6 +553,13 @@ class RoomController(
                             val retryDelays = longArrayOf(700L, 1800L)
                             for (waitMs in retryDelays) {
                                 kotlinx.coroutines.delay(waitMs)
+                                // Idempotency guard: abort stale retry if user moved/left seat or room.
+                                if (seatWriteSeq.get() != mySeq ||
+                                    _session.value?.room?.id != current.room.id ||
+                                    _session.value?.seatNumberOf(LOCAL_USER_ID) != seatNumber
+                                ) {
+                                    return@launch
+                                }
                                 retryOutcome = FirebaseRoomRepository.sitOnSeatTransaction(
                                     context = appContext,
                                     roomId = current.room.id,
@@ -572,7 +574,11 @@ class RoomController(
                                     break
                                 }
                             }
-                            if (retryOutcome is SeatTransactionOutcome.Failed) {
+                            if (retryOutcome is SeatTransactionOutcome.Failed &&
+                                seatWriteSeq.get() == mySeq &&
+                                _session.value?.room?.id == current.room.id &&
+                                _session.value?.seatNumberOf(LOCAL_USER_ID) == seatNumber
+                            ) {
                                 val retryQuotaOrPerm = retryOutcome.message.contains("RESOURCE_EXHAUSTED", true) ||
                                     retryOutcome.message.contains("quota", true) ||
                                     retryOutcome.message.contains("Permission denied", true)
@@ -659,6 +665,7 @@ class RoomController(
             )
         )
         lastLocalSeatEditAtMs = System.currentTimeMillis()
+        seatWriteSeq.incrementAndGet()
         signalMicStatesByUserId = signalMicStatesByUserId - LOCAL_USER_ID
         signalSeatOccupantsBySeat = signalSeatOccupantsBySeat.filterValues { it.userId != LOCAL_USER_ID }
         _session.value = next
@@ -847,6 +854,7 @@ class RoomController(
         signalMicStatesByUserId = signalMicStatesByUserId - targetUserId
         _session.value = next
         if (targetUserId == LOCAL_USER_ID) {
+            seatWriteSeq.incrementAndGet()
             voiceEngine.setMicEnabled(false)
             voiceEngine.setBroadcasterRole(false)
         }
@@ -1886,7 +1894,7 @@ class RoomController(
     }
 
     /** Adds an entry event received from Agora Signaling, once per event ID. */
-    fun appendSignalEntry(event: RoomEntryEvent) {
+    fun appendSignalEntry(event: RoomEntryEvent, entryChatText: String = "") {
         val current = _session.value ?: return
         if (current.room.id != event.roomId) return
         val normalizedMediaType = normalizeEntryMediaType(event.entryUrl, event.entryMediaType)
@@ -1927,9 +1935,29 @@ class RoomController(
         } else {
             current.audience
         }
+        val ephemeralEntryChatId = "sys_entry_${normalizedEvent.id}"
+        val updatedMessages = if (enteringId != LOCAL_USER_ID &&
+            current.messages.none { it.id == ephemeralEntryChatId }
+        ) {
+            val text = entryChatText.ifBlank {
+                runtimeStr(
+                    "✨ ${normalizedEvent.userName} entered the room",
+                    "✨ ${normalizedEvent.userName} रूम में आए"
+                )
+            }
+            (current.messages + RoomChatMessage(
+                id = ephemeralEntryChatId,
+                senderName = normalizedEvent.userName,
+                text = text,
+                isSystem = true
+            )).takeLast(90)
+        } else {
+            current.messages
+        }
         _session.value = current.copy(
             entryEvents = current.entryEvents + normalizedEvent,
             audience = updatedAudience,
+            messages = updatedMessages,
             room = current.room.copy(
                 listenerCount = (current.seats.count { it.occupant != null } + updatedAudience.size)
                     .coerceAtLeast(1).toString()
