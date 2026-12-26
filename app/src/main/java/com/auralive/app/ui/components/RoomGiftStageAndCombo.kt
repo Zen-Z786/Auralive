@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -565,6 +567,7 @@ fun Mp4GiftTexturePlayer(
     var playerRef by remember { mutableStateOf<MediaPlayer?>(null) }
     var activeSurface by remember { mutableStateOf<Surface?>(null) }
     var isDisposed by remember { mutableStateOf(false) }
+    var videoAspectRatio by remember(playableSource) { mutableStateOf<Float?>(null) }
 
     fun releaseResources() {
         val mp = playerRef
@@ -587,22 +590,37 @@ fun Mp4GiftTexturePlayer(
         }
     }
 
-    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+    BoxWithConstraints(
+        modifier = modifier.background(Color.Black.copy(alpha = 0.88f)),
+        contentAlignment = Alignment.Center
+    ) {
+        val ratio = videoAspectRatio
+        val videoViewModifier = if (ratio != null && ratio > 0f && maxWidth.value > 0f && maxHeight.value > 0f) {
+            val containerRatio = maxWidth.value / maxHeight.value
+            if (containerRatio > ratio) {
+                Modifier.height(maxHeight).width(maxHeight * ratio)
+            } else {
+                Modifier.width(maxWidth).height(maxWidth / ratio)
+            }
+        } else {
+            Modifier.fillMaxSize()
+        }
+
         AndroidView(
-            modifier = Modifier.fillMaxSize(),
+            modifier = videoViewModifier,
             factory = { ctx ->
                 TextureView(ctx).apply {
                     isOpaque = false
                     var videoW = 0
                     var videoH = 0
 
-                    fun applyCenterCrop(viewW: Int, viewH: Int) {
+                    fun applyFitCenter(viewW: Int, viewH: Int) {
                         if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return
                         val scaleX = viewW.toFloat() / videoW.toFloat()
                         val scaleY = viewH.toFloat() / videoH.toFloat()
-                        val maxScale = maxOf(scaleX, scaleY)
-                        val scaledW = videoW * maxScale
-                        val scaledH = videoH * maxScale
+                        val fitScale = minOf(scaleX, scaleY)
+                        val scaledW = videoW * fitScale
+                        val scaledH = videoH * fitScale
                         val matrix = Matrix().apply {
                             setScale(scaledW / viewW.toFloat(), scaledH / viewH.toFloat(), viewW / 2f, viewH / 2f)
                         }
@@ -644,7 +662,10 @@ fun Mp4GiftTexturePlayer(
                                     if (isDisposed) return@setOnVideoSizeChangedListener
                                     videoW = vw
                                     videoH = vh
-                                    applyCenterCrop(width, height)
+                                    if (vw > 0 && vh > 0) {
+                                        videoAspectRatio = vw.toFloat() / vh.toFloat()
+                                    }
+                                    applyFitCenter(width, height)
                                 }
                                 mp.setOnPreparedListener { readyMp ->
                                     if (isDisposed || playerRef !== readyMp) {
@@ -657,7 +678,10 @@ fun Mp4GiftTexturePlayer(
                                     readyMp.setVolume(1f, 1f)
                                     videoW = readyMp.videoWidth
                                     videoH = readyMp.videoHeight
-                                    applyCenterCrop(width, height)
+                                    if (videoW > 0 && videoH > 0) {
+                                        videoAspectRatio = videoW.toFloat() / videoH.toFloat()
+                                    }
+                                    applyFitCenter(width, height)
                                     readyMp.start()
                                 }
                                 mp.setOnCompletionListener {
@@ -676,7 +700,7 @@ fun Mp4GiftTexturePlayer(
                         }
 
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
-                            applyCenterCrop(w, h)
+                            applyFitCenter(w, h)
                         }
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                             isDisposed = true
