@@ -1172,6 +1172,10 @@ fun RoomScreen(
                             isActive = isSpeakerOn,
                             onClick = onToggleSpeaker
                         )
+                        val emojiSeatedOnlyMsg = appStr(
+                            "Only seated users can play emoji",
+                            "सिर्फ सीट पर बैठे यूज़र ही इमोजी चला सकते हैं"
+                        )
                         RoomControlIconButton(
                             icon = Icons.Rounded.EmojiEmotions,
                             label = "Emoji",
@@ -1182,10 +1186,7 @@ fun RoomScreen(
                                 } else {
                                     Toast.makeText(
                                         context,
-                                        appStr(
-                                            "Only seated users can play emoji",
-                                            "सिर्फ सीट पर बैठे यूज़र ही इमोजी चला सकते हैं"
-                                        ),
+                                        emojiSeatedOnlyMsg,
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 }
