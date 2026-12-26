@@ -1374,12 +1374,26 @@ fun AuraNavGraph(
 
     var mixingSongId by remember { mutableStateOf<Long?>(null) }
     var mixingPaused by remember { mutableStateOf(false) }
+    var mixingRestartSeq by remember { mutableStateOf(0) }
 
     LaunchedEffect(audioMixingCompletedToken) {
         if (audioMixingCompletedToken == 0L) return@LaunchedEffect
-        val room = activeRoomSession?.room ?: return@LaunchedEffect
+        val session = activeRoomSession ?: return@LaunchedEffect
+        val room = session.room
         val myAuthUid = AuthManager.currentAuthUid()
-        if (currentSong != null || room.musicStartedByUid == myAuthUid) {
+        val seated = session.seatNumberOf(RoomController.LOCAL_USER_ID) != null
+        val isMyMusic = currentSong != null || room.musicStartedByUid == myAuthUid
+        if (!isMyMusic) return@LaunchedEffect
+
+        if (seated && songs.isNotEmpty() && currentSong != null) {
+            // Auto-play next track in playlist order so music keeps playing continuously.
+            mixingSongId = null
+            mixingPaused = false
+            musicPositionMs = 0L
+            musicDurationMs = 0L
+            mixingRestartSeq += 1
+            musicPlayer.playNext()
+        } else {
             musicPlayer.stopAndClear()
             voiceEngine.stopAudioMixing()
             mixingSongId = null
@@ -1406,6 +1420,7 @@ fun AuraNavGraph(
         currentSong?.title,
         currentSong?.artist,
         isMusicPlaying,
+        mixingRestartSeq,
         activeRoomSession?.room?.id,
         activeRoomSession?.room?.musicStartedByUid,
         activeRoomSession?.room?.isMusicActive,

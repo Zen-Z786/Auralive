@@ -306,6 +306,14 @@ fun RoomScreen(
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
+    val currentView = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(currentView) {
+        val prevKeepScreenOn = currentView.keepScreenOn
+        currentView.keepScreenOn = true
+        onDispose {
+            currentView.keepScreenOn = prevKeepScreenOn
+        }
+    }
     val clipboardManager = LocalClipboardManager.current
     val density = LocalDensity.current
     val keyboardController = LocalSoftwareKeyboardController.current

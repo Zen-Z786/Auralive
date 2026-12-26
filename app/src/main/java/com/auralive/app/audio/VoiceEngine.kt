@@ -184,6 +184,9 @@ class AgoraVoiceEngine(
     @Volatile
     private var pendingMixingPlayoutVolume: Int = 45
 
+    @Volatile
+    private var consecutiveMixingFailures: Int = 0
+
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
     private var localNumericUid: Int = 0
@@ -265,15 +268,21 @@ class AgoraVoiceEngine(
 
         override fun onAudioMixingStateChanged(state: Int, reason: Int) {
             if (state == Constants.AUDIO_MIXING_STATE_PLAYING) {
+                consecutiveMixingFailures = 0
                 runCatching {
                     rtcEngine?.adjustAudioMixingPlayoutVolume(pendingMixingPlayoutVolume)
                 }
             }
-            if ((state == Constants.AUDIO_MIXING_STATE_STOPPED &&
-                    reason != Constants.AUDIO_MIXING_REASON_STOPPED_BY_USER) ||
-                state == Constants.AUDIO_MIXING_STATE_FAILED
+            if (state == Constants.AUDIO_MIXING_STATE_STOPPED &&
+                reason != Constants.AUDIO_MIXING_REASON_STOPPED_BY_USER
             ) {
+                consecutiveMixingFailures = 0
                 _audioMixingCompletedToken.value = System.nanoTime()
+            } else if (state == Constants.AUDIO_MIXING_STATE_FAILED) {
+                consecutiveMixingFailures += 1
+                if (consecutiveMixingFailures <= 3) {
+                    _audioMixingCompletedToken.value = System.nanoTime()
+                }
             }
         }
     }
