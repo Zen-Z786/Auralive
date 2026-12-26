@@ -35,10 +35,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToLong
 import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.theme.AuraPrimaryBrush
@@ -63,6 +71,9 @@ fun MusicPickerSheet(
     roomMusicArtist: String = "",
     isRoomMusicPlaying: Boolean = false,
     roomMusicStarter: String = "",
+    musicPositionMs: Long = 0L,
+    musicDurationMs: Long = 0L,
+    onSeekMusic: (Long) -> Unit = {},
     onPreviousSong: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
     onNextSong: () -> Unit = {},
@@ -132,78 +143,90 @@ fun MusicPickerSheet(
                     color = colors.statContainerBackground,
                     border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.45f))
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .size(36.dp)
-                                .background(AuraPrimaryBrush, CircleShape),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = if (activePlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-                                contentDescription = null,
-                                tint = colors.onGradient,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeTitle,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
-                            )
-                            Text(
-                                text = when {
-                                    currentSong != null -> activeArtist.ifBlank { appStr("Playing in room", "रूम में चल रहा है") }
-                                    roomMusicStarter.isNotBlank() -> appStr(
-                                        "$roomMusicStarter is playing",
-                                        "$roomMusicStarter बजा रहे हैं"
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .background(AuraPrimaryBrush, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (activePlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                                    contentDescription = null,
+                                    tint = colors.onGradient,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE)
+                                )
+                                Text(
+                                    text = when {
+                                        currentSong != null -> activeArtist.ifBlank { appStr("Playing in room", "रूम में चल रहा है") }
+                                        roomMusicStarter.isNotBlank() -> appStr(
+                                            "$roomMusicStarter is playing",
+                                            "$roomMusicStarter बजा रहे हैं"
+                                        )
+                                        else -> appStr("Playing in room", "रूम में चल रहा है")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textSecondary,
+                                    maxLines = 1
+                                )
+                            }
+                            if (currentSong != null) {
+                                IconButton(onClick = onPreviousSong, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipPrevious,
+                                        contentDescription = appStr("Previous Track", "पिछला गाना"),
+                                        tint = colors.textPrimary
                                     )
-                                    else -> appStr("Playing in room", "रूम में चल रहा है")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.textSecondary,
-                                maxLines = 1
-                            )
+                                }
+                                IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
+                                        tint = colors.accentPink
+                                    )
+                                }
+                                IconButton(onClick = onNextSong, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SkipNext,
+                                        contentDescription = appStr("Next Track", "अगला गाना"),
+                                        tint = colors.textPrimary
+                                    )
+                                }
+                                IconButton(onClick = onStopSong, modifier = Modifier.size(32.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Stop,
+                                        contentDescription = appStr("Stop Music", "संगीत रोकें"),
+                                        tint = colors.error
+                                    )
+                                }
+                            }
                         }
                         if (currentSong != null) {
-                            IconButton(onClick = onPreviousSong, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipPrevious,
-                                    contentDescription = appStr("Previous Track", "पिछला गाना"),
-                                    tint = colors.textPrimary
-                                )
-                            }
-                            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = appStr("Play or Pause", "चलाएं या रोकें"),
-                                    tint = colors.accentPink
-                                )
-                            }
-                            IconButton(onClick = onNextSong, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.SkipNext,
-                                    contentDescription = appStr("Next Track", "अगला गाना"),
-                                    tint = colors.textPrimary
-                                )
-                            }
-                            IconButton(onClick = onStopSong, modifier = Modifier.size(32.dp)) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Stop,
-                                    contentDescription = appStr("Stop Music", "संगीत रोकें"),
-                                    tint = colors.error
-                                )
-                            }
+                            MusicSeekSlider(
+                                positionMs = musicPositionMs,
+                                durationMs = musicDurationMs.takeIf { it > 0L } ?: currentSong.durationMs,
+                                onSeek = onSeekMusic,
+                                modifier = Modifier
+                                    .padding(horizontal = 12.dp)
+                                    .padding(bottom = 8.dp)
+                            )
                         }
                     }
                 }
@@ -339,7 +362,7 @@ fun MusicPickerSheet(
                                     )
                                 }
                                 Text(
-                                    text = formatDuration(song.durationMs),
+                                    text = formatMusicDuration(song.durationMs),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textMuted
                                 )
@@ -352,9 +375,78 @@ fun MusicPickerSheet(
     }
 }
 
-private fun formatDuration(ms: Long): String {
+@Composable
+fun MusicSeekSlider(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colors = AuraTheme.colors
+    val safeDuration = durationMs.coerceAtLeast(0L)
+    val playbackFraction = if (safeDuration > 0L) {
+        (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(playbackFraction) }
+    val activeFraction = if (isDragging) dragFraction else playbackFraction
+    val displayPosMs = if (isDragging && safeDuration > 0L) {
+        (dragFraction * safeDuration).roundToLong()
+    } else {
+        positionMs.coerceIn(0L, safeDuration)
+    }
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = formatMusicDuration(displayPosMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Slider(
+            value = activeFraction,
+            onValueChange = { fraction ->
+                if (safeDuration > 0L) {
+                    isDragging = true
+                    dragFraction = fraction.coerceIn(0f, 1f)
+                }
+            },
+            onValueChangeFinished = {
+                if (isDragging && safeDuration > 0L) {
+                    val targetMs = (dragFraction * safeDuration).roundToLong()
+                    isDragging = false
+                    onSeek(targetMs)
+                } else {
+                    isDragging = false
+                }
+            },
+            enabled = safeDuration > 0L,
+            valueRange = 0f..1f,
+            modifier = Modifier
+                .weight(1f)
+                .height(26.dp),
+            colors = SliderDefaults.colors(
+                thumbColor = colors.accentCyan,
+                activeTrackColor = colors.accentCyan,
+                inactiveTrackColor = colors.cardBorder
+            )
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = formatMusicDuration(safeDuration),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary
+        )
+    }
+}
+
+internal fun formatMusicDuration(ms: Long): String {
     val totalSec = (ms / 1000).coerceAtLeast(0)
-    val min = totalSec / 60
+    val hrs = totalSec / 3600
+    val min = (totalSec % 3600) / 60
     val sec = totalSec % 60
-    return "%d:%02d".format(min, sec)
+    return if (hrs > 0) "%d:%02d:%02d".format(hrs, min, sec) else "%d:%02d".format(min, sec)
 }

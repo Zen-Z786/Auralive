@@ -122,6 +122,9 @@ interface VoiceEngine {
     fun resumeAudioMixing()
     fun stopAudioMixing()
     fun setAudioMixingVolume(volumePercent: Int)
+    fun getAudioMixingDurationMs(): Int
+    fun getAudioMixingCurrentPositionMs(): Int
+    fun seekAudioMixing(positionMs: Int): Boolean
     fun setRemoteUserAudioVolume(agoraUid: Int, volumePercent: Int)
     fun setVoicePlaybackVolume(volumePercent: Int)
 
@@ -524,6 +527,24 @@ class AgoraVoiceEngine(
             // Playout only: local slider adjusts my own phone without changing anyone else's volume.
             rtcEngine?.adjustAudioMixingPlayoutVolume(volume)
         }
+    }
+
+    override fun getAudioMixingDurationMs(): Int {
+        return runCatching {
+            rtcEngine?.getAudioMixingDuration()?.takeIf { it > 0 } ?: 0
+        }.getOrDefault(0)
+    }
+
+    override fun getAudioMixingCurrentPositionMs(): Int {
+        return runCatching {
+            rtcEngine?.getAudioMixingCurrentPosition()?.takeIf { it >= 0 } ?: 0
+        }.getOrDefault(0)
+    }
+
+    override fun seekAudioMixing(positionMs: Int): Boolean {
+        return runCatching {
+            rtcEngine?.setAudioMixingPosition(positionMs.coerceAtLeast(0)) == 0
+        }.getOrDefault(false)
     }
 
     override fun setRemoteUserAudioVolume(agoraUid: Int, volumePercent: Int) {

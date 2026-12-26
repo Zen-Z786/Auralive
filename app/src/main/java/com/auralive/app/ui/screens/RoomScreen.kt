@@ -250,8 +250,10 @@ fun RoomScreen(
     myEquippedFrameId: String? = null,
     currentSong: LocalSong?,
     isMusicPlaying: Boolean,
-    isMusicBarVisible: Boolean = true,
+    isMusicBarVisible: Boolean = false,
     musicVolume: Float,
+    musicPositionMs: Long = 0L,
+    musicDurationMs: Long = 0L,
     onSeatClick: (RoomSeat) -> Unit,
     onAudienceClick: (RoomParticipant) -> Unit,
     onOpenMemberProfile: (RoomParticipant) -> Unit,
@@ -265,10 +267,10 @@ fun RoomScreen(
     onPreviousMusic: () -> Unit = {},
     onToggleMusicPlayPause: () -> Unit,
     onNextMusic: () -> Unit,
+    onSeekMusic: (Long) -> Unit = {},
     onHideMusicBar: () -> Unit,
     onRestoreMusicBar: () -> Unit = {},
     onMusicVolumeChange: (Float) -> Unit,
-    onVoiceVolumeChange: (Float) -> Unit = {},
     onOpenRoomEdit: () -> Unit,
     onOpenSettings: () -> Unit,
     onMinimizeRoom: () -> Unit,
@@ -304,7 +306,6 @@ fun RoomScreen(
     val chatFocusRequester = remember { FocusRequester() }
     val chatListState = rememberLazyListState()
     var showChatInput by remember { mutableStateOf(false) }
-    var voiceVolume by remember { mutableStateOf(1f) }
     var playedEntryEventIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var chatInput by remember { mutableStateOf(TextFieldValue("")) }
     var showBottomMenuSheet by remember { mutableStateOf(false) }
@@ -688,7 +689,7 @@ fun RoomScreen(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
-                                if (!isSeated && hasActiveMusic) {
+                                if (hasActiveMusic && (!isSeated || currentSong == null)) {
                                     onRestoreMusicBar()
                                 } else {
                                     onOpenMusic()
@@ -1065,6 +1066,13 @@ fun RoomScreen(
                                 )
                             }
                         }
+                        if (isLocalMusicPlayer && currentSong != null) {
+                            com.auralive.app.ui.components.MusicSeekSlider(
+                                positionMs = musicPositionMs,
+                                durationMs = musicDurationMs.takeIf { it > 0L } ?: currentSong.durationMs,
+                                onSeek = onSeekMusic
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -1092,41 +1100,6 @@ fun RoomScreen(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "${(musicVolume * 100).toInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary
-                            )
-                        }
-                        // Separate control for people's voices vs the music track.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Mic,
-                                contentDescription = "Voice Volume",
-                                tint = colors.accentCyan,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Slider(
-                                value = voiceVolume,
-                                onValueChange = { vol ->
-                                    voiceVolume = vol
-                                    onVoiceVolumeChange(vol)
-                                },
-                                valueRange = 0f..1f,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(26.dp),
-                                colors = SliderDefaults.colors(
-                                    thumbColor = colors.accentCyan,
-                                    activeTrackColor = colors.accentCyan,
-                                    inactiveTrackColor = colors.cardBorder
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "${(voiceVolume * 100).toInt()}%",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textSecondary
                             )

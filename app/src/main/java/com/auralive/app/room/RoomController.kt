@@ -192,8 +192,16 @@ class RoomController(
             if (isLocalOwner || initialJoinedMembers.contains(LOCAL_USER_ID)) meParticipant else null
         )).distinctBy { it.userId }
 
+        val cleanInitialRoom = room.copy(
+            activeMusicTitle = "",
+            activeMusicArtist = "",
+            isMusicActive = false,
+            musicStartedBy = "",
+            musicStartedByUid = ""
+        )
+
         val newState = RoomSessionState(
-            room = room,
+            room = cleanInitialRoom,
             seats = seats,
             audience = initialAudience,
             messages = initialMessages,
@@ -1510,13 +1518,23 @@ class RoomController(
             } else {
                 (listOf(vacatedOcc) + current.audience.filterNot { it.userId == mappedId }).distinctBy { it.userId }
             }
+            val musicOwner = current.room.musicStartedByUid.trim()
+            val musicOwnerLeftSeat = current.room.activeMusicTitle.isNotBlank() &&
+                musicOwner.isNotBlank() &&
+                (musicOwner == rawUserId || musicOwner == uid || mapId(musicOwner) == mappedId)
+            val updatedRoom = current.room.copy(
+                listenerCount = (updatedSeats.count { it.occupant != null } + updatedAudience.size)
+                    .coerceAtLeast(1).toString(),
+                activeMusicTitle = if (musicOwnerLeftSeat) "" else current.room.activeMusicTitle,
+                activeMusicArtist = if (musicOwnerLeftSeat) "" else current.room.activeMusicArtist,
+                isMusicActive = if (musicOwnerLeftSeat) false else current.room.isMusicActive,
+                musicStartedBy = if (musicOwnerLeftSeat) "" else current.room.musicStartedBy,
+                musicStartedByUid = if (musicOwnerLeftSeat) "" else current.room.musicStartedByUid
+            )
             val next = current.copy(
                 seats = updatedSeats,
                 audience = updatedAudience,
-                room = current.room.copy(
-                    listenerCount = (updatedSeats.count { it.occupant != null } + updatedAudience.size)
-                        .coerceAtLeast(1).toString()
-                )
+                room = updatedRoom
             )
             _session.value = next
             if (mappedId == LOCAL_USER_ID && action == "remove") {
@@ -1673,11 +1691,6 @@ class RoomController(
         val current = _session.value ?: return
         if (current.room.id != remoteRoom.id) return
         val nextRoom = current.room.copy(
-            activeMusicTitle = remoteRoom.activeMusicTitle,
-            activeMusicArtist = remoteRoom.activeMusicArtist,
-            isMusicActive = remoteRoom.isMusicActive,
-            musicStartedBy = remoteRoom.musicStartedBy,
-            musicStartedByUid = remoteRoom.musicStartedByUid,
             wallpaperUrl = remoteRoom.wallpaperUrl
         )
         if (nextRoom == current.room) return
@@ -2319,7 +2332,8 @@ class RoomController(
 
         val activeMusicOwnerId = current.room.musicStartedByUid.trim()
         val mappedMusicOwnerId = if (activeMusicOwnerId.isBlank()) "" else mapId(activeMusicOwnerId)
-        val musicOwnerStillSeated = mappedMusicOwnerId.isNotBlank() && seatedIds.contains(mappedMusicOwnerId)
+        val musicOwnerStillSeated = (mappedMusicOwnerId.isNotBlank() && seatedIds.contains(mappedMusicOwnerId)) ||
+            (activeMusicOwnerId.isNotBlank() && mergedSeats.any { it.occupant?.uid == activeMusicOwnerId })
         val roomAfterMusicCheck = if (current.room.activeMusicTitle.isNotBlank() &&
             mappedMusicOwnerId.isNotBlank() &&
             !musicOwnerStillSeated

@@ -1417,11 +1417,11 @@ object FirebaseRoomRepository {
             "seatPermission" to room.seatPermission,
             "micPermission" to room.micPermission,
             "isPrivateRoom" to room.isPrivateRoom,
-            "activeMusicTitle" to room.activeMusicTitle,
-            "activeMusicArtist" to room.activeMusicArtist,
-            "isMusicActive" to room.isMusicActive,
-            "musicStartedBy" to room.musicStartedBy,
-            "musicStartedByUid" to room.musicStartedByUid,
+            "activeMusicTitle" to "",
+            "activeMusicArtist" to "",
+            "isMusicActive" to false,
+            "musicStartedBy" to "",
+            "musicStartedByUid" to "",
             "wallpaperUrl" to room.wallpaperUrl,
             "adminIds" to moderation.adminIds.map { if (it == RoomController.LOCAL_USER_ID) authUid else it }.distinct()
         )
@@ -1531,7 +1531,17 @@ object FirebaseRoomRepository {
             // Room owner cleanup: mark OFF and batch-delete transient session docs without per-doc awaits.
             logWrite("clearLiveSessionData.owner", "$COL_ROOMS/$roomId")
             runCatching {
-                roomRef.update(mapOf("isLive" to false, "liveAudienceCount" to 0)).await()
+                roomRef.update(
+                    mapOf(
+                        "isLive" to false,
+                        "liveAudienceCount" to 0,
+                        "activeMusicTitle" to "",
+                        "activeMusicArtist" to "",
+                        "isMusicActive" to false,
+                        "musicStartedBy" to "",
+                        "musicStartedByUid" to ""
+                    )
+                ).await()
                 lastRoomLiveStateByRoom[roomId] = false to 0
                 lastRoomPayloadHashByRoom.remove(roomId)
             }

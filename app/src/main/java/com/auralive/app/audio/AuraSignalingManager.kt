@@ -232,6 +232,36 @@ object AuraSignalingManager {
         } ?: false
     }
 
+    /**
+     * Publishes one final signaling message (if connected) and then disconnects after a brief flush
+     * delay so exit signals (e.g. clearing music_state) reach remote listeners before logout.
+     */
+    fun publishAndDisconnect(
+        type: String,
+        payload: JSONObject,
+        roomId: String,
+        fallbackDelayMs: Long = 350L
+    ) {
+        val rtm = rtmClient
+        if (rtm == null || !_isConnected.value || subscribedChannel != "room_$roomId") {
+            disconnect()
+            return
+        }
+        val disconnected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val finishDisconnect = {
+            if (disconnected.compareAndSet(false, true)) {
+                disconnect()
+            }
+        }
+        publish(type = type, payload = payload, roomId = roomId) {
+            finishDisconnect()
+        }
+        rtmCleanupScope.launch {
+            kotlinx.coroutines.delay(fallbackDelayMs)
+            finishDisconnect()
+        }
+    }
+
     fun disconnect() {
         val rtm = rtmClient
         rtmClient = null

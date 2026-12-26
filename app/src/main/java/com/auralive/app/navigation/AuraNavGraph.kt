@@ -355,6 +355,26 @@ fun AuraNavGraph(
     var musicStartedByNumericUid by remember { mutableStateOf("") }
     var listenerMusicVolume by remember { mutableStateOf(0.45f) }
 
+    fun buildMusicStatePayload(
+        roomId: String,
+        title: String,
+        artist: String,
+        isPlaying: Boolean,
+        startedBy: String,
+        startedByUid: String,
+        startedByNumericUid: String,
+        volume: Float
+    ): JSONObject = JSONObject().apply {
+        put("roomId", roomId)
+        put("title", title)
+        put("artist", artist)
+        put("isPlaying", isPlaying)
+        put("startedBy", startedBy)
+        put("startedByUid", startedByUid)
+        put("startedByNumericUid", startedByNumericUid)
+        put("volume", volume.toDouble())
+    }
+
     fun publishMusicStateSignal(
         roomId: String,
         title: String,
@@ -366,16 +386,16 @@ fun AuraNavGraph(
         volume: Float
     ) {
         if (roomId.isBlank()) return
-        val payload = JSONObject().apply {
-            put("roomId", roomId)
-            put("title", title)
-            put("artist", artist)
-            put("isPlaying", isPlaying)
-            put("startedBy", startedBy)
-            put("startedByUid", startedByUid)
-            put("startedByNumericUid", startedByNumericUid)
-            put("volume", volume.toDouble())
-        }
+        val payload = buildMusicStatePayload(
+            roomId = roomId,
+            title = title,
+            artist = artist,
+            isPlaying = isPlaying,
+            startedBy = startedBy,
+            startedByUid = startedByUid,
+            startedByNumericUid = startedByNumericUid,
+            volume = volume
+        )
         AuraSignalingManager.publish("music_state", payload, roomId)
     }
 
@@ -449,7 +469,17 @@ fun AuraNavGraph(
     var inviteTargetSeatNumber by remember { mutableStateOf<Int?>(null) }
     var pendingRoomMentionName by remember { mutableStateOf<String?>(null) }
     var showMusicPickerSheet by remember { mutableStateOf(false) }
-    var isMusicBarVisible by remember { mutableStateOf(true) }
+    var isMusicBarVisible by remember { mutableStateOf(false) }
+    var musicPositionMs by remember { mutableStateOf(0L) }
+    var musicDurationMs by remember { mutableStateOf(0L) }
+
+    fun seekActiveMusicTo(targetMs: Long) {
+        val song = musicPlayer.currentSong.value ?: return
+        val maxDur = musicDurationMs.takeIf { it > 0L } ?: song.durationMs
+        val clamped = if (maxDur > 0L) targetMs.coerceIn(0L, maxDur) else targetMs.coerceAtLeast(0L)
+        musicPositionMs = clamped
+        voiceEngine.seekAudioMixing(clamped.toInt())
+    }
 
     LaunchedEffect(Unit) {
         AuraSignalingManager.events.collect { event ->
@@ -519,7 +549,6 @@ fun AuraNavGraph(
                     val isPlaying = p.optBoolean("isPlaying", false)
                     val starterName = p.optString("startedBy")
                     if (starterNetId != myAuthUid) {
-                        val prevTitle = session.room.activeMusicTitle
                         if (title.isNotBlank() && isPlaying && musicPlayer.currentSong.value != null) {
                             // Another user started a track: stop our own mixing immediately.
                             voiceEngine.stopAudioMixing()
@@ -533,8 +562,8 @@ fun AuraNavGraph(
                             startedBy = starterName,
                             startedByUid = starterNetId
                         )
-                        if (title.isNotBlank() && title != prevTitle) {
-                            isMusicBarVisible = true
+                        if (title.isBlank()) {
+                            isMusicBarVisible = false
                         }
                         val remoteAudioUid = starterNumUid.toIntOrNull() ?: 0
                         if (remoteAudioUid > 0 && title.isNotBlank()) {
@@ -1355,6 +1384,9 @@ fun AuraNavGraph(
             voiceEngine.stopAudioMixing()
             mixingSongId = null
             mixingPaused = false
+            musicPositionMs = 0L
+            musicDurationMs = 0L
+            isMusicBarVisible = false
             roomController.updateRoomMusic("", "", false, "", "")
             publishMusicStateSignal(
                 roomId = room.id,
@@ -1384,6 +1416,8 @@ fun AuraNavGraph(
             voiceEngine.stopAudioMixing()
             mixingSongId = null
             mixingPaused = false
+            musicPositionMs = 0L
+            musicDurationMs = 0L
             return@LaunchedEffect
         }
         val room = session.room
@@ -1409,6 +1443,9 @@ fun AuraNavGraph(
             voiceEngine.stopAudioMixing()
             mixingSongId = null
             mixingPaused = false
+            musicPositionMs = 0L
+            musicDurationMs = 0L
+            isMusicBarVisible = false
             if (wasMixingOwned && room.activeMusicTitle.isNotBlank()) {
                 roomController.updateRoomMusic("", "", false, "", "")
                 publishMusicStateSignal(
@@ -1432,6 +1469,8 @@ fun AuraNavGraph(
                 voiceEngine.startAudioMixing(localPath, loop = false)
                 mixingSongId = song.id
                 mixingPaused = false
+                musicPositionMs = 0L
+                musicDurationMs = song.durationMs
             }
         } else if (isMusicPlaying && mixingPaused) {
             voiceEngine.resumeAudioMixing()
@@ -1461,6 +1500,33 @@ fun AuraNavGraph(
             startedByNumericUid = currentProfile.uid,
             volume = musicVolume
         )
+    }
+
+    LaunchedEffect(currentSong?.id, isMusicPlaying, mixingSongId) {
+        val song = currentSong
+        if (song == null || mixingSongId != song.id) {
+            musicPositionMs = 0L
+            musicDurationMs = song?.durationMs ?: 0L
+            return@LaunchedEffect
+        }
+        if (musicDurationMs <= 0L) {
+            musicDurationMs = song.durationMs
+        }
+        while (true) {
+            val engineDur = voiceEngine.getAudioMixingDurationMs()
+            if (engineDur > 0) {
+                musicDurationMs = engineDur.toLong()
+            } else if (musicDurationMs <= 0L && song.durationMs > 0L) {
+                musicDurationMs = song.durationMs
+            }
+            val enginePos = voiceEngine.getAudioMixingCurrentPositionMs()
+            if (enginePos >= 0) {
+                musicPositionMs = enginePos.toLong()
+                    .coerceIn(0L, musicDurationMs.coerceAtLeast(enginePos.toLong()))
+            }
+            if (!isMusicPlaying) break
+            kotlinx.coroutines.delay(500L)
+        }
     }
 
     fun popToHomeSafely() {
@@ -1515,7 +1581,9 @@ fun AuraNavGraph(
             lastStateSyncRoomId = ""
             musicStartedByNumericUid = ""
             processedGiftEventIds.clear()
-            isMusicBarVisible = true
+            isMusicBarVisible = false
+            musicPositionMs = 0L
+            musicDurationMs = 0L
             FloatingRoomBridge.updateSnapshot(null)
             RoomFloatingService.stop(context)
 
@@ -1523,8 +1591,11 @@ fun AuraNavGraph(
                 popToHomeSafely()
             }
 
+            voiceEngine.stopAudioMixing()
+            musicPlayer.stopAndClear()
+            roomController.leaveRoom()
             if (shouldStopMusicSignal && closingRoomId != null) {
-                publishMusicStateSignal(
+                val clearMusicPayload = buildMusicStatePayload(
                     roomId = closingRoomId,
                     title = "",
                     artist = "",
@@ -1534,11 +1605,10 @@ fun AuraNavGraph(
                     startedByNumericUid = "",
                     volume = musicVolume
                 )
+                AuraSignalingManager.publishAndDisconnect("music_state", clearMusicPayload, closingRoomId)
+            } else {
+                AuraSignalingManager.disconnect()
             }
-            // Non-blocking immediate state reset; blocking network/SDK cleanup runs off the UI thread.
-            roomController.leaveRoom()
-            AuraSignalingManager.disconnect()
-            musicPlayer.stopAndClear()
             persistOwnedRoomModerationOnLeave(sessionSnapshot)
             settleActiveComboNow(comboToSettle)
         } finally {
@@ -1633,6 +1703,10 @@ fun AuraNavGraph(
             return
         }
         RoomFloatingService.stop(context)
+        isMusicBarVisible = false
+        musicStartedByNumericUid = ""
+        musicPositionMs = 0L
+        musicDurationMs = 0L
         // Connect to Agora Signaling on the room's channel using our numeric UID.
         val myNumericUid = currentProfile.uid.ifBlank { com.auralive.app.auth.AuthManager.currentAuthUid() }
         com.auralive.app.audio.AuraSignalingManager.connect(
@@ -2996,6 +3070,8 @@ fun AuraNavGraph(
                     isMusicPlaying = isMusicPlaying,
                     isMusicBarVisible = isMusicBarVisible,
                     musicVolume = if (currentSong != null) musicVolume else listenerMusicVolume,
+                    musicPositionMs = musicPositionMs,
+                    musicDurationMs = musicDurationMs.takeIf { it > 0L } ?: (currentSong?.durationMs ?: 0L),
                     onSeatClick = { seat ->
                         when (val result = roomController.tapSeat(seat.seatNumber)) {
                             SeatTapResult.None -> Unit
@@ -3098,6 +3174,7 @@ fun AuraNavGraph(
                         isMusicBarVisible = true
                         musicPlayer.playNext()
                     },
+                    onSeekMusic = ::seekActiveMusicTo,
                     onHideMusicBar = { isMusicBarVisible = false },
                     onRestoreMusicBar = { isMusicBarVisible = true },
                     onMusicVolumeChange = { vol ->
@@ -3109,9 +3186,6 @@ fun AuraNavGraph(
                             val remoteAudioUid = musicStartedByNumericUid.toIntOrNull() ?: 0
                             voiceEngine.setRemoteUserAudioVolume(remoteAudioUid, (vol * 100).toInt())
                         }
-                    },
-                    onVoiceVolumeChange = { vol ->
-                        voiceEngine.setVoicePlaybackVolume((vol * 100).toInt())
                     },
                     onOpenRoomEdit = {
                         if (myRole == RoomRole.OWNER || myRole == RoomRole.ADMIN) {
@@ -3794,6 +3868,9 @@ fun AuraNavGraph(
                         activeRoomSession?.room?.musicStartedByUid == AuthManager.currentAuthUid()
                     musicPlayer.stopAndClear()
                     voiceEngine.stopAudioMixing()
+                    isMusicBarVisible = false
+                    musicPositionMs = 0L
+                    musicDurationMs = 0L
                     if (wasPlaying) {
                         roomController.updateRoomMusic("", "", false, "", "")
                         activeRoomSession?.room?.id?.let { rid ->
@@ -4107,6 +4184,9 @@ fun AuraNavGraph(
             roomMusicArtist = activeRoom?.activeMusicArtist.orEmpty(),
             isRoomMusicPlaying = activeRoom?.isMusicActive ?: false,
             roomMusicStarter = activeRoom?.musicStartedBy.orEmpty(),
+            musicPositionMs = musicPositionMs,
+            musicDurationMs = musicDurationMs.takeIf { it > 0L } ?: (currentSong?.durationMs ?: 0L),
+            onSeekMusic = ::seekActiveMusicTo,
             onPreviousSong = {
                 isMusicBarVisible = true
                 musicPlayer.playPrevious()
@@ -4119,6 +4199,9 @@ fun AuraNavGraph(
             onStopSong = {
                 musicPlayer.stopAndClear()
                 voiceEngine.stopAudioMixing()
+                isMusicBarVisible = false
+                musicPositionMs = 0L
+                musicDurationMs = 0L
                 roomController.updateRoomMusic(
                     title = "",
                     artist = "",
