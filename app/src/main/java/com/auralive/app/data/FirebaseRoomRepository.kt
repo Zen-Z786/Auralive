@@ -193,7 +193,7 @@ object FirebaseRoomRepository {
         (context?.applicationContext ?: context ?: appContextRef)
             ?.getSharedPreferences(PREFS_DEDUPE, Context.MODE_PRIVATE)
 
-    private fun stableMapHash(map: Map<String, Any>): Int {
+    private fun stableMapHash(map: Map<String, Any?>): Int {
         var h = 17
         map.entries.sortedBy { it.key }.forEach { (k, v) ->
             h = 31 * h + k.hashCode()
