@@ -1388,6 +1388,11 @@ class RoomController(
     }
 
     /** Applies remote seat take/leave/sync events received over Agora Signaling (0 Firestore writes). */
+    private fun resolveSignalUserId(rawUserId: String, uid: String = ""): String = if (
+        (myNetworkId.isNotBlank() && rawUserId == myNetworkId) ||
+        (myNumericUid.isNotBlank() && (uid == myNumericUid || rawUserId == myNumericUid))
+    ) LOCAL_USER_ID else rawUserId
+
     fun applySignalSeatState(payload: org.json.JSONObject): String? {
         val current = _session.value ?: return null
         val roomId = payload.optString("roomId", current.room.id)
@@ -1398,10 +1403,7 @@ class RoomController(
         val uid = payload.optString("uid").trim()
         if (rawUserId.isBlank() && uid.isBlank()) return null
 
-        val mappedId = if (
-            (myNetworkId.isNotBlank() && rawUserId == myNetworkId) ||
-            (myNumericUid.isNotBlank() && uid == myNumericUid)
-        ) LOCAL_USER_ID else rawUserId
+        val mappedId = resolveSignalUserId(rawUserId, uid)
 
         val roleStr = payload.optString("role")
         val parsedRole = RoomRole.entries.firstOrNull { it.name == roleStr } ?: current.roleOf(mappedId)
@@ -1521,7 +1523,7 @@ class RoomController(
             val musicOwner = current.room.musicStartedByUid.trim()
             val musicOwnerLeftSeat = current.room.activeMusicTitle.isNotBlank() &&
                 musicOwner.isNotBlank() &&
-                (musicOwner == rawUserId || musicOwner == uid || mapId(musicOwner) == mappedId)
+                (musicOwner == rawUserId || musicOwner == uid || resolveSignalUserId(musicOwner) == mappedId)
             val updatedRoom = current.room.copy(
                 listenerCount = (updatedSeats.count { it.occupant != null } + updatedAudience.size)
                     .coerceAtLeast(1).toString(),
