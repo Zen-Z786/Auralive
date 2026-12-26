@@ -181,6 +181,9 @@ class AgoraVoiceEngine(
     @Volatile
     private var appliedSpeakerphone: Boolean? = null
 
+    @Volatile
+    private var pendingMixingPlayoutVolume: Int = 45
+
     private var rtcEngine: RtcEngine? = null
     private var localParticipantId: String = "me"
     private var localNumericUid: Int = 0
@@ -261,6 +264,11 @@ class AgoraVoiceEngine(
         }
 
         override fun onAudioMixingStateChanged(state: Int, reason: Int) {
+            if (state == Constants.AUDIO_MIXING_STATE_PLAYING) {
+                runCatching {
+                    rtcEngine?.adjustAudioMixingPlayoutVolume(pendingMixingPlayoutVolume)
+                }
+            }
             if ((state == Constants.AUDIO_MIXING_STATE_STOPPED &&
                     reason != Constants.AUDIO_MIXING_REASON_STOPPED_BY_USER) ||
                 state == Constants.AUDIO_MIXING_STATE_FAILED
@@ -290,7 +298,13 @@ class AgoraVoiceEngine(
                 enableAudio()
                 disableVideo()
                 setChannelProfile(Constants.CHANNEL_PROFILE_LIVE_BROADCASTING)
-                setAudioProfile(Constants.AUDIO_PROFILE_DEFAULT, Constants.AUDIO_SCENARIO_CHATROOM)
+                // Use music profile + GAME_STREAMING scenario so Android stays on the media
+                // audio route and Agora 3A/AGC does not duck or pump music volume up & down.
+                setAudioProfile(
+                    Constants.AUDIO_PROFILE_MUSIC_HIGH_QUALITY,
+                    Constants.AUDIO_SCENARIO_GAME_STREAMING
+                )
+                setAudioScenario(Constants.AUDIO_SCENARIO_GAME_STREAMING)
                 setDefaultAudioRoutetoSpeakerphone(true)
                 runCatching { setParameters("{\"che.audio.keep.audiosession\":true}") }
                 enableAudioVolumeIndication(200, 3, true)
@@ -502,8 +516,9 @@ class AgoraVoiceEngine(
             // loopback=false publishes the mix to all channel users; cycle -1 = loop, 1 = once.
             val started = engine.startAudioMixing(filePath, false, if (loop) -1 else 1, 0) == 0
             if (started) {
-                // Keep published music gentle so voices remain clear over background music.
-                engine.adjustAudioMixingPublishVolume(36)
+                engine.adjustAudioMixingPlayoutVolume(pendingMixingPlayoutVolume)
+                // Keep published music balanced and steady so voices stay clear without pumping.
+                engine.adjustAudioMixingPublishVolume(55)
             }
             started
         }.getOrDefault(false)
@@ -523,6 +538,7 @@ class AgoraVoiceEngine(
 
     override fun setAudioMixingVolume(volumePercent: Int) {
         val volume = volumePercent.coerceIn(0, 100)
+        pendingMixingPlayoutVolume = volume
         runCatching {
             // Playout only: local slider adjusts my own phone without changing anyone else's volume.
             rtcEngine?.adjustAudioMixingPlayoutVolume(volume)
