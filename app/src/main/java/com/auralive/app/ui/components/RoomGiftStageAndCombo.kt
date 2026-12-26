@@ -1,8 +1,12 @@
 package com.auralive.app.ui.components
 
+import android.content.Context
+import android.graphics.Matrix
 import android.graphics.SurfaceTexture
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
-import android.net.Uri
 import android.util.Log
 import android.view.Surface
 import android.view.TextureView
@@ -13,6 +17,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +51,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -54,10 +61,12 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.appStr
@@ -68,11 +77,152 @@ import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPrimaryBrush
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private val giftVideoReleaseScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+object GiftVideoThumbCache {
+    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+
+    suspend fun getOrExtract(context: Context, rawSource: String): ImageBitmap? {
+        val cleanSource = rawSource.trim()
+        if (cleanSource.isBlank()) return null
+        cache[cleanSource]?.let { return it }
+
+        return withContext(Dispatchers.IO) {
+            cache[cleanSource]?.let { return@withContext it }
+            val retriever = MediaMetadataRetriever()
+            try {
+                when {
+                    cleanSource.startsWith("http://", true) || cleanSource.startsWith("https://", true) -> {
+                        val localPath = RoomEntryVideoPrefetcher.cachedPath(context, cleanSource)
+                            ?: RoomEntryVideoPrefetcher.downloadNow(context, cleanSource)
+                            ?: return@withContext null
+                        retriever.setDataSource(localPath)
+                    }
+                    cleanSource.startsWith("/") || cleanSource.startsWith("file://", true) -> {
+                        val path = cleanSource.removePrefix("file://")
+                        if (!File(path).exists()) return@withContext null
+                        retriever.setDataSource(path)
+                    }
+                    else -> {
+                        val assetPath = cleanSource.removePrefix("file:///android_asset/")
+                        context.assets.openFd(assetPath).use { afd ->
+                            retriever.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                        }
+                    }
+                }
+                val durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L
+                val candidateUs = if (durationMs > 500L) (durationMs * 1000L) / 3L else 150_000L
+                val bmp = retriever.getFrameAtTime(candidateUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.frameAtTime
+                bmp?.asImageBitmap()?.also { cache[cleanSource] = it }
+            } catch (_: Throwable) {
+                null
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }
+    }
+}
+
+@Composable
+fun GiftThumbIcon(
+    mediaType: GiftMediaType,
+    mediaUrl: String?,
+    fallbackEmoji: String,
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp,
+    fallbackFontSize: TextUnit = 24.sp
+) {
+    val cleanUrl = mediaUrl?.trim().orEmpty()
+    when {
+        mediaType == GiftMediaType.SVGA && cleanUrl.isNotBlank() -> {
+            SvgaStaticIcon(
+                svgaSource = cleanUrl,
+                fallbackEmoji = fallbackEmoji,
+                fallbackFontSize = fallbackFontSize,
+                modifier = modifier
+            )
+        }
+        mediaType == GiftMediaType.IMAGE && cleanUrl.isNotBlank() -> {
+            AsyncImage(
+                model = cleanUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = modifier
+            )
+        }
+        mediaType == GiftMediaType.MP4 && cleanUrl.isNotBlank() -> {
+            val context = LocalContext.current
+            var thumb by remember(cleanUrl) { mutableStateOf<ImageBitmap?>(null) }
+            LaunchedEffect(cleanUrl) {
+                thumb = GiftVideoThumbCache.getOrExtract(context, cleanUrl)
+            }
+            val loadedThumb = thumb
+            if (loadedThumb != null) {
+                Image(
+                    bitmap = loadedThumb,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = modifier.clip(RoundedCornerShape(cornerRadius))
+                )
+            } else {
+                Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                    Text(
+                        text = fallbackEmoji,
+                        fontSize = fallbackFontSize
+                    )
+                }
+            }
+        }
+        else -> {
+            Box(modifier = modifier, contentAlignment = Alignment.Center) {
+                Text(
+                    text = fallbackEmoji,
+                    fontSize = fallbackFontSize
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun GiftUrlIcon(
+    giftUrl: String?,
+    fallbackEmoji: String,
+    modifier: Modifier = Modifier,
+    fallbackFontSize: TextUnit = 13.sp
+) {
+    val clean = giftUrl?.trim().orEmpty()
+    val mediaType = when {
+        clean.endsWith(".svga", ignoreCase = true) -> GiftMediaType.SVGA
+        CloudflareR2Uploader.isVideoWallpaperUrl(clean) -> GiftMediaType.MP4
+        clean.startsWith("http://", true) || clean.startsWith("https://", true) -> GiftMediaType.IMAGE
+        else -> GiftMediaType.NONE
+    }
+    GiftThumbIcon(
+        mediaType = mediaType,
+        mediaUrl = clean.ifBlank { null },
+        fallbackEmoji = fallbackEmoji,
+        cornerRadius = 4.dp,
+        fallbackFontSize = fallbackFontSize,
+        modifier = modifier
+    )
+}
 
 data class ActiveLaunchGift(
     val id: Long,
@@ -137,25 +287,14 @@ fun GiftLaunchToStageOverlay(
             .scale(scale),
         contentAlignment = Alignment.Center
     ) {
-        if (launchGift.gift.mediaType == GiftMediaType.SVGA && !launchGift.gift.mediaUrl.isNullOrBlank()) {
-            SvgaStaticIcon(
-                svgaSource = launchGift.gift.mediaUrl,
-                fallbackEmoji = launchGift.gift.emoji,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else if (launchGift.gift.mediaType == GiftMediaType.IMAGE && !launchGift.gift.mediaUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = launchGift.gift.mediaUrl,
-                contentDescription = launchGift.gift.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = launchGift.gift.emoji,
-                fontSize = 26.sp
-            )
-        }
+        GiftThumbIcon(
+            mediaType = launchGift.gift.mediaType,
+            mediaUrl = launchGift.gift.mediaUrl,
+            fallbackEmoji = launchGift.gift.emoji,
+            cornerRadius = 12.dp,
+            fallbackFontSize = 26.sp,
+            modifier = Modifier.fillMaxSize()
+        )
     }
 }
 
@@ -178,40 +317,76 @@ fun GiftStageCenterPlayer(
     val gift = stageGift.gift
     var svgaPlaybackFinished by remember(stageGift.id) { mutableStateOf(false) }
     var svgaErrorSource by remember(stageGift.id) { mutableStateOf<String?>(null) }
+    var mp4PlaybackFinished by remember(stageGift.id) { mutableStateOf(false) }
+    var mp4ErrorReason by remember(stageGift.id) { mutableStateOf<String?>(null) }
 
-    if (gift.mediaType == GiftMediaType.SVGA) {
-        LaunchedEffect(stageGift.id) {
-            delay(12000L)
-            if (svgaErrorSource == null && !svgaPlaybackFinished) {
-                svgaPlaybackFinished = true
+    when (gift.mediaType) {
+        GiftMediaType.SVGA -> {
+            LaunchedEffect(stageGift.id) {
+                delay(12000L)
+                if (svgaErrorSource == null && !svgaPlaybackFinished) {
+                    svgaPlaybackFinished = true
+                }
+            }
+
+            LaunchedEffect(svgaPlaybackFinished) {
+                if (svgaPlaybackFinished) {
+                    onCompleted(true)
+                }
+            }
+
+            LaunchedEffect(svgaErrorSource) {
+                val failedFile = svgaErrorSource
+                if (failedFile != null) {
+                    Toast.makeText(
+                        context,
+                        runtimeStr(
+                            "Failed to play SVGA file: $failedFile",
+                            "SVGA फ़ाइल नहीं चली: $failedFile"
+                        ),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    delay(2800L)
+                    onCompleted(false)
+                }
             }
         }
+        GiftMediaType.MP4 -> {
+            LaunchedEffect(stageGift.id) {
+                // Full-screen heavy MP4 gifts can run longer; dismiss cleanly if playback stalls.
+                delay(24000L)
+                if (mp4ErrorReason == null && !mp4PlaybackFinished) {
+                    mp4PlaybackFinished = true
+                }
+            }
 
-        LaunchedEffect(svgaPlaybackFinished) {
-            if (svgaPlaybackFinished) {
+            LaunchedEffect(mp4PlaybackFinished) {
+                if (mp4PlaybackFinished) {
+                    onCompleted(true)
+                }
+            }
+
+            LaunchedEffect(mp4ErrorReason) {
+                val reason = mp4ErrorReason
+                if (reason != null) {
+                    Toast.makeText(
+                        context,
+                        runtimeStr(
+                            "Video gift failed: $reason",
+                            "वीडियो गिफ्ट नहीं चला: $reason"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    delay(1200L)
+                    onCompleted(true)
+                }
+            }
+        }
+        else -> {
+            LaunchedEffect(stageGift.id) {
+                delay(900L)
                 onCompleted(true)
             }
-        }
-
-        LaunchedEffect(svgaErrorSource) {
-            val failedFile = svgaErrorSource
-            if (failedFile != null) {
-                Toast.makeText(
-                    context,
-                    runtimeStr(
-                        "Failed to play SVGA file: $failedFile",
-                        "SVGA फ़ाइल नहीं चली: $failedFile"
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-                delay(2800L)
-                onCompleted(false)
-            }
-        }
-    } else {
-        LaunchedEffect(stageGift.id) {
-            delay(900L)
-            onCompleted(true)
         }
     }
 
@@ -271,10 +446,12 @@ fun GiftStageCenterPlayer(
                 }
 
                 GiftMediaType.MP4 -> {
-                    // Heavy MP4 gifts play full screen
+                    // Heavy MP4 gifts play full screen until video finishes
                     Mp4GiftTexturePlayer(
                         mp4Source = gift.mediaUrl,
                         fallbackEmoji = gift.emoji,
+                        onFinished = { mp4PlaybackFinished = true },
+                        onError = { reason -> mp4ErrorReason = reason },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -313,43 +490,75 @@ fun Mp4GiftTexturePlayer(
     mp4Source: String?,
     fallbackEmoji: String,
     modifier: Modifier = Modifier,
-    onFinished: (() -> Unit)? = null
+    onFinished: (() -> Unit)? = null,
+    onError: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cleanSource = mp4Source?.trim().orEmpty()
-    var videoReady by remember(cleanSource) { mutableStateOf(false) }
-    var hasVideoSource by remember(cleanSource) {
-        mutableStateOf(
-            cleanSource.isNotEmpty() &&
-                (cleanSource.startsWith("http://", true) ||
-                    cleanSource.startsWith("https://", true) ||
-                    ((cleanSource.startsWith("/") || cleanSource.startsWith("file://", true)) &&
-                        java.io.File(cleanSource.removePrefix("file://")).exists()))
-        )
-    }
+    var resolvedPath by remember(cleanSource) { mutableStateOf<String?>(null) }
+    var isAssetSource by remember(cleanSource) { mutableStateOf(false) }
+    var resolveFailed by remember(cleanSource) { mutableStateOf(false) }
 
     LaunchedEffect(cleanSource) {
-        hasVideoSource = when {
-            cleanSource.isEmpty() -> false
-            cleanSource.startsWith("http://", true) || cleanSource.startsWith("https://", true) -> true
+        resolvedPath = null
+        isAssetSource = false
+        resolveFailed = false
+        when {
+            cleanSource.isEmpty() -> {
+                resolveFailed = true
+                onError?.invoke("Empty video path")
+            }
+            cleanSource.startsWith("http://", true) || cleanSource.startsWith("https://", true) -> {
+                val localPath = withContext(Dispatchers.IO) {
+                    RoomEntryVideoPrefetcher.cachedPath(context, cleanSource)
+                        ?: RoomEntryVideoPrefetcher.downloadNow(context, cleanSource)
+                }
+                if (localPath != null) {
+                    resolvedPath = localPath
+                } else {
+                    resolveFailed = true
+                    onError?.invoke("Download failed")
+                }
+            }
             cleanSource.startsWith("/") || cleanSource.startsWith("file://", true) -> {
                 val path = cleanSource.removePrefix("file://")
-                java.io.File(path).exists()
+                if (File(path).exists()) {
+                    resolvedPath = path
+                } else {
+                    resolveFailed = true
+                    onError?.invoke("File missing")
+                }
             }
-            else -> try {
-                context.assets.openFd(cleanSource.removePrefix("file:///android_asset/")).close()
-                true
-            } catch (_: Throwable) {
-                false
+            else -> {
+                val assetPath = cleanSource.removePrefix("file:///android_asset/")
+                val exists = runCatching {
+                    context.assets.openFd(assetPath).close()
+                    true
+                }.getOrDefault(false)
+                if (exists) {
+                    isAssetSource = true
+                    resolvedPath = assetPath
+                } else {
+                    resolveFailed = true
+                    onError?.invoke("Asset not found")
+                }
             }
         }
     }
 
-    if (!hasVideoSource) {
+    if (resolveFailed) {
         AnimatedGiftBurstFallback(
             emoji = fallbackEmoji,
             modifier = modifier
         )
+        return
+    }
+
+    val playableSource = resolvedPath
+    if (playableSource == null) {
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            androidx.compose.material3.CircularProgressIndicator(color = AuraPink)
+        }
         return
     }
 
@@ -362,22 +571,15 @@ fun Mp4GiftTexturePlayer(
         val surface = activeSurface
         playerRef = null
         activeSurface = null
-        videoReady = false
-        try {
-            mp?.stop()
-        } catch (_: Throwable) {
-        }
-        try {
-            mp?.release()
-        } catch (_: Throwable) {
-        }
-        try {
-            surface?.release()
-        } catch (_: Throwable) {
+        if (mp == null && surface == null) return
+        giftVideoReleaseScope.launch {
+            try { mp?.stop() } catch (_: Throwable) {}
+            try { mp?.release() } catch (_: Throwable) {}
+            try { surface?.release() } catch (_: Throwable) {}
         }
     }
 
-    DisposableEffect(cleanSource) {
+    DisposableEffect(playableSource) {
         isDisposed = false
         onDispose {
             isDisposed = true
@@ -391,6 +593,22 @@ fun Mp4GiftTexturePlayer(
             factory = { ctx ->
                 TextureView(ctx).apply {
                     isOpaque = false
+                    var videoW = 0
+                    var videoH = 0
+
+                    fun applyCenterCrop(viewW: Int, viewH: Int) {
+                        if (viewW <= 0 || viewH <= 0 || videoW <= 0 || videoH <= 0) return
+                        val scaleX = viewW.toFloat() / videoW.toFloat()
+                        val scaleY = viewH.toFloat() / videoH.toFloat()
+                        val maxScale = maxOf(scaleX, scaleY)
+                        val scaledW = videoW * maxScale
+                        val scaledH = videoH * maxScale
+                        val matrix = Matrix().apply {
+                            setScale(scaledW / viewW.toFloat(), scaledH / viewH.toFloat(), viewW / 2f, viewH / 2f)
+                        }
+                        setTransform(matrix)
+                    }
+
                     surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                             if (isDisposed) return
@@ -402,49 +620,64 @@ fun Mp4GiftTexturePlayer(
                                 activeSurface = surface
                                 mp.setSurface(surface)
                                 mp.isLooping = false
-                                when {
-                                    cleanSource.startsWith("http://", true) ||
-                                        cleanSource.startsWith("https://", true) -> {
-                                        mp.setDataSource(ctx, Uri.parse(cleanSource))
-                                    }
-                                    cleanSource.startsWith("/") ||
-                                        cleanSource.startsWith("file://", true) -> {
-                                        mp.setDataSource(cleanSource.removePrefix("file://"))
-                                    }
-                                    else -> {
-                                        val afd = ctx.assets.openFd(cleanSource.removePrefix("file:///android_asset/"))
+                                val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                                val inVoiceRoute = am != null &&
+                                    (am.mode == AudioManager.MODE_IN_COMMUNICATION || am.mode == AudioManager.MODE_IN_CALL) &&
+                                    am.isSpeakerphoneOn
+                                mp.setAudioAttributes(
+                                    AudioAttributes.Builder()
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                        .setUsage(
+                                            if (inVoiceRoute) AudioAttributes.USAGE_VOICE_COMMUNICATION
+                                            else AudioAttributes.USAGE_MEDIA
+                                        )
+                                        .build()
+                                )
+                                if (isAssetSource) {
+                                    ctx.assets.openFd(playableSource).use { afd ->
                                         mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                                        afd.close()
                                     }
+                                } else {
+                                    mp.setDataSource(playableSource)
+                                }
+                                mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                    if (isDisposed) return@setOnVideoSizeChangedListener
+                                    videoW = vw
+                                    videoH = vh
+                                    applyCenterCrop(width, height)
                                 }
                                 mp.setOnPreparedListener { readyMp ->
                                     if (isDisposed || playerRef !== readyMp) {
-                                        runCatching { readyMp.stop() }
-                                        runCatching { readyMp.release() }
+                                        giftVideoReleaseScope.launch {
+                                            try { readyMp.stop() } catch (_: Throwable) {}
+                                            try { readyMp.release() } catch (_: Throwable) {}
+                                        }
                                         return@setOnPreparedListener
                                     }
-                                    videoReady = true
+                                    readyMp.setVolume(1f, 1f)
+                                    videoW = readyMp.videoWidth
+                                    videoH = readyMp.videoHeight
+                                    applyCenterCrop(width, height)
                                     readyMp.start()
                                 }
                                 mp.setOnCompletionListener {
-                                    videoReady = false
                                     if (!isDisposed) onFinished?.invoke()
                                 }
                                 mp.setOnErrorListener { _, what, extra ->
-                                    Log.e("Mp4GiftTexturePlayer", "Video playback error what=$what extra=$extra source=$cleanSource")
-                                    videoReady = false
-                                    if (!isDisposed) onFinished?.invoke()
+                                    Log.e("Mp4GiftTexturePlayer", "Video playback error what=$what extra=$extra source=$playableSource")
+                                    if (!isDisposed) onError?.invoke("MediaPlayer error $what/$extra")
                                     true
                                 }
                                 mp.prepareAsync()
                             } catch (e: Throwable) {
-                                Log.e("Mp4GiftTexturePlayer", "Video setup failed for $cleanSource", e)
-                                videoReady = false
-                                if (!isDisposed) onFinished?.invoke()
+                                Log.e("Mp4GiftTexturePlayer", "Video setup failed for $playableSource", e)
+                                if (!isDisposed) onError?.invoke(e.message ?: "Video setup failed")
                             }
                         }
 
-                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = Unit
+                        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {
+                            applyCenterCrop(w, h)
+                        }
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
                             isDisposed = true
                             releaseResources()
@@ -455,13 +688,6 @@ fun Mp4GiftTexturePlayer(
                 }
             }
         )
-
-        if (!videoReady && fallbackEmoji.isNotBlank()) {
-            AnimatedGiftBurstFallback(
-                emoji = fallbackEmoji,
-                modifier = Modifier.fillMaxSize()
-            )
-        }
     }
 }
 
@@ -527,25 +753,14 @@ fun GiftFlyOverlay(
                 .scale(scale),
             contentAlignment = Alignment.Center
         ) {
-            if (flyGift.gift.mediaType == GiftMediaType.SVGA && !flyGift.gift.mediaUrl.isNullOrBlank()) {
-                SvgaStaticIcon(
-                    svgaSource = flyGift.gift.mediaUrl,
-                    fallbackEmoji = flyGift.gift.emoji,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else if (flyGift.gift.mediaType == GiftMediaType.IMAGE && !flyGift.gift.mediaUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = flyGift.gift.mediaUrl,
-                    contentDescription = flyGift.gift.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Text(
-                    text = flyGift.gift.emoji,
-                    fontSize = 26.sp
-                )
-            }
+            GiftThumbIcon(
+                mediaType = flyGift.gift.mediaType,
+                mediaUrl = flyGift.gift.mediaUrl,
+                fallbackEmoji = flyGift.gift.emoji,
+                cornerRadius = 12.dp,
+                fallbackFontSize = 26.sp,
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 }
@@ -579,30 +794,16 @@ fun SeatGiftArrivalBurst(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center
     ) {
-        if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
-            SvgaStaticIcon(
-                svgaSource = gift.mediaUrl,
-                fallbackEmoji = gift.emoji,
-                modifier = Modifier
-                    .size(34.dp)
-                    .scale(scale)
-            )
-        } else if (gift.mediaType == GiftMediaType.IMAGE && !gift.mediaUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = gift.mediaUrl,
-                contentDescription = gift.name,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(34.dp)
-                    .scale(scale)
-            )
-        } else {
-            Text(
-                text = gift.emoji,
-                fontSize = 22.sp,
-                modifier = Modifier.scale(scale)
-            )
-        }
+        GiftThumbIcon(
+            mediaType = gift.mediaType,
+            mediaUrl = gift.mediaUrl,
+            fallbackEmoji = gift.emoji,
+            cornerRadius = 10.dp,
+            fallbackFontSize = 22.sp,
+            modifier = Modifier
+                .size(34.dp)
+                .scale(scale)
+        )
     }
 }
 

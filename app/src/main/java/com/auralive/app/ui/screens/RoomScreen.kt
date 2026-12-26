@@ -204,6 +204,7 @@ import com.auralive.app.ui.components.RoomEntryFullscreenOverlay
 import com.auralive.app.ui.components.GiftFlyOverlay
 import com.auralive.app.ui.components.GiftLaunchToStageOverlay
 import com.auralive.app.ui.components.GiftStageCenterPlayer
+import com.auralive.app.ui.components.GiftUrlIcon
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.components.RoomComboFloatingButton
 import com.auralive.app.ui.components.RoomEmojiSheet
@@ -2771,26 +2772,12 @@ private fun RoomChatRow(
                     }
                     val iconUrl = message.giftIconUrl?.trim().orEmpty()
                     val fallbackEmoji = message.giftFallbackEmoji?.ifBlank { null } ?: "🎁"
-                    if (iconUrl.endsWith(".svga", ignoreCase = true)) {
-                        SvgaStaticIcon(
-                            svgaSource = iconUrl,
-                            fallbackEmoji = fallbackEmoji,
-                            fallbackFontSize = 13.sp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else if (iconUrl.startsWith("http://", true) || iconUrl.startsWith("https://", true)) {
-                        AsyncImage(
-                            model = iconUrl,
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Text(
-                            text = fallbackEmoji,
-                            fontSize = 13.sp
-                        )
-                    }
+                    GiftUrlIcon(
+                        giftUrl = iconUrl,
+                        fallbackEmoji = fallbackEmoji,
+                        fallbackFontSize = 13.sp,
+                        modifier = Modifier.size(18.dp)
+                    )
                     if (!message.giftSuffixText.isNullOrBlank()) {
                         Text(
                             text = message.giftSuffixText,

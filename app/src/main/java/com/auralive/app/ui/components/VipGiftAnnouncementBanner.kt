@@ -239,26 +239,12 @@ fun VipGiftAnnouncementOverlay(
                             maxLines = 1
                         )
                         val giftUrl = banner.giftIconUrl?.trim().orEmpty()
-                        if (giftUrl.endsWith(".svga", ignoreCase = true)) {
-                            SvgaStaticIcon(
-                                svgaSource = giftUrl,
-                                fallbackEmoji = banner.giftEmoji,
-                                fallbackFontSize = 12.sp,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else if (giftUrl.startsWith("http://", true) || giftUrl.startsWith("https://", true)) {
-                            AsyncImage(
-                                model = giftUrl,
-                                contentDescription = banner.giftName,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        } else {
-                            Text(
-                                text = banner.giftEmoji,
-                                fontSize = 12.sp
-                            )
-                        }
+                        GiftUrlIcon(
+                            giftUrl = giftUrl,
+                            fallbackEmoji = banner.giftEmoji,
+                            fallbackFontSize = 12.sp,
+                            modifier = Modifier.size(16.dp)
+                        )
                         Text(
                             text = " ${banner.giftName} to ${banner.recipientName}",
                             color = Color.White,

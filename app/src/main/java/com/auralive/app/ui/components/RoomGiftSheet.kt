@@ -467,44 +467,29 @@ fun RoomGiftSheet(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            if (gift.mediaType == GiftMediaType.SVGA && !gift.mediaUrl.isNullOrBlank()) {
-                                Box(
-                                    modifier = Modifier.size(50.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    SvgaStaticIcon(
-                                        svgaSource = gift.mediaUrl,
-                                        fallbackEmoji = gift.emoji,
-                                        fallbackFontSize = 26.sp,
-                                        modifier = Modifier.size(48.dp)
-                                    )
-                                }
-                            } else if (gift.mediaType == GiftMediaType.IMAGE && !gift.mediaUrl.isNullOrBlank()) {
-                                AsyncImage(
-                                    model = gift.mediaUrl,
-                                    contentDescription = gift.name,
-                                    contentScale = ContentScale.Fit,
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        Brush.radialGradient(
+                                            listOf(
+                                                giftColors.first().copy(alpha = 0.22f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                GiftThumbIcon(
+                                    mediaType = gift.mediaType,
+                                    mediaUrl = gift.mediaUrl,
+                                    fallbackEmoji = gift.emoji,
+                                    cornerRadius = 10.dp,
+                                    fallbackFontSize = 26.sp,
                                     modifier = Modifier.size(48.dp)
                                 )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(50.dp)
-                                        .background(
-                                            Brush.radialGradient(
-                                                listOf(
-                                                    giftColors.first().copy(alpha = 0.28f),
-                                                    Color.Transparent
-                                                )
-                                            ),
-                                            CircleShape
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = gift.emoji,
-                                        fontSize = 26.sp
-                                    )
+                                if (gift.mediaType == GiftMediaType.MP4) {
                                     Text(
                                         text = "MP4",
                                         color = colors.accentPink,
@@ -512,7 +497,7 @@ fun RoomGiftSheet(
                                         fontWeight = FontWeight.ExtraBold,
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .background(colors.surface, RoundedCornerShape(4.dp))
+                                            .background(colors.surface.copy(alpha = 0.88f), RoundedCornerShape(4.dp))
                                             .padding(horizontal = 3.dp, vertical = 1.dp)
                                     )
                                 }

@@ -141,9 +141,15 @@ object RoomGiftCatalog {
         dynamicGifts = items
             .filter { it.category == "gift" }
             .map { item ->
-                val type = when (item.mediaType.lowercase()) {
-                    "svga" -> GiftMediaType.SVGA
-                    "video" -> GiftMediaType.MP4
+                val cleanUrl = item.url.trim().substringBefore('?').substringBefore('#').lowercase()
+                val type = when {
+                    item.mediaType.equals("svga", true) || cleanUrl.endsWith(".svga") -> GiftMediaType.SVGA
+                    item.mediaType.equals("video", true) ||
+                        item.mediaType.equals("mp4", true) ||
+                        cleanUrl.endsWith(".mp4") ||
+                        cleanUrl.endsWith(".webm") ||
+                        cleanUrl.endsWith(".mov") ||
+                        cleanUrl.endsWith(".m4v") -> GiftMediaType.MP4
                     else -> GiftMediaType.IMAGE
                 }
                 RoomGift(

@@ -1818,7 +1818,8 @@ class RoomController(
         val cleanSender = senderName.trim().ifBlank { "User" }
         val iconUrl = if (
             gift.mediaType == com.auralive.app.data.GiftMediaType.SVGA ||
-            gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE
+            gift.mediaType == com.auralive.app.data.GiftMediaType.IMAGE ||
+            gift.mediaType == com.auralive.app.data.GiftMediaType.MP4
         ) {
             gift.mediaUrl?.trim()?.ifBlank { null }
         } else {

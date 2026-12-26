@@ -772,7 +772,8 @@ fun AuraNavGraph(
         )
         val iconUrl = if (
             gift.mediaType == GiftMediaType.SVGA ||
-            gift.mediaType == GiftMediaType.IMAGE
+            gift.mediaType == GiftMediaType.IMAGE ||
+            gift.mediaType == GiftMediaType.MP4
         ) gift.mediaUrl else null
         enqueueOrUpdateSignalVipBanner(
             roomId = session.room.id,
@@ -907,6 +908,12 @@ fun AuraNavGraph(
                 mediaType = mediaType,
                 mediaUrl = p.optString("giftMediaUrl").ifBlank { null }
             )
+            if (gift.mediaType == GiftMediaType.MP4 && !gift.mediaUrl.isNullOrBlank()) {
+                val url = gift.mediaUrl.trim()
+                if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+                    com.auralive.app.ui.components.RoomEntryVideoPrefetcher.prefetch(context, url)
+                }
+            }
             val comboId = p.optString("comboId").ifBlank {
                 event.eventId.ifBlank { "${System.nanoTime()}" }
             }
