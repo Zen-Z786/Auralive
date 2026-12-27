@@ -886,18 +886,6 @@ fun RoomScreen(
                             )
                         }
                     }
-
-                    val activeEntryBanner = session.entryBannerQueue.firstOrNull()
-                    if (activeEntryBanner != null) {
-                        RoomEntryBanner(
-                            event = activeEntryBanner,
-                            onFinished = onConsumeEntryBanner,
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(top = 2.dp)
-                                .zIndex(5f)
-                        )
-                    }
                 }
             }
 
@@ -1360,6 +1348,20 @@ fun RoomScreen(
                         .zIndex(30f)
                 )
             }
+        }
+
+        // Single sliding "enters in this room" patti overlaid ON TOP of entry video/SVGA for 3 seconds.
+        val activeEntryBanner = session.entryBannerQueue.firstOrNull()
+        if (activeEntryBanner != null) {
+            RoomEntryBanner(
+                event = activeEntryBanner,
+                onFinished = onConsumeEntryBanner,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 12.dp)
+                    .padding(top = 96.dp)
+                    .zIndex(35f)
+            )
         }
     }
 

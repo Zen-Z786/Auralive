@@ -21,8 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -52,6 +56,18 @@ fun RoomEntryBanner(
     modifier: Modifier = Modifier
 ) {
     val offsetFraction = remember(event.id) { Animatable(1.05f) }
+    var consumed by remember(event.id) { mutableStateOf(false) }
+
+    fun finishBannerOnce() {
+        if (!consumed) {
+            consumed = true
+            onFinished(event.id)
+        }
+    }
+
+    DisposableEffect(event.id) {
+        onDispose { finishBannerOnce() }
+    }
     val frameAsset = remember(event.frameId) { ProfileStoreData.frameSvgaForId(event.frameId) }
     val frameColors = remember(event.frameId) {
         ProfileStoreData.frameColorsForId(event.frameId)?.map { Color(it) }
@@ -93,12 +109,12 @@ fun RoomEntryBanner(
             targetValue = 0f,
             animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing)
         )
-        delay(2200L)
+        delay(3000L)
         offsetFraction.animateTo(
             targetValue = -1.05f,
             animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing)
         )
-        onFinished(event.id)
+        finishBannerOnce()
     }
 
     BoxWithConstraints(
@@ -111,6 +127,7 @@ fun RoomEntryBanner(
 
         Surface(
             modifier = Modifier
+                .align(Alignment.Center)
                 .fillMaxWidth(0.92f)
                 .offset { IntOffset(x = xPx, y = 0) },
             shape = RoundedCornerShape(50),
