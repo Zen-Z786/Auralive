@@ -461,25 +461,6 @@ fun AuraNavGraph(
         }
     }
 
-    LaunchedEffect(activeRoomSession?.room?.id, myFamilyDetail?.id, myAuthUid) {
-        val fam = myFamilyDetail ?: return@LaunchedEffect
-        val room = activeRoomSession?.room ?: return@LaunchedEffect
-        val isFamilyRoom = room.ownerUid == fam.leaderAuthUid ||
-            fam.adminAuthUids.contains(room.ownerUid) ||
-            (fam.leaderUid.isNotBlank() && room.ownerId == fam.leaderUid)
-        if (!isFamilyRoom || myAuthUid.isBlank()) return@LaunchedEffect
-
-        while (true) {
-            delay(60_000L)
-            val curSession = roomController.session.value ?: break
-            if (curSession.room.id != room.id) break
-            val micOn = curSession.seats.firstOrNull {
-                it.occupant?.userId == RoomController.LOCAL_USER_ID
-            }?.occupant?.isMicOn == true
-            FamilyRepository.tickLocalFamilyRoomMinutes(context, myAuthUid, micOn)
-        }
-    }
-
     val homeGridState = rememberLazyGridState()
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
@@ -1111,6 +1092,24 @@ fun AuraNavGraph(
 
     // Firebase-backed DM threads (realtime across phones) merged with local threads.
     val myAuthUid = com.auralive.app.auth.AuthManager.currentAuthUid()
+    LaunchedEffect(activeRoomSession?.room?.id, myFamilyDetail?.id, myAuthUid) {
+        val fam = myFamilyDetail ?: return@LaunchedEffect
+        val room = activeRoomSession?.room ?: return@LaunchedEffect
+        val isFamilyRoom = room.ownerUid == fam.leaderAuthUid ||
+            fam.adminAuthUids.contains(room.ownerUid) ||
+            (fam.leaderUid.isNotBlank() && room.ownerId == fam.leaderUid)
+        if (!isFamilyRoom || myAuthUid.isBlank()) return@LaunchedEffect
+
+        while (true) {
+            delay(60_000L)
+            val curSession = roomController.session.value ?: break
+            if (curSession.room.id != room.id) break
+            val micOn = curSession.seats.firstOrNull {
+                it.occupant?.userId == RoomController.LOCAL_USER_ID
+            }?.occupant?.isMicOn == true
+            FamilyRepository.tickLocalFamilyRoomMinutes(context, myAuthUid, micOn)
+        }
+    }
     var remoteChatThreads by remember { mutableStateOf<List<ChatThread>>(emptyList()) }
     DisposableEffect(myAuthUid) {
         val registration = FirebaseRoomRepository.observeMyDirectChatThreads(
@@ -2672,12 +2671,8 @@ fun AuraNavGraph(
                     onOpenDataCenter = {
                         navController.navigate(Screen.DataCenter.route)
                     },
-                    onOpenFamily = { targetFamId ->
-                        if (targetFamId.isNullOrBlank()) {
-                            navController.navigate(Screen.Family.route)
-                        } else {
-                            navController.navigate(Screen.FamilyDetailRoute.createRoute(targetFamId))
-                        }
+                    onOpenFamily = {
+                        navController.navigate(Screen.Family.route)
                     },
                     onOpenSettings = {
                         navController.navigate(Screen.Settings.route)
@@ -4934,7 +4929,14 @@ private fun FamilyRouteHost(
         },
         onUpdateDiamonds = { newDiamonds ->
             coroutineScope.launch {
-                userPreferences.saveProfile(diamonds = newDiamonds)
+                userPreferences.saveProfile(
+                    loginMethod = currentProfile.loginMethod,
+                    name = currentProfile.name,
+                    bio = currentProfile.bio,
+                    interests = currentProfile.interests,
+                    avatarIndex = currentProfile.avatarIndex,
+                    diamonds = newDiamonds
+                )
             }
         },
         onSyncLocalFamily = { detail ->

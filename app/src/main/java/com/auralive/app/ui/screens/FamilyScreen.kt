@@ -94,7 +94,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.auralive.app.data.AuthManager
+import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.FamilyConfig
 import com.auralive.app.data.FamilyDailyTaskState
@@ -108,14 +108,14 @@ import com.auralive.app.data.FamilyTrendPost
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
+import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraTheme
-import com.auralive.app.utils.appStr
-import com.auralive.app.utils.runtimeStr
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
