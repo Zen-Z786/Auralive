@@ -1362,25 +1362,56 @@ object FirebaseRoomRepository {
                         val photos = (doc.get("participantPhotos") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
                         val frames = (doc.get("participantFrames") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
                         val bubbles = (doc.get("participantBubbles") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
+                        val cachedMeta = partnerMetaCache[other]
                         val unread = (doc.get("unread") as? Map<String, Any>)?.get(myUid)?.toString()?.toIntOrNull() ?: 0
                         val lastTs = doc.getLong("lastTimestamp") ?: 0L
                         ChatThread(
                             userId = other,
-                            userName = names[other].orEmpty().ifBlank { "User" },
-                            uid = "",
+                            userName = cachedMeta?.name?.ifBlank { null } ?: names[other].orEmpty().ifBlank { "User" },
+                            uid = cachedMeta?.uid.orEmpty(),
                             avatarIndex = 0,
                             isOnline = true,
                             unreadCount = unread,
                             lastTimeLabel = timeLabel(lastTs),
                             messages = emptyList(),
-                            avatarUrl = photos[other].orEmpty(),
-                            equippedFrameId = frames[other]?.ifBlank { null },
-                            equippedBubbleId = bubbles[other]?.ifBlank { null },
+                            avatarUrl = cachedMeta?.avatarUrl?.ifBlank { null } ?: photos[other].orEmpty(),
+                            equippedFrameId = cachedMeta?.equippedFrameId ?: frames[other]?.ifBlank { null },
+                            equippedBubbleId = cachedMeta?.equippedBubbleId ?: bubbles[other]?.ifBlank { null },
                             lastTimestamp = lastTs,
                             lastMessageText = doc.getString("lastMessage").orEmpty()
                         )
                     }.sortedByDescending { it.lastTimestamp }
                     onChanged(threads)
+
+                    val needHydrate = threads.filter {
+                        partnerMetaCache[it.userId] == null && (it.avatarUrl.isBlank() || it.equippedFrameId == null)
+                    }
+                    if (needHydrate.isNotEmpty()) {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            var updatedAny = false
+                            for (t in needHydrate) {
+                                val meta = fetchPartnerChatMeta(context, t.userId)
+                                if (meta != null) updatedAny = true
+                            }
+                            if (updatedAny) {
+                                val hydrated = threads.map { t ->
+                                    val meta = partnerMetaCache[t.userId]
+                                    if (meta != null) {
+                                        t.copy(
+                                            userName = meta.name.ifBlank { t.userName },
+                                            uid = meta.uid.ifBlank { t.uid },
+                                            avatarUrl = meta.avatarUrl.ifBlank { t.avatarUrl },
+                                            equippedFrameId = meta.equippedFrameId ?: t.equippedFrameId,
+                                            equippedBubbleId = meta.equippedBubbleId ?: t.equippedBubbleId
+                                        )
+                                    } else {
+                                        t
+                                    }
+                                }
+                                onChanged(hydrated)
+                            }
+                        }
+                    }
                 }
         } catch (_: Exception) {
             null
@@ -1439,6 +1470,8 @@ object FirebaseRoomRepository {
         val vipLevel: Int
     )
 
+    private val partnerMetaCache = java.util.concurrent.ConcurrentHashMap<String, PartnerChatMeta>()
+
     suspend fun fetchPartnerChatMeta(
         context: Context,
         targetUserIdOrUid: String
@@ -1457,7 +1490,7 @@ object FirebaseRoomRepository {
                     return null
                 }
             }
-            PartnerChatMeta(
+            val meta = PartnerChatMeta(
                 userId = doc.id,
                 uid = (doc.getLong("uid")?.toString()) ?: doc.getString("uidString").orEmpty(),
                 name = doc.getString("name").orEmpty().ifBlank { "Aura User" },
@@ -1467,6 +1500,9 @@ object FirebaseRoomRepository {
                 level = (doc.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
                 vipLevel = (doc.getLong("vipLevel") ?: 0L).toInt().coerceAtLeast(0)
             )
+            partnerMetaCache[doc.id] = meta
+            if (clean != doc.id) partnerMetaCache[clean] = meta
+            meta
         } catch (_: Exception) {
             null
         }
@@ -1481,6 +1517,9 @@ object FirebaseRoomRepository {
         myBubbleId: String? = null,
         otherUid: String,
         otherName: String,
+        otherPhoto: String = "",
+        otherFrameId: String? = null,
+        msgId: String? = null,
         text: String
     ): Boolean {
         val fs = getFirestore(context) ?: return false
@@ -1490,7 +1529,12 @@ object FirebaseRoomRepository {
         val chatId = buildDirectChatId(myUid, otherUid)
         val chatRef = fs.collection(COL_CHATS).document(chatId)
         val now = System.currentTimeMillis()
-        val msgRef = chatRef.collection(SUB_DM_MESSAGES).document("${now}_${myUid.take(8)}")
+        val resolvedMsgId = msgId?.trim()?.takeIf { it.isNotBlank() } ?: "${now}_${myUid.take(8)}"
+        val msgRef = chatRef.collection(SUB_DM_MESSAGES).document(resolvedMsgId)
+        val photosMap = mutableMapOf(myUid to myPhoto)
+        if (otherPhoto.isNotBlank()) photosMap[otherUid] = otherPhoto
+        val framesMap = mutableMapOf(myUid to myFrameId.orEmpty())
+        if (!otherFrameId.isNullOrBlank()) framesMap[otherUid] = otherFrameId
         return try {
             logWrite("sendDirectMessage", "$COL_CHATS/$chatId + ${msgRef.id}")
             val batch = fs.batch()
@@ -1499,8 +1543,8 @@ object FirebaseRoomRepository {
                 mapOf(
                     "participants" to listOf(myUid, otherUid).sorted(),
                     "participantNames" to mapOf(myUid to myName, otherUid to otherName),
-                    "participantPhotos" to mapOf(myUid to myPhoto),
-                    "participantFrames" to mapOf(myUid to myFrameId.orEmpty()),
+                    "participantPhotos" to photosMap,
+                    "participantFrames" to framesMap,
                     "participantBubbles" to mapOf(myUid to myBubbleId.orEmpty()),
                     "lastMessage" to clean,
                     "lastSenderUid" to myUid,

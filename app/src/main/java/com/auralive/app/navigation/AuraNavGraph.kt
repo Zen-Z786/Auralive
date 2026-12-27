@@ -1119,7 +1119,21 @@ fun AuraNavGraph(
         onDispose { registration?.remove() }
     }
     val allChatThreads = remember(chatThreads, remoteChatThreads) {
-        (remoteChatThreads + chatThreads).distinctBy { it.userId }
+        val localByUser = chatThreads.associateBy { it.userId }
+        val mergedRemote = remoteChatThreads.map { r ->
+            val l = localByUser[r.userId]
+            if (l != null) {
+                r.copy(
+                    avatarUrl = r.avatarUrl.ifBlank { l.avatarUrl },
+                    equippedFrameId = r.equippedFrameId ?: l.equippedFrameId,
+                    equippedBubbleId = r.equippedBubbleId ?: l.equippedBubbleId,
+                    uid = r.uid.ifBlank { l.uid }
+                )
+            } else {
+                r
+            }
+        }
+        (mergedRemote + chatThreads).distinctBy { it.userId }
     }
 
     val latestChatThreads by rememberUpdatedState(allChatThreads)
@@ -1898,7 +1912,9 @@ fun AuraNavGraph(
         name: String,
         uid: String,
         avatarIndex: Int,
-        isOnline: Boolean
+        isOnline: Boolean,
+        avatarUrl: String = "",
+        equippedFrameId: String? = null
     ) {
         coroutineScope.launch {
             val existing = latestChatThreads.firstOrNull { it.userId == userId }
@@ -1911,12 +1927,20 @@ fun AuraNavGraph(
                     isOnline = isOnline,
                     unreadCount = 0,
                     lastTimeLabel = runtimeStr("Just now", "अभी"),
-                    messages = emptyList()
+                    messages = emptyList(),
+                    avatarUrl = avatarUrl,
+                    equippedFrameId = equippedFrameId
                 )
                 listOf(created) + latestChatThreads
-            } else if (existing.unreadCount > 0) {
+            } else if (existing.unreadCount > 0 || (avatarUrl.isNotBlank() && existing.avatarUrl.isBlank())) {
                 latestChatThreads.map {
-                    if (it.userId == userId) it.copy(unreadCount = 0) else it
+                    if (it.userId == userId) {
+                        it.copy(
+                            unreadCount = 0,
+                            avatarUrl = it.avatarUrl.ifBlank { avatarUrl },
+                            equippedFrameId = it.equippedFrameId ?: equippedFrameId
+                        )
+                    } else it
                 }
             } else {
                 latestChatThreads
@@ -1934,7 +1958,9 @@ fun AuraNavGraph(
             name = user.name,
             uid = user.uid,
             avatarIndex = user.avatarIndex,
-            isOnline = user.isOnline
+            isOnline = user.isOnline,
+            avatarUrl = user.avatarUrl,
+            equippedFrameId = user.equippedFrameId
         )
     }
 
@@ -4022,8 +4048,24 @@ fun AuraNavGraph(
                     onDispose { registration?.remove() }
                 }
 
-                val localMessages = chatThreads.firstOrNull { it.userId == thread.userId }?.messages.orEmpty()
-                val mergedMessages = (remoteMessages + localMessages).distinctBy { it.id }
+                var optimisticMessages by remember(thread.userId) {
+                    mutableStateOf<List<ChatMessage>>(emptyList())
+                }
+                LaunchedEffect(remoteMessages) {
+                    val remoteIds = remoteMessages.map { it.id }.toSet()
+                    if (optimisticMessages.any { it.id in remoteIds }) {
+                        optimisticMessages = optimisticMessages.filterNot { it.id in remoteIds }
+                    }
+                }
+
+                val localMessages = if (myAuthUid.isBlank()) {
+                    chatThreads.firstOrNull { it.userId == thread.userId }?.messages.orEmpty()
+                } else {
+                    emptyList()
+                }
+                val mergedMessages = remember(remoteMessages, optimisticMessages, localMessages) {
+                    (remoteMessages + optimisticMessages + localMessages).distinctBy { it.id }
+                }
 
                 var partnerMeta by remember(thread.userId) {
                     mutableStateOf<FirebaseRoomRepository.PartnerChatMeta?>(null)
@@ -4053,7 +4095,18 @@ fun AuraNavGraph(
                     },
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
-                        sendMessageToUser(userId = thread.userId, text = text)
+                        if (myAuthUid.isBlank()) {
+                            sendMessageToUser(userId = thread.userId, text = text)
+                            return@ChatScreen
+                        }
+                        val clientMsgId = "${System.currentTimeMillis()}_${myAuthUid.take(6)}_${optimisticMessages.size}"
+                        optimisticMessages = optimisticMessages + ChatMessage(
+                            id = clientMsgId,
+                            text = text.trim(),
+                            isFromMe = true,
+                            timestampLabel = runtimeStr("Just now", "अभी"),
+                            bubbleId = currentProfile.equippedBubbleId
+                        )
                         coroutineScope.launch {
                             val sent = FirebaseRoomRepository.sendDirectMessage(
                                 context = context,
@@ -4064,9 +4117,13 @@ fun AuraNavGraph(
                                 myBubbleId = currentProfile.equippedBubbleId,
                                 otherUid = thread.userId,
                                 otherName = displayThread.userName,
+                                otherPhoto = displayThread.avatarUrl,
+                                otherFrameId = displayThread.equippedFrameId,
+                                msgId = clientMsgId,
                                 text = text
                             )
                             if (!sent) {
+                                optimisticMessages = optimisticMessages.filterNot { it.id == clientMsgId }
                                 Toast.makeText(
                                     context,
                                     runtimeStr(
