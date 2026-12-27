@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,6 +53,10 @@ data class UserProfile(
     val isBanned: Boolean = false,
     val vipLevel: Int = 0,
     val ownedVipLevels: Set<Int> = emptySet(),
+    val noblePoints: Long = 0L,
+    val vipHideBadge: Boolean = false,
+    val vipShowEntryAnnouncement: Boolean = true,
+    val vipLastDailyBonusDay: String = "",
     val equippedFrameId: String? = null,
     val equippedEntryId: String? = null,
     val equippedEntryUrl: String = "",
@@ -62,6 +67,16 @@ data class UserProfile(
     val following: Int = 0,
     val friends: Int = 0,
     val myRoomId: String = ""
+)
+
+data class RechargeOutcome(
+    val newDiamonds: Int,
+    val newWealthXp: Int,
+    val newLevel: Int,
+    val newNoblePoints: Long,
+    val newVipLevel: Int,
+    val newlyUnlockedVipLevel: Int,
+    val unlockedItemIds: Set<String>
 )
 
 data class PendingGiftSettlement(
@@ -161,6 +176,10 @@ class UserPreferences(private val context: Context) {
         val DIAMONDS = intPreferencesKey("diamonds")
         val VIP_LEVEL = intPreferencesKey("vip_level")
         val OWNED_VIP_LEVELS = stringSetPreferencesKey("owned_vip_levels")
+        val NOBLE_POINTS = longPreferencesKey("noble_points")
+        val VIP_HIDE_BADGE = booleanPreferencesKey("vip_hide_badge")
+        val VIP_SHOW_ENTRY_ANNOUNCEMENT = booleanPreferencesKey("vip_show_entry_announcement")
+        val VIP_LAST_DAILY_BONUS_DAY = stringPreferencesKey("vip_last_daily_bonus_day")
         val EQUIPPED_FRAME_ID = stringPreferencesKey("equipped_frame_id")
         val EQUIPPED_ENTRY_ID = stringPreferencesKey("equipped_entry_id")
         val EQUIPPED_ENTRY_URL = stringPreferencesKey("equipped_entry_url")
@@ -311,6 +330,10 @@ class UserPreferences(private val context: Context) {
             isBanned = prefs[Keys.IS_BANNED] ?: false,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
             ownedVipLevels = ownedVips,
+            noblePoints = prefs[Keys.NOBLE_POINTS] ?: 0L,
+            vipHideBadge = prefs[Keys.VIP_HIDE_BADGE] ?: false,
+            vipShowEntryAnnouncement = prefs[Keys.VIP_SHOW_ENTRY_ANNOUNCEMENT] ?: true,
+            vipLastDailyBonusDay = prefs[Keys.VIP_LAST_DAILY_BONUS_DAY] ?: "",
             equippedFrameId = resolvedEquippedFrame,
             equippedEntryId = prefs[Keys.EQUIPPED_ENTRY_ID],
             equippedEntryUrl = prefs[Keys.EQUIPPED_ENTRY_URL] ?: "",
@@ -337,24 +360,91 @@ class UserPreferences(private val context: Context) {
         }
     }
 
-    /** Returns (newDiamondBalance, newWealthXp, newLevel) so the same values can be saved to Firestore. */
-    suspend fun rechargeDiamonds(amount: Int, packLabel: String): Triple<Int, Int, Int> {
-        var result = Triple(0, 0, 1)
+    /** Returns [RechargeOutcome] including automatic Noble VIP tier unlocks. */
+    suspend fun rechargeDiamonds(amount: Int, packLabel: String): RechargeOutcome {
+        var outcome = RechargeOutcome(0, 0, 1, 0L, 0, 0, emptySet())
         context.auraDataStore.edit { prefs ->
             val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            prefs[Keys.DIAMONDS] = currentDiamonds + amount
+            val nextDiamonds = currentDiamonds + amount
+            prefs[Keys.DIAMONDS] = nextDiamonds
             val currentXp = prefs[Keys.WEALTH_XP] ?: 0
             val newXp = currentXp + amount
+            val newLevel = computeLevelForXp(newXp)
             prefs[Keys.WEALTH_XP] = newXp
-            prefs[Keys.LEVEL] = computeLevelForXp(newXp)
-            result = Triple(currentDiamonds + amount, newXp, computeLevelForXp(newXp))
+            prefs[Keys.LEVEL] = newLevel
+
+            val prevNoble = prefs[Keys.NOBLE_POINTS] ?: 0L
+            val nextNoble = prevNoble + amount.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND
+            prefs[Keys.NOBLE_POINTS] = nextNoble
+
+            val prevVip = prefs[Keys.VIP_LEVEL] ?: 0
+            val unlockedTiers = ProfileStoreData.vipTiers.filter { nextNoble >= it.requiredNoblePoints }
+            val nextVip = maxOf(prevVip, unlockedTiers.maxOfOrNull { it.level } ?: 0)
+            val newlyUnlocked = if (nextVip > prevVip) nextVip else 0
+
+            val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
+            val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+            val newlyAddedItems = mutableSetOf<String>()
+            unlockedTiers.forEach { tier ->
+                owned.add(tier.level.toString())
+                if (backpack.add(tier.frameItemId)) newlyAddedItems.add(tier.frameItemId)
+                if (backpack.add(tier.bubbleItemId)) newlyAddedItems.add(tier.bubbleItemId)
+            }
+            if (unlockedTiers.isNotEmpty()) {
+                prefs[Keys.OWNED_VIP_LEVELS] = owned
+                prefs[Keys.BACKPACK_ITEM_IDS] = backpack
+            }
+            if (nextVip != prevVip) {
+                prefs[Keys.VIP_LEVEL] = nextVip
+                val topTier = ProfileStoreData.vipTiers.firstOrNull { it.level == nextVip }
+                if (topTier != null) {
+                    prefs[Keys.EQUIPPED_FRAME_ID] = topTier.frameItemId
+                }
+            }
+
             appendWalletTransaction(
                 prefs = prefs,
                 title = "Recharge ($packLabel)",
                 amountDelta = amount
             )
+            outcome = RechargeOutcome(
+                newDiamonds = nextDiamonds,
+                newWealthXp = newXp,
+                newLevel = newLevel,
+                newNoblePoints = nextNoble,
+                newVipLevel = nextVip,
+                newlyUnlockedVipLevel = newlyUnlocked,
+                unlockedItemIds = newlyAddedItems
+            )
         }
-        return result
+        return outcome
+    }
+
+    suspend fun updateVipSettings(hideBadge: Boolean? = null, showEntryAnnouncement: Boolean? = null) {
+        context.auraDataStore.edit { prefs ->
+            if (hideBadge != null) prefs[Keys.VIP_HIDE_BADGE] = hideBadge
+            if (showEntryAnnouncement != null) prefs[Keys.VIP_SHOW_ENTRY_ANNOUNCEMENT] = showEntryAnnouncement
+        }
+    }
+
+    suspend fun claimDailyVipBonus(dayKey: String, bonusDiamonds: Int): Pair<Boolean, Int> {
+        if (bonusDiamonds <= 0 || dayKey.isBlank()) return false to 0
+        var claimed = false
+        var newBalance = 0
+        context.auraDataStore.edit { prefs ->
+            if (prefs[Keys.VIP_LAST_DAILY_BONUS_DAY] == dayKey) return@edit
+            val cur = prefs[Keys.DIAMONDS] ?: 100
+            newBalance = cur + bonusDiamonds
+            prefs[Keys.DIAMONDS] = newBalance
+            prefs[Keys.VIP_LAST_DAILY_BONUS_DAY] = dayKey
+            appendWalletTransaction(
+                prefs = prefs,
+                title = "Noble Daily Allowance",
+                amountDelta = bonusDiamonds
+            )
+            claimed = true
+        }
+        return claimed to newBalance
     }
 
     suspend fun purchaseVip(vipTier: VipTier): Boolean {
@@ -1023,7 +1113,9 @@ class UserPreferences(private val context: Context) {
         equippedEntryUrl: String = "",
         equippedEntryType: String = "",
         coverUrl: String = "",
-        bio: String = ""
+        bio: String = "",
+        noblePoints: Long = 0L,
+        remoteVipLevel: Int = 0
     ) {
         context.auraDataStore.edit { prefs ->
             if (uid.isNotBlank()) prefs[Keys.UID] = uid
@@ -1043,6 +1135,28 @@ class UserPreferences(private val context: Context) {
             prefs[Keys.LEVEL] = computeLevelForXp(effectiveXp).coerceAtLeast(level.coerceAtLeast(1))
             prefs[Keys.WEALTH_XP] = effectiveXp
             prefs[Keys.IS_BANNED] = isBanned
+            val effectiveNoble = maxOf(prefs[Keys.NOBLE_POINTS] ?: 0L, noblePoints)
+            if (effectiveNoble > 0L) prefs[Keys.NOBLE_POINTS] = effectiveNoble
+            val unlockedByNoble = ProfileStoreData.vipTiers.filter {
+                effectiveNoble >= it.requiredNoblePoints || it.level <= remoteVipLevel
+            }
+            val effectiveVip = maxOf(
+                prefs[Keys.VIP_LEVEL] ?: 0,
+                remoteVipLevel,
+                unlockedByNoble.maxOfOrNull { it.level } ?: 0
+            )
+            if (effectiveVip > 0) {
+                prefs[Keys.VIP_LEVEL] = effectiveVip
+                val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
+                val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                unlockedByNoble.forEach { t ->
+                    owned.add(t.level.toString())
+                    backpack.add(t.frameItemId)
+                    backpack.add(t.bubbleItemId)
+                }
+                prefs[Keys.OWNED_VIP_LEVELS] = owned
+                prefs[Keys.BACKPACK_ITEM_IDS] = backpack
+            }
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
             if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
             if (!equippedEntryId.isNullOrBlank()) {
@@ -1377,6 +1491,10 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.DIAMONDS)
             prefs.remove(Keys.VIP_LEVEL)
             prefs.remove(Keys.OWNED_VIP_LEVELS)
+            prefs.remove(Keys.NOBLE_POINTS)
+            prefs.remove(Keys.VIP_HIDE_BADGE)
+            prefs.remove(Keys.VIP_SHOW_ENTRY_ANNOUNCEMENT)
+            prefs.remove(Keys.VIP_LAST_DAILY_BONUS_DAY)
             prefs.remove(Keys.EQUIPPED_FRAME_ID)
             prefs.remove(Keys.EQUIPPED_ENTRY_ID)
             prefs.remove(Keys.EQUIPPED_ENTRY_URL)

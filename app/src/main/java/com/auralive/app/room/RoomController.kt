@@ -172,6 +172,7 @@ class RoomController(
             ),
             entryChatMsg
         )
+        val visibleVipLevel = if (currentUser.vipHideBadge) 0 else currentUser.vipLevel
         val entryBanner = RoomEntryBannerEvent(
             id = System.nanoTime(),
             userId = LOCAL_USER_ID,
@@ -180,7 +181,7 @@ class RoomController(
             avatarUrl = currentUser.avatarUrl,
             frameId = currentUser.equippedFrameId,
             entryEffectId = currentUser.equippedEntryId,
-            vipLevel = currentUser.vipLevel
+            vipLevel = visibleVipLevel
         )
 
         val initialJoinedMembers = buildSet {
@@ -222,7 +223,7 @@ class RoomController(
         myNumericUid = myUid
         myPhotoUrl = currentUser.avatarUrl
         myEntryEffectId = currentUser.equippedEntryId
-        myVipLevel = currentUser.vipLevel
+        myVipLevel = visibleVipLevel
         enteredRoomAtMs = System.currentTimeMillis()
         lastLocalSeatEditAtMs = 0L
         knownRemotePresenceIds = null
@@ -323,7 +324,7 @@ class RoomController(
                         participant = meParticipant,
                         networkId = myNetworkId,
                         entryEffectId = currentUser.equippedEntryId,
-                        vipLevel = currentUser.vipLevel
+                        vipLevel = visibleVipLevel
                     )
                 }
                 val finalEvent = immediateEvent ?: run {
@@ -1719,7 +1720,8 @@ class RoomController(
             prevMe.frameId != profile.equippedFrameId ||
             prevMe.bubbleId != profile.equippedBubbleId ||
             myEntryEffectId != profile.equippedEntryId ||
-            myVipLevel != profile.vipLevel
+            val effectiveVip = if (profile.vipHideBadge) 0 else profile.vipLevel
+            myVipLevel != effectiveVip
         fun patch(p: RoomParticipant): RoomParticipant =
             if (p.userId == LOCAL_USER_ID) {
                 p.copy(
@@ -1753,8 +1755,9 @@ class RoomController(
             savedMembers = current.savedMembers.map(::patch)
         )
         _session.value = updatedState
+        val effectiveVipNow = if (profile.vipHideBadge) 0 else profile.vipLevel
         myEntryEffectId = profile.equippedEntryId
-        myVipLevel = profile.vipLevel
+        myVipLevel = effectiveVipNow
         if (profileChanged && appContext != null && myNetworkId.isNotBlank()) {
             val meNow = updatedState.findParticipant(LOCAL_USER_ID)
             val mySeat = updatedState.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
@@ -1766,7 +1769,7 @@ class RoomController(
                         participant = meNow,
                         networkId = myNetworkId,
                         entryEffectId = profile.equippedEntryId,
-                        vipLevel = profile.vipLevel
+                        vipLevel = effectiveVipNow
                     )
                     if (mySeat != null && mySeat.occupant != null) {
                         FirebaseRoomRepository.writeSeatOccupant(

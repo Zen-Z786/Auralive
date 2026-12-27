@@ -55,6 +55,7 @@ data class FirebaseUserProfile(
     val diamond: Int = 100,
     val level: Int = 1,
     val wealthXp: Long = 0L,
+    val noblePoints: Long = 0L,
     val isBanned: Boolean = false,
     val myRoomId: String = "",
     val equippedFrameId: String? = null,
@@ -532,6 +533,7 @@ object FirebaseRoomRepository {
                         diamond = (existingSnap.getLong("diamond") ?: 100L).toInt(),
                         level = (existingSnap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
                         wealthXp = existingSnap.getLong("wealthXp") ?: 0L,
+                        noblePoints = existingSnap.getLong("noblePoints") ?: 0L,
                         isBanned = existingSnap.getBoolean("isBanned") ?: false,
                         myRoomId = storedRoomId,
                         equippedFrameId = existingSnap.getString("equippedFrameId")?.ifBlank { null },
@@ -571,6 +573,7 @@ object FirebaseRoomRepository {
                             diamond = (userInsideTx.getLong("diamond") ?: 100L).toInt(),
                             level = (userInsideTx.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
                             wealthXp = userInsideTx.getLong("wealthXp") ?: 0L,
+                            noblePoints = userInsideTx.getLong("noblePoints") ?: 0L,
                             isBanned = userInsideTx.getBoolean("isBanned") ?: false,
                             myRoomId = userInsideTx.getString("myRoomId").orEmpty()
                                 .ifBlank { computeRoomIdForUid(uid) },
@@ -605,6 +608,7 @@ object FirebaseRoomRepository {
                             "diamond" to 100L,
                             "level" to 1,
                             "wealthXp" to 0L,
+                            "noblePoints" to 0L,
                             "isBanned" to false,
                             "banStatus" to "active",
                             "myRoomId" to derivedRoomId,
@@ -1497,12 +1501,14 @@ object FirebaseRoomRepository {
         }
     }
 
-    /** Transactional diamond top-up so a recharge survives app restarts and never applies twice. */
+    /** Transactional diamond top-up saving Noble Points & unlocked VIP level cleanly. */
     suspend fun rechargeDiamondsInFirestore(
         context: Context,
         amount: Int,
         newLevel: Int,
-        newWealthXp: Int
+        newWealthXp: Int,
+        newNoblePoints: Long = 0L,
+        newVipLevel: Int = 0
     ): Boolean {
         if (amount <= 0) return true
         val fs = getFirestore(context) ?: return false
@@ -1514,14 +1520,38 @@ object FirebaseRoomRepository {
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
                 val currentDiamonds = snap.getLong("diamond") ?: 0L
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "diamond" to (currentDiamonds + amount.toLong()),
-                        "level" to newLevel.coerceAtLeast(1),
-                        "wealthXp" to newWealthXp.toLong()
-                    )
+                val prevNoble = snap.getLong("noblePoints") ?: 0L
+                val prevVip = (snap.getLong("vipLevel") ?: 0L).toInt()
+                val updates = mutableMapOf<String, Any>(
+                    "diamond" to (currentDiamonds + amount.toLong()),
+                    "level" to newLevel.coerceAtLeast(1),
+                    "wealthXp" to newWealthXp.toLong(),
+                    "noblePoints" to maxOf(prevNoble + amount.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND, newNoblePoints),
+                    "vipLevel" to maxOf(prevVip, newVipLevel)
                 )
+                tx.update(userRef, updates)
+                true
+            }.await()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun claimDailyVipBonusInFirestore(
+        context: Context,
+        bonusDiamonds: Int
+    ): Boolean {
+        if (bonusDiamonds <= 0) return true
+        val fs = getFirestore(context) ?: return false
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return false
+        return try {
+            val userRef = fs.collection(COL_USERS).document(authUid)
+            logWrite("claimDailyVipBonusInFirestore", "$COL_USERS/$authUid")
+            fs.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                val currentDiamonds = snap.getLong("diamond") ?: 0L
+                tx.update(userRef, "diamond", currentDiamonds + bonusDiamonds.toLong())
                 true
             }.await()
         } catch (_: Exception) {

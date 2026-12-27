@@ -18,11 +18,33 @@ data class RechargePack(
     val priceLabel: String
 )
 
+data class VipStylePrivilege(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val minVipLevel: Int,
+    val isWide: Boolean = false
+)
+
+data class VipFeaturePrivilege(
+    val id: String,
+    val title: String,
+    val description: String,
+    val minVipLevel: Int
+)
+
 data class VipTier(
     val level: Int,
     val name: String,
+    val rankTitle: String,
+    val requiredNoblePoints: Long,
     val priceDiamonds: Int,
     val frameItemId: String,
+    val bubbleItemId: String,
+    val dailyBonusDiamonds: Int,
+    val birthdayDiamonds: Int,
+    val primaryColorHex: Long,
+    val secondaryColorHex: Long,
     val perks: List<String>
 )
 
@@ -78,92 +100,182 @@ object ProfileStoreData {
         RechargePack("pack_6500", 6500, "Best Value", "₹3,899")
     )
 
+    const val NOBLE_POINTS_PER_DIAMOND = 100L
+
+    val vipStylePrivileges: List<VipStylePrivilege> = listOf(
+        VipStylePrivilege("style_car", "Exclusive Car", "Royal luxury arrival car in room banner", 1),
+        VipStylePrivilege("style_identity", "Noble identity verification", "Glowing dragon crest verification emblem", 1),
+        VipStylePrivilege("style_nameplate", "Exclusive Nameplate", "Metallic VIP badge beside your name", 1),
+        VipStylePrivilege("style_royal_entry", "Royal entry announcement", "Ornate full-width royal room arrival strip", 1, isWide = true),
+        VipStylePrivilege("style_tiara", "Exclusive Tiara", "Animated SVGA Noble Avatar Frame (equipable)", 1),
+        VipStylePrivilege("style_taillight", "Exclusive Taillight", "Golden winged tail aura trail in rooms", 1),
+        VipStylePrivilege("style_entry_effect", "Exclusive Entry Effect", "Icy-gold winged room entry nameplate banner", 1, isWide = true),
+        VipStylePrivilege("style_profile_bg", "Profile Background", "Mystic royal cover theme on your profile", 2),
+        VipStylePrivilege("style_colorful_nick", "Exclusive Colorful Nickname", "Shimmering gold/neon display name in rooms", 3),
+        VipStylePrivilege("style_chat_skin", "Exclusive Chat Skin", "Luxury Noble dark-gold room chat bubble", 4),
+        VipStylePrivilege("style_card_skin", "Exclusive Card Skin", "Frosted royal crown border on user profile card", 5, isWide = true)
+    )
+
+    val vipFeaturePrivileges: List<VipFeaturePrivilege> = listOf(
+        VipFeaturePrivilege("feat_daily_diamonds", "Daily Noble Allowance", "Claim free Bonus Diamonds daily in VIP Center", 1),
+        VipFeaturePrivilege("feat_priority_seat", "Priority Mic Join", "Highlighted VIP ring when taking a room seat", 1),
+        VipFeaturePrivilege("feat_badge_toggle", "Hide/Show Noble Badge", "Toggle VIP badge visibility in Hexagon Settings", 1),
+        VipFeaturePrivilege("feat_entry_banner", "VIP Room Entry Banner", "Show Noble rank tag on room entry plate", 1),
+        VipFeaturePrivilege("feat_gift_banner", "VIP Gift Broadcast Tag", "Crown VIP tag on room-wide gift announcements", 1),
+        VipFeaturePrivilege("feat_birthday_pack", "Birthday Diamond Gift", "Unlock exclusive Birthday Diamond pack", 2),
+        VipFeaturePrivilege("feat_family_boost", "Family Activity Bonus", "Highlighted Noble status in Family member list", 2),
+        VipFeaturePrivilege("feat_extra_moments", "Priority Moments Highlight", "Higher visibility on Moments & Trends", 2),
+        VipFeaturePrivilege("feat_visitor_badge", "Noble Profile Halo", "Golden Noble tier badge on your Profile Wall", 3),
+        VipFeaturePrivilege("feat_room_pin", "Room Spotlight Badge", "Elevated VIP tag on Home & Ranking cards", 3),
+        VipFeaturePrivilege("feat_priority_cs", "VIP Priority Support", "Faster response in Help & Feedback", 3),
+        VipFeaturePrivilege("feat_anti_mute", "Anti-Mute Noble Aura", "Shows Noble protection badge on mic seat", 4),
+        VipFeaturePrivilege("feat_private_room_perk", "Noble Lounge Tag", "Royal tag on owned rooms", 4),
+        VipFeaturePrivilege("feat_mystery_visit", "Stealth / Mystery Visit", "Browse rooms quietly with Noble badge hidden", 5),
+        VipFeaturePrivilege("feat_family_star_halo", "Noble Star Halo", "Special glow in Top Family Members", 5),
+        VipFeaturePrivilege("feat_kick_shield", "Kick Protection Shield", "Shows Royal Protection crest in public rooms", 6),
+        VipFeaturePrivilege("feat_sovereign_gift", "Sovereign Combo Glow", "Enhanced crown flair on combo banners", 6),
+        VipFeaturePrivilege("feat_emperor_decree", "Emperor Sovereign Aura", "Unlock all 11 Style + 18 Feature privileges", 7)
+    )
+
     val vipTiers: List<VipTier> = listOf(
         VipTier(
             level = 1,
-            name = "VIP 1 • Bronze",
-            priceDiamonds = 150,
+            name = "VIP 1 • Bronze Noble",
+            rankTitle = "Baron",
+            requiredNoblePoints = 165_000L,
+            priceDiamonds = 1_650,
             frameItemId = "frame_vip_1",
+            bubbleItemId = "bubble_royal",
+            dailyBonusDiamonds = 15,
+            birthdayDiamonds = 500,
+            primaryColorHex = 0xFFD97706,
+            secondaryColorHex = 0xFF92400E,
             perks = listOf(
                 "VIP 1 Sapphire Wings Animated Frame",
-                "Room Entry Sparkle Effect",
-                "Bronze VIP Chat Bubble",
-                "VIP 1 Profile Crest"
+                "Royal Entry Announcement & Exclusive Car",
+                "Exclusive Nameplate & Identity Crest",
+                "Daily +15 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 2,
-            name = "VIP 2 • Silver",
-            priceDiamonds = 350,
+            name = "VIP 2 • Silver Noble",
+            rankTitle = "Viscount",
+            requiredNoblePoints = 350_000L,
+            priceDiamonds = 3_500,
             frameItemId = "frame_vip_2",
+            bubbleItemId = "bubble_ocean",
+            dailyBonusDiamonds = 30,
+            birthdayDiamonds = 1_000,
+            primaryColorHex = 0xFF94A3B8,
+            secondaryColorHex = 0xFF475569,
             perks = listOf(
                 "VIP 2 Emerald Feather Animated Frame",
-                "Animated Spotlight Entry",
-                "Silver Gradient Chat Bubble",
-                "Daily +20 Bonus Diamonds"
+                "Profile Background Skin Unlocked",
+                "Birthday Privilege Gift Pack (1,000 💎)",
+                "Daily +30 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 3,
-            name = "VIP 3 • Gold",
-            priceDiamonds = 700,
+            name = "VIP 3 • Gold Noble",
+            rankTitle = "Earl",
+            requiredNoblePoints = 700_000L,
+            priceDiamonds = 7_000,
             frameItemId = "frame_vip_3",
+            bubbleItemId = "bubble_gold",
+            dailyBonusDiamonds = 50,
+            birthdayDiamonds = 2_000,
+            primaryColorHex = 0xFFFACC15,
+            secondaryColorHex = 0xFFB45309,
             perks = listOf(
                 "VIP 3 Azure Gold Wings Animated Frame",
-                "Golden Wave Room Entry",
-                "Gold Shimmer Chat Bubble",
-                "Priority Mic Seat Badge"
+                "Exclusive Colorful Nickname Unlocked",
+                "Priority VIP Support & Spotlight Tag",
+                "Daily +50 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 4,
-            name = "VIP 4 • Platinum",
-            priceDiamonds = 1400,
+            name = "VIP 4 • Platinum Noble",
+            rankTitle = "Marquis",
+            requiredNoblePoints = 1_500_000L,
+            priceDiamonds = 15_000,
             frameItemId = "frame_vip_4",
+            bubbleItemId = "bubble_royal",
+            dailyBonusDiamonds = 80,
+            birthdayDiamonds = 3_500,
+            primaryColorHex = 0xFF38BDF8,
+            secondaryColorHex = 0xFF7C3AED,
             perks = listOf(
                 "VIP 4 Amethyst Rose Animated Frame",
-                "Royal Carpet Room Entry",
-                "Platinum Glass Chat Bubble",
-                "Anti-Mute Room Shield"
+                "Exclusive Noble Chat Skin Unlocked",
+                "Anti-Mute Noble Aura & Lounge Tag",
+                "Daily +80 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 5,
-            name = "VIP 5 • Diamond",
-            priceDiamonds = 2600,
+            name = "VIP 5 • Diamond Noble",
+            rankTitle = "Duke",
+            requiredNoblePoints = 3_000_000L,
+            priceDiamonds = 30_000,
             frameItemId = "frame_vip_5",
+            bubbleItemId = "bubble_sunset",
+            dailyBonusDiamonds = 120,
+            birthdayDiamonds = 5_000,
+            primaryColorHex = 0xFF60A5FA,
+            secondaryColorHex = 0xFFEC4899,
             perks = listOf(
                 "VIP 5 Phoenix Flame Animated Frame",
-                "Thunder Aura Full Entry",
-                "Diamond Prism Chat Bubble",
-                "Invisible Room Visit Mode"
+                "Exclusive Card Skin (All 11/11 Styles!)",
+                "Stealth Mystery Room Visit Mode",
+                "Daily +120 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 6,
-            name = "VIP 6 • Royal",
-            priceDiamonds = 4500,
+            name = "VIP 6 • Royal Noble",
+            rankTitle = "Prince",
+            requiredNoblePoints = 6_000_000L,
+            priceDiamonds = 60_000,
             frameItemId = "frame_vip_6",
+            bubbleItemId = "bubble_cherry",
+            dailyBonusDiamonds = 180,
+            birthdayDiamonds = 7_500,
+            primaryColorHex = 0xFFA855F7,
+            secondaryColorHex = 0xFFDB2777,
             perks = listOf(
-                "VIP 6 Cyber Dragon Animated Frame",
-                "Dragon Fire Room Entry",
-                "Royal Velvet Chat Bubble",
-                "Kick Protection in Rooms"
+                "VIP 6 Dragon Cyber Animated Frame",
+                "Kick Protection Shield in Public Rooms",
+                "Sovereign Combo Banner Glow",
+                "Daily +180 Bonus Diamonds"
             )
         ),
         VipTier(
             level = 7,
-            name = "VIP 7 • Emperor",
-            priceDiamonds = 8000,
+            name = "VIP 7 • Emperor Noble",
+            rankTitle = "Emperor",
+            requiredNoblePoints = 12_000_000L,
+            priceDiamonds = 120_000,
             frameItemId = "frame_vip_7",
+            bubbleItemId = "bubble_gold",
+            dailyBonusDiamonds = 300,
+            birthdayDiamonds = 10_000,
+            primaryColorHex = 0xFFF43F5E,
+            secondaryColorHex = 0xFFFACC15,
             perks = listOf(
                 "VIP 7 Emperor Roses Animated Frame",
-                "Galaxy Sovereign Entry Effect",
-                "Emperor Gold-Pink Chat Bubble",
-                "Exclusive Emperor Support & Crown"
+                "All 11 Style + 18 Feature Privileges Unlocked",
+                "10,000 💎 Birthday Sovereign Gift Pack",
+                "Daily +300 Bonus Diamonds"
             )
         )
     )
+
+    fun highestVipLevelForNoblePoints(noblePoints: Long): Int {
+        return vipTiers.filter { noblePoints >= it.requiredNoblePoints }.maxOfOrNull { it.level } ?: 0
+    }
 
     private val builtInFrames: List<FrameItem> = listOf(
         FrameItem(

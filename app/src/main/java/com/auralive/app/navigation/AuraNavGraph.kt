@@ -888,7 +888,7 @@ fun AuraNavGraph(
             put("senderPhoto", senderProfile.avatarUrl)
             put("senderAvatarIndex", senderProfile.avatarIndex)
             put("senderFrameId", senderProfile.equippedFrameId.orEmpty())
-            put("senderVipLevel", senderProfile.vipLevel)
+            put("senderVipLevel", if (senderProfile.vipHideBadge) 0 else senderProfile.vipLevel)
             put("senderLevel", senderProfile.level)
             put(
                 "giftPattiUrl",
@@ -1237,7 +1237,9 @@ fun AuraNavGraph(
                 equippedEntryUrl = resolvedEntryUrl,
                 equippedEntryType = resolvedEntryType,
                 coverUrl = fbUser.coverUrl,
-                bio = fbUser.bio
+                bio = fbUser.bio,
+                noblePoints = fbUser.noblePoints,
+                remoteVipLevel = fbUser.grantedVipLevel ?: 0
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
             val equippedIds = setOfNotNull(
@@ -2699,16 +2701,37 @@ fun AuraNavGraph(
                     onBack = { navController.popBackStack() },
                     onRechargePack = { pack ->
                         coroutineScope.launch {
-                            val (newDiamonds, newXp, newLevel) =
-                                userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
-                            // Firestore is the source of truth on next launch, so the top-up
-                            // must be saved there too (in a transaction), else it resets.
+                            val outcome = userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
                             val saved = FirebaseRoomRepository.rechargeDiamondsInFirestore(
                                 context = context,
                                 amount = pack.diamonds,
-                                newLevel = newLevel,
-                                newWealthXp = newXp
+                                newLevel = outcome.newLevel,
+                                newWealthXp = outcome.newWealthXp,
+                                newNoblePoints = outcome.newNoblePoints,
+                                newVipLevel = outcome.newVipLevel
                             )
+                            if (outcome.unlockedItemIds.isNotEmpty()) {
+                                FirebaseRoomRepository.addBackpackItemsToFirestore(
+                                    context = context,
+                                    itemIds = outcome.unlockedItemIds
+                                )
+                            }
+                            if (outcome.newlyUnlockedVipLevel > 0) {
+                                val unlockedTier = ProfileStoreData.vipTiers.firstOrNull {
+                                    it.level == outcome.newlyUnlockedVipLevel
+                                }
+                                if (unlockedTier != null) {
+                                    syncEquippedFrameEverywhere(unlockedTier.frameItemId)
+                                }
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        "VIP${outcome.newlyUnlockedVipLevel} Activated! Noble rewards unlocked.",
+                                        "VIP${outcome.newlyUnlockedVipLevel} सक्रिय हो गया! नॉबल रिवॉर्ड अनलॉक हो गए।"
+                                    ),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
                             if (!saved) {
                                 Toast.makeText(
                                     context,
@@ -2728,23 +2751,8 @@ fun AuraNavGraph(
                 VipScreen(
                     profile = currentProfile,
                     onBack = { navController.popBackStack() },
-                    onBuyVip = { tier ->
-                        coroutineScope.launch {
-                            val bought = userPreferences.purchaseVip(tier)
-                            if (bought) {
-                                FirebaseRoomRepository.spendDiamondsInFirestore(
-                                    context = context,
-                                    amount = tier.priceDiamonds,
-                                    newLevel = currentProfile.level,
-                                    newWealthXp = currentProfile.wealthXp + tier.priceDiamonds
-                                )
-                                FirebaseRoomRepository.addBackpackItemsToFirestore(
-                                    context = context,
-                                    itemIds = setOf(tier.frameItemId)
-                                )
-                                syncEquippedFrameEverywhere(tier.frameItemId)
-                            }
-                        }
+                    onOpenWallet = {
+                        navController.navigate(Screen.Wallet.route)
                     },
                     onEquipFrame = { frameId ->
                         val nextFrameId = if (currentProfile.equippedFrameId == frameId) null else frameId
@@ -2753,8 +2761,45 @@ fun AuraNavGraph(
                         }
                         syncEquippedFrameEverywhere(nextFrameId)
                     },
-                    onOpenWallet = {
-                        navController.navigate(Screen.Wallet.route)
+                    onEquipBubble = { bubbleId ->
+                        val item = ProfileStoreData.shopItems.firstOrNull { it.id == bubbleId }
+                        if (item != null) {
+                            coroutineScope.launch {
+                                userPreferences.equipBackpackItem(item)
+                                val nextBubble = if (currentProfile.equippedBubbleId == bubbleId) null else bubbleId
+                                val patched = currentProfile.copy(equippedBubbleId = nextBubble)
+                                roomController.updateLocalUserProfile(patched)
+                                FirebaseRoomRepository.saveUserProfile(
+                                    context = context,
+                                    ownerUid = patched.uid.ifBlank { "1001" },
+                                    name = patched.name,
+                                    avatarUrl = patched.avatarUrl,
+                                    equippedBubbleId = nextBubble.orEmpty()
+                                )
+                            }
+                        }
+                    },
+                    onUpdateVipSettings = { hideBadge, showEntry ->
+                        coroutineScope.launch {
+                            userPreferences.updateVipSettings(hideBadge, showEntry)
+                        }
+                    },
+                    onClaimDailyBonus = { bonusDiamonds ->
+                        coroutineScope.launch {
+                            val today = FirebaseRoomRepository.currentDayKey()
+                            val (claimed, _) = userPreferences.claimDailyVipBonus(today, bonusDiamonds)
+                            if (claimed) {
+                                FirebaseRoomRepository.claimDailyVipBonusInFirestore(context, bonusDiamonds)
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr(
+                                        "Claimed +$bonusDiamonds Daily Noble Diamonds!",
+                                        "रोज़ के +$bonusDiamonds नॉबल डायमंड मिल गए!"
+                                    ),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
                     }
                 )
             }
