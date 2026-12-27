@@ -1104,6 +1104,15 @@ fun AuraNavGraph(
     }
 
     LaunchedEffect(Unit) {
+        CloudflareR2Uploader.initDiskCache(context)
+        CloudflareR2Uploader.readCachedR2Catalog(context)?.let { cachedCatalog ->
+            ProfileStoreData.mergeRemoteCatalog(cachedCatalog)
+            RoomGiftCatalog.mergeRemoteGifts(cachedCatalog.publicItems + cachedCatalog.hiddenItems)
+        }
+        val cachedEmojis = CloudflareR2Uploader.readCachedEmojiCatalog(context)
+        if (cachedEmojis.isNotEmpty()) {
+            RoomEmojiCatalog.mergeRemote(cachedEmojis)
+        }
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)

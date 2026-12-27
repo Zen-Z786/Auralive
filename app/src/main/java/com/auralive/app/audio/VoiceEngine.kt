@@ -8,6 +8,7 @@ import io.agora.rtc2.Constants
 import io.agora.rtc2.IRtcEngineEventHandler
 import io.agora.rtc2.RtcEngine
 import io.agora.rtc2.RtcEngineConfig
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -298,10 +299,25 @@ class AgoraVoiceEngine(
         if (isDestroyed) return null
         rtcEngine?.let { return it }
         return try {
+            // Clean any legacy unbounded Agora rotating logs previously written into filesDir
+            runCatching {
+                appContext.filesDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.name.startsWith("agorasdk") && file.name.endsWith(".log")) {
+                        file.delete()
+                    }
+                }
+            }
+            val logDir = File(appContext.cacheDir, "agora_logs").apply { mkdirs() }
+            val logConfig = RtcEngineConfig.LogConfig().apply {
+                filePath = File(logDir, "agorasdk.log").absolutePath
+                fileSizeInKB = 512
+                level = Constants.LogLevel.getValue(Constants.LogLevel.LOG_LEVEL_WARN)
+            }
             val config = RtcEngineConfig().apply {
                 mContext = appContext
                 mAppId = AgoraTokenProvider.APP_ID
                 mEventHandler = rtcEventHandler
+                mLogConfig = logConfig
             }
             RtcEngine.create(config).apply {
                 enableAudio()

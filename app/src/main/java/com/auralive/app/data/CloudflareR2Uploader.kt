@@ -12,6 +12,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -189,6 +190,9 @@ object CloudflareR2Uploader {
     }
 
     private const val CACHE_TTL_MS = 60_000L
+    private const val DATA_CACHE_DIR = "aura_data"
+    private const val DATA_CACHE_CAP_BYTES = 5L * 1024L * 1024L
+    private const val DATA_TMP_STALE_MS = 60L * 60L * 1000L
 
     private data class CachedHttpResult<out T : Any>(
         val value: T,
@@ -198,6 +202,100 @@ object CloudflareR2Uploader {
 
     private val responseCache = ConcurrentHashMap<String, CachedHttpResult<Any>>()
     private val inFlightRequests = ConcurrentHashMap<String, CompletableDeferred<Any?>>()
+    private val diskLock = Any()
+
+    @Volatile
+    private var dataCacheDir: File? = null
+
+    fun initDiskCache(context: Context) {
+        if (dataCacheDir != null) return
+        val appContext = context.applicationContext ?: context
+        dataCacheDir = File(appContext.filesDir, DATA_CACHE_DIR).apply { mkdirs() }
+    }
+
+    private fun diskFileFor(endpoint: String): File? {
+        val dir = dataCacheDir ?: return null
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, "cache_${endpoint.hashCode()}.json")
+    }
+
+    private fun enforceDataCacheCap(dir: File) {
+        synchronized(diskLock) {
+            val now = System.currentTimeMillis()
+            val children = dir.listFiles()?.toList().orEmpty()
+            val active = mutableListOf<File>()
+            var totalBytes = 0L
+
+            for (file in children) {
+                if (!file.isFile) continue
+                if (file.name.endsWith(".tmp")) {
+                    if (now - file.lastModified() > DATA_TMP_STALE_MS) file.delete()
+                    continue
+                }
+                val len = file.length()
+                if (len <= 0L) {
+                    file.delete()
+                    continue
+                }
+                active.add(file)
+                totalBytes += len
+            }
+            if (totalBytes <= DATA_CACHE_CAP_BYTES) return
+
+            val targetBytes = (DATA_CACHE_CAP_BYTES * 80L) / 100L
+            active.sortBy { it.lastModified() }
+            for (oldest in active) {
+                if (totalBytes <= targetBytes) break
+                val size = oldest.length()
+                if (oldest.delete()) totalBytes -= size
+            }
+        }
+    }
+
+    private fun <T : Any> readDiskCache(
+        endpoint: String,
+        parser: (JSONObject) -> T?
+    ): CachedHttpResult<T>? {
+        val file = diskFileFor(endpoint) ?: return null
+        if (!file.exists() || file.length() <= 0L) return null
+        return try {
+            val wrapper = JSONObject(file.readText(Charsets.UTF_8))
+            val rawBody = wrapper.optString("body")
+            if (rawBody.isBlank()) return null
+            val parsed = parser(JSONObject(rawBody)) ?: return null
+            val etag = wrapper.optString("etag").ifBlank { null }
+            val fetchedAt = wrapper.optLong("fetchedAt", file.lastModified())
+            runCatching { file.setLastModified(System.currentTimeMillis()) }
+            CachedHttpResult(value = parsed, etag = etag, fetchedAtMs = fetchedAt)
+        } catch (_: Throwable) {
+            runCatching { file.delete() }
+            null
+        }
+    }
+
+    private fun writeDiskCache(endpoint: String, rawJson: String, etag: String?, fetchedAtMs: Long) {
+        val target = diskFileFor(endpoint) ?: return
+        val dir = target.parentFile ?: return
+        val wrapper = JSONObject().apply {
+            put("etag", etag.orEmpty())
+            put("fetchedAt", fetchedAtMs)
+            put("body", rawJson)
+        }
+        val tmp = File(dir, "tmp_${endpoint.hashCode()}_${System.nanoTime()}.tmp")
+        try {
+            tmp.writeText(wrapper.toString(), Charsets.UTF_8)
+            synchronized(diskLock) {
+                if (target.exists()) target.delete()
+                if (!tmp.renameTo(target)) {
+                    tmp.copyTo(target, overwrite = true)
+                    tmp.delete()
+                }
+            }
+            enforceDataCacheCap(dir)
+        } catch (_: Throwable) {
+            tmp.delete()
+        }
+    }
 
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T : Any> fetchCachedJson(
@@ -206,10 +304,14 @@ object CloudflareR2Uploader {
         fallback: T?,
         parser: (JSONObject) -> T?
     ): T? = withContext(Dispatchers.IO) {
-        val existingCache = responseCache[endpoint] as? CachedHttpResult<T>
+        val memCache = responseCache[endpoint] as? CachedHttpResult<T>
+        val diskCache = if (memCache == null) readDiskCache(endpoint, parser)?.also {
+            responseCache.putIfAbsent(endpoint, it)
+        } else null
+        val existingCache = memCache ?: diskCache
         val now = System.currentTimeMillis()
-        if (!forceRefresh && existingCache != null && (now - existingCache.fetchedAtMs) < CACHE_TTL_MS) {
-            return@withContext existingCache.value
+        if (!forceRefresh && memCache != null && (now - memCache.fetchedAtMs) < CACHE_TTL_MS) {
+            return@withContext memCache.value
         }
 
         val mine = CompletableDeferred<Any?>()
@@ -226,18 +328,22 @@ object CloudflareR2Uploader {
             val parsed: T? = httpClient.newCall(reqBuilder.build()).execute().use { resp ->
                 when {
                     resp.code == 304 && existingCache != null -> {
-                        responseCache[endpoint] = existingCache.copy(fetchedAtMs = System.currentTimeMillis())
+                        val updatedAt = System.currentTimeMillis()
+                        responseCache[endpoint] = existingCache.copy(fetchedAtMs = updatedAt)
                         existingCache.value
                     }
                     resp.isSuccessful -> {
                         val raw = resp.body?.string().orEmpty()
                         val data = parser(JSONObject(raw))
                         if (data != null) {
+                            val newEtag = resp.header("ETag") ?: existingCache?.etag
+                            val fetchedAt = System.currentTimeMillis()
                             responseCache[endpoint] = CachedHttpResult(
                                 value = data,
-                                etag = resp.header("ETag") ?: existingCache?.etag,
-                                fetchedAtMs = System.currentTimeMillis()
+                                etag = newEtag,
+                                fetchedAtMs = fetchedAt
                             )
+                            writeDiskCache(endpoint, raw, newEtag, fetchedAt)
                         }
                         data ?: existingCache?.value
                     }
@@ -294,6 +400,75 @@ object CloudflareR2Uploader {
         } ?: emptyList()
     }
 
+    private fun parseEmojiCatalogJson(json: JSONObject): List<RoomEmoji> {
+        val arr = json.optJSONArray("emojis") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val url = o.optString("url").trim()
+                if (url.isBlank()) continue
+                val typeRaw = o.optString("mediaType").lowercase()
+                add(
+                    RoomEmoji(
+                        id = o.optString("id").ifBlank { o.optString("key") },
+                        name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
+                        mediaType = resolveEmojiMediaType(typeRaw, url),
+                        url = url
+                    )
+                )
+            }
+        }
+    }
+
+    private fun parseR2CatalogJson(json: JSONObject): R2CatalogResult {
+        fun parseArray(key: String, forceHidden: Boolean): List<R2CatalogItem> {
+            val arr = json.optJSONArray(key) ?: return emptyList()
+            return buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").trim()
+                    val url = o.optString("url").trim()
+                    if (id.isNotBlank() && url.isNotBlank()) {
+                        add(
+                            R2CatalogItem(
+                                id = id,
+                                key = o.optString("key"),
+                                name = o.optString("name", "Item"),
+                                category = o.optString("category"),
+                                priceDiamonds = o.optInt("priceDiamonds", 100),
+                                url = url,
+                                mediaType = o.optString("mediaType", "image"),
+                                isHidden = forceHidden || o.optBoolean("hidden", false)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        return R2CatalogResult(
+            publicItems = parseArray("items", forceHidden = false),
+            hiddenItems = parseArray("hiddenItems", forceHidden = true)
+        )
+    }
+
+    suspend fun readCachedEmojiCatalog(
+        context: Context,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<RoomEmoji> = withContext(Dispatchers.IO) {
+        initDiskCache(context)
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/emojis"
+        readDiskCache(cleanEndpoint, ::parseEmojiCatalogJson)?.value ?: emptyList()
+    }
+
+    suspend fun readCachedR2Catalog(
+        context: Context,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): R2CatalogResult? = withContext(Dispatchers.IO) {
+        initDiskCache(context)
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/catalog"
+        readDiskCache(cleanEndpoint, ::parseR2CatalogJson)?.value
+    }
+
     suspend fun fetchEmojiCatalog(
         workerUrl: String = DEFAULT_WORKER_URL,
         forceRefresh: Boolean = false
@@ -302,26 +477,9 @@ object CloudflareR2Uploader {
         return fetchCachedJson(
             endpoint = cleanEndpoint,
             forceRefresh = forceRefresh,
-            fallback = emptyList<RoomEmoji>()
-        ) { json ->
-            val arr = json.optJSONArray("emojis") ?: return@fetchCachedJson emptyList()
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val url = o.optString("url").trim()
-                    if (url.isBlank()) continue
-                    val typeRaw = o.optString("mediaType").lowercase()
-                    add(
-                        RoomEmoji(
-                            id = o.optString("id").ifBlank { o.optString("key") },
-                            name = o.optString("name").ifBlank { "Emoji ${i + 1}" },
-                            mediaType = resolveEmojiMediaType(typeRaw, url),
-                            url = url
-                        )
-                    )
-                }
-            }
-        } ?: emptyList()
+            fallback = emptyList<RoomEmoji>(),
+            parser = ::parseEmojiCatalogJson
+        ) ?: emptyList()
     }
 
     suspend fun fetchR2Catalog(
@@ -332,37 +490,8 @@ object CloudflareR2Uploader {
         return fetchCachedJson(
             endpoint = cleanEndpoint,
             forceRefresh = forceRefresh,
-            fallback = null
-        ) { json ->
-            fun parseArray(key: String, forceHidden: Boolean): List<R2CatalogItem> {
-                val arr = json.optJSONArray(key) ?: return emptyList()
-                return buildList {
-                    for (i in 0 until arr.length()) {
-                        val o = arr.optJSONObject(i) ?: continue
-                        val id = o.optString("id").trim()
-                        val url = o.optString("url").trim()
-                        if (id.isNotBlank() && url.isNotBlank()) {
-                            add(
-                                R2CatalogItem(
-                                    id = id,
-                                    key = o.optString("key"),
-                                    name = o.optString("name", "Item"),
-                                    category = o.optString("category"),
-                                    priceDiamonds = o.optInt("priceDiamonds", 100),
-                                    url = url,
-                                    mediaType = o.optString("mediaType", "image"),
-                                    isHidden = forceHidden || o.optBoolean("hidden", false)
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            R2CatalogResult(
-                publicItems = parseArray("items", forceHidden = false),
-                hiddenItems = parseArray("hiddenItems", forceHidden = true)
-            )
-        }
+            fallback = null,
+            parser = ::parseR2CatalogJson
+        )
     }
 }

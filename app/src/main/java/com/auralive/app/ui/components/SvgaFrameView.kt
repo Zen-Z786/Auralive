@@ -30,7 +30,10 @@ import com.opensource.svgaplayer.SVGACallback
 import com.opensource.svgaplayer.SVGAImageView
 import com.opensource.svgaplayer.SVGAParser
 import com.opensource.svgaplayer.SVGAVideoEntity
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -65,7 +68,15 @@ object AuraSvgaParser {
         val stream: InputStream? = try {
             when {
                 cleanSource.startsWith("http://", true) ||
-                    cleanSource.startsWith("https://", true) -> null
+                    cleanSource.startsWith("https://", true) -> {
+                    val cached = RoomEntryVideoPrefetcher.cachedPath(context, cleanSource)
+                    val file = cached?.let(::File)
+                    if (file != null && file.exists() && file.canRead() && file.length() > 0L) {
+                        FileInputStream(file)
+                    } else {
+                        null
+                    }
+                }
                 cleanSource.startsWith("content://", true) ->
                     context.contentResolver.openInputStream(Uri.parse(cleanSource))
                 cleanSource.startsWith("file://", true) &&
@@ -216,6 +227,7 @@ fun SvgaFrameView(
     DisposableEffect(cleanSource) {
         var isCancelled = false
         var cancelNetwork: (() -> Unit)? = null
+        var downloadJob: Job? = null
         videoEntity = null
 
         fun dispatchError() {
@@ -246,7 +258,56 @@ fun SvgaFrameView(
             when {
                 cleanSource.startsWith("http://", ignoreCase = true) ||
                     cleanSource.startsWith("https://", ignoreCase = true) -> {
-                    cancelNetwork = parser.decodeFromURL(URL(cleanSource), callback)
+                    fun decodeCachedFileOrFallback(file: File) {
+                        val cacheCallback = object : SVGAParser.ParseCompletion {
+                            override fun onComplete(videoItem: SVGAVideoEntity) {
+                                callback.onComplete(videoItem)
+                            }
+
+                            override fun onError() {
+                                runCatching { file.delete() }
+                                if (!isCancelled) {
+                                    mainHandler.post {
+                                        if (!isCancelled) {
+                                            runCatching {
+                                                cancelNetwork = parser.decodeFromURL(URL(cleanSource), callback)
+                                            }.onFailure { dispatchError() }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        parser.decodeFromInputStream(
+                            FileInputStream(file),
+                            file.absolutePath,
+                            cacheCallback,
+                            true
+                        )
+                    }
+
+                    val cachedPath = RoomEntryVideoPrefetcher.cachedPath(context, cleanSource)
+                    val cachedFile = cachedPath?.let(::File)
+                    if (cachedFile != null && cachedFile.exists() && cachedFile.canRead() && cachedFile.length() > 0L) {
+                        decodeCachedFileOrFallback(cachedFile)
+                    } else {
+                        downloadJob = CoroutineScope(Dispatchers.IO).launch {
+                            val downloadedPath = RoomEntryVideoPrefetcher.downloadNow(context, cleanSource)
+                            if (isCancelled) return@launch
+                            val file = downloadedPath?.let(::File)
+                            mainHandler.post {
+                                if (isCancelled) return@post
+                                try {
+                                    if (file != null && file.exists() && file.canRead() && file.length() > 0L) {
+                                        decodeCachedFileOrFallback(file)
+                                    } else {
+                                        cancelNetwork = parser.decodeFromURL(URL(cleanSource), callback)
+                                    }
+                                } catch (_: Throwable) {
+                                    dispatchError()
+                                }
+                            }
+                        }
+                    }
                 }
 
                 cleanSource.startsWith("content://", ignoreCase = true) -> {
@@ -310,6 +371,7 @@ fun SvgaFrameView(
 
         onDispose {
             isCancelled = true
+            downloadJob?.cancel()
             try {
                 cancelNetwork?.invoke()
             } catch (_: Throwable) {
