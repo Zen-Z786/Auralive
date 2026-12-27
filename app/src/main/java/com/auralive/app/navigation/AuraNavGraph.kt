@@ -522,6 +522,7 @@ fun AuraNavGraph(
                     }
                 }
                 "emoji" -> roomController.applyRemoteEmoji(event.payload)
+                "chat" -> roomController.appendSignalChatMessage(event.payload, event.publisherId, event.eventId)
                 "gift" -> {
                     val dedupeId = event.eventId.ifBlank { event.payload.optString("eventId") }
                     if (dedupeId.isNotBlank()) {

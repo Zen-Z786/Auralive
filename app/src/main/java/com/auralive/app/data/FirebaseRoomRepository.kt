@@ -1926,7 +1926,7 @@ object FirebaseRoomRepository {
                 lastRoomLiveStateByRoom[roomId] = false to 0
                 lastRoomPayloadHashByRoom.remove(roomId)
             }
-            listOf(SUB_SEATS, SUB_AUDIENCE, SUB_CHAT, SUB_KICKS).forEach { sub ->
+            listOf(SUB_SEATS, SUB_AUDIENCE, SUB_KICKS).forEach { sub ->
                 val docs = runCatching { roomRef.collection(sub).get().await().documents }
                     .getOrDefault(emptyList())
                 if (docs.isNotEmpty()) {
@@ -2955,7 +2955,7 @@ object FirebaseRoomRepository {
         val regs = mutableListOf<ListenerRegistration>()
         val observerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
-            logListener("ATTACH", "observeLiveRoomSession", "$COL_ROOMS/$roomId (+seats, +chat)")
+            logListener("ATTACH", "observeLiveRoomSession", "$COL_ROOMS/$roomId (+seats)")
             regs += roomRef.addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
                     isLive = snap.getBoolean("isLive") ?: true
@@ -3042,29 +3042,7 @@ object FirebaseRoomRepository {
                 }
             }
 
-            regs += roomRef.collection(SUB_CHAT).orderBy("timestamp").limitToLast(50).addSnapshotListener { snap, _ ->
-                if (snap != null) {
-                    messages = snap.documents.mapNotNull { c ->
-                        val ts = c.getLong("timestamp") ?: 0L
-                        if (chatClearedAt > 0L && ts in 1L..chatClearedAt) return@mapNotNull null
-                        val senderGid = c.getString("senderGoogleUid").orEmpty()
-                        val isSys = c.getBoolean("isSystem") ?: false
-                        RoomChatMessage(
-                            id = c.getString("id") ?: c.id,
-                            senderName = c.getString("senderName").orEmpty(),
-                            text = c.getString("text").orEmpty(),
-                            isSystem = isSys,
-                            isFromMe = !isSys && localNetworkId.isNotBlank() && senderGid == localNetworkId,
-                            giftIconUrl = c.getString("giftIconUrl")?.ifBlank { null },
-                            giftFallbackEmoji = c.getString("giftFallbackEmoji")?.ifBlank { null },
-                            giftPrefixText = c.getString("giftPrefixText")?.ifBlank { null },
-                            giftSuffixText = c.getString("giftSuffixText")?.ifBlank { null },
-                            bubbleId = c.getString("bubbleId")?.ifBlank { null }
-                        )
-                    }.takeLast(80)
-                    emit()
-                }
-            }
+            // Room chat is strictly live/ephemeral via Agora Signaling; do not attach a Firestore chat listener.
 
             // Blocked/kicks: one-shot read at join (not live listeners). Kick still
             // forces the victim out locally via their own chat/system notice.

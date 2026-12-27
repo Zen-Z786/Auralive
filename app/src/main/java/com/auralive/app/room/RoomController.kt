@@ -769,15 +769,14 @@ class RoomController(
                 )
                 scope.launch {
                     FirebaseRoomRepository.updateSeatLock(appContext, current.room.id, seatNumber, false)
-                    FirebaseRoomRepository.pushRoomChatMessage(
-                        context = appContext,
-                        roomId = current.room.id,
-                        senderNetworkId = myNetworkId,
-                        senderNumericUid = myNumericUid,
-                        senderPhotoUrl = myPhotoUrl,
-                        message = inviteNotice
+                }
+                val latestForInvite = _session.value
+                if (latestForInvite != null && latestForInvite.room.id == current.room.id) {
+                    _session.value = latestForInvite.copy(
+                        messages = (latestForInvite.messages + inviteNotice).takeLast(90)
                     )
                 }
+                publishSignalChatMessage(current.room.id, inviteNotice)
             }
         }
         return runtimeStr("${user.name} joined Seat $seatNumber", "${user.name} सीट $seatNumber पर आ गए")
@@ -1862,19 +1861,8 @@ class RoomController(
             text = "$meName sent ${gift.name} x$count to $recipientName",
             isSystem = true
         )
-        _session.value = current.copy(messages = current.messages + giftMsg)
-        if (appContext != null) {
-            scope.launch {
-                FirebaseRoomRepository.pushRoomChatMessage(
-                    context = appContext,
-                    roomId = current.room.id,
-                    senderNetworkId = myNetworkId,
-                    senderNumericUid = myNumericUid,
-                    senderPhotoUrl = myPhotoUrl,
-                    message = giftMsg
-                )
-            }
-        }
+        _session.value = current.copy(messages = (current.messages + giftMsg).takeLast(90))
+        publishSignalChatMessage(current.room.id, giftMsg)
     }
 
     /**
@@ -2031,19 +2019,8 @@ class RoomController(
             text = clean,
             isSystem = true
         )
-        _session.value = current.copy(messages = current.messages + notice)
-        if (appContext != null) {
-            scope.launch {
-                FirebaseRoomRepository.pushRoomChatMessage(
-                    context = appContext,
-                    roomId = current.room.id,
-                    senderNetworkId = myNetworkId,
-                    senderNumericUid = myNumericUid,
-                    senderPhotoUrl = myPhotoUrl,
-                    message = notice
-                )
-            }
-        }
+        _session.value = current.copy(messages = (current.messages + notice).takeLast(90))
+        publishSignalChatMessage(current.room.id, notice)
     }
 
     fun sendRoomChat(text: String, senderName: String, bubbleId: String? = null) {
@@ -2061,17 +2038,76 @@ class RoomController(
             isFromMe = true,
             bubbleId = resolvedBubble
         )
-        _session.value = current.copy(messages = current.messages + myMsg)
-        if (appContext != null) {
+        _session.value = current.copy(messages = (current.messages + myMsg).takeLast(90))
+        publishSignalChatMessage(current.room.id, myMsg)
+    }
+
+    /** Appends an ephemeral live chat/system message received over Agora Signaling (deduped per ID). */
+    fun appendSignalChatMessage(
+        payload: org.json.JSONObject,
+        publisherId: String,
+        fallbackEventId: String
+    ) {
+        val current = _session.value ?: return
+        val msgId = payload.optString("messageId").ifBlank { fallbackEventId }
+        if (msgId.isBlank()) return
+        val senderNetId = payload.optString("senderNetworkId")
+        val senderNumUid = payload.optString("senderNumericUid").ifBlank { publisherId }
+        val isFromLocal = (senderNetId.isNotBlank() && senderNetId == myNetworkId) ||
+            (senderNumUid.isNotBlank() && senderNumUid == myNumericUid)
+        if (isFromLocal) return
+        if (current.messages.any { it.id == msgId }) return
+        val text = payload.optString("text").trim()
+        if (text.isEmpty()) return
+        val msg = RoomChatMessage(
+            id = msgId,
+            senderName = payload.optString("senderName").ifBlank { "User" },
+            text = text,
+            isSystem = payload.optBoolean("isSystem", false),
+            isFromMe = false,
+            giftIconUrl = payload.optString("giftIconUrl").ifBlank { null },
+            giftFallbackEmoji = payload.optString("giftFallbackEmoji").ifBlank { null },
+            giftPrefixText = payload.optString("giftPrefixText").ifBlank { null },
+            giftSuffixText = payload.optString("giftSuffixText").ifBlank { null },
+            bubbleId = payload.optString("bubbleId").ifBlank { null }
+        )
+        _session.value = current.copy(messages = (current.messages + msg).takeLast(90))
+    }
+
+    private fun publishSignalChatMessage(roomId: String, message: RoomChatMessage) {
+        val payload = org.json.JSONObject().apply {
+            put("roomId", roomId)
+            put("messageId", message.id)
+            put("senderNetworkId", myNetworkId)
+            put("senderNumericUid", myNumericUid)
+            put("senderName", message.senderName)
+            put("text", message.text)
+            put("isSystem", message.isSystem)
+            put("bubbleId", message.bubbleId.orEmpty())
+            put("giftIconUrl", message.giftIconUrl.orEmpty())
+            put("giftFallbackEmoji", message.giftFallbackEmoji.orEmpty())
+            put("giftPrefixText", message.giftPrefixText.orEmpty())
+            put("giftSuffixText", message.giftSuffixText.orEmpty())
+        }
+        val sentNow = com.auralive.app.audio.AuraSignalingManager.publish(
+            type = "chat",
+            payload = payload,
+            roomId = roomId,
+            eventIdOverride = message.id
+        )
+        if (!sentNow) {
             scope.launch {
-                FirebaseRoomRepository.pushRoomChatMessage(
-                    context = appContext,
-                    roomId = current.room.id,
-                    senderNetworkId = myNetworkId,
-                    senderNumericUid = myNumericUid,
-                    senderPhotoUrl = myPhotoUrl,
-                    message = myMsg
-                )
+                if (observingRoomId == roomId &&
+                    com.auralive.app.audio.AuraSignalingManager.awaitReadyForRoom(roomId, 4_000L) &&
+                    observingRoomId == roomId
+                ) {
+                    com.auralive.app.audio.AuraSignalingManager.publish(
+                        type = "chat",
+                        payload = payload,
+                        roomId = roomId,
+                        eventIdOverride = message.id
+                    )
+                }
             }
         }
     }
@@ -2079,11 +2115,6 @@ class RoomController(
     fun clearRoomChat() {
         val current = _session.value ?: return
         _session.value = current.copy(messages = emptyList())
-        if (appContext != null) {
-            scope.launch {
-                FirebaseRoomRepository.clearRoomChatRemote(appContext, current.room.id)
-            }
-        }
     }
 
     fun consumeEntryBanner(bannerId: Long) {
@@ -2319,22 +2350,9 @@ class RoomController(
         }
         knownRemotePresenceIds = remoteOnlyIds
 
-        val chatClearedNow = snapshot.chatClearedAt > lastChatClearedAt
-        if (chatClearedNow) {
-            lastChatClearedAt = snapshot.chatClearedAt
-        }
-        val mergedMessages = if (chatClearedNow) {
-            snapshot.messages
-        } else {
-            val welcome = current.messages.filter { it.id.startsWith("sys_welcome_") }
-            val remoteIds = snapshot.messages.map { it.id }.toSet()
-            val localOnly = current.messages.filter {
-                !it.id.startsWith("sys_welcome_") && !remoteIds.contains(it.id) &&
-                    ((it.id.startsWith("sys_") && !it.id.startsWith("sys_entry_")) ||
-                        it.id.startsWith("gift_combo_"))
-            }
-            (welcome + snapshot.messages + localOnly).distinctBy { it.id }.takeLast(90)
-        }
+        // Room chat is live and ephemeral via Agora Signaling for this visit only:
+        // keep current in-memory messages (welcome, self/owner entry, remote entries, live chat, gift pattis).
+        val mergedMessages = current.messages
 
         val activeMusicOwnerId = current.room.musicStartedByUid.trim()
         val mappedMusicOwnerId = if (activeMusicOwnerId.isBlank()) "" else mapId(activeMusicOwnerId)
