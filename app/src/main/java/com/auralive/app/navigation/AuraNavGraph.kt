@@ -3999,18 +3999,15 @@ fun AuraNavGraph(
                             isOnline = user.isOnline,
                             unreadCount = 0,
                             lastTimeLabel = runtimeStr("Just now", "अभी"),
-                            messages = emptyList()
+                            messages = emptyList(),
+                            avatarUrl = user.avatarUrl,
+                            equippedFrameId = user.equippedFrameId
                         )
                     }
                 if (thread == null) {
                     LaunchedEffect(Unit) { navController.popBackStack() }
                     return@composable
                 }
-
-                val bubbleColors = ProfileStoreData.shopItems
-                    .firstOrNull { it.id == currentProfile.equippedBubbleId }
-                    ?.colorHexList
-                    ?.map { androidx.compose.ui.graphics.Color(it) }
 
                 var remoteMessages by remember(thread.userId) {
                     mutableStateOf<List<ChatMessage>>(emptyList())
@@ -4024,13 +4021,36 @@ fun AuraNavGraph(
                     ) { messages -> remoteMessages = messages }
                     onDispose { registration?.remove() }
                 }
+
                 val localMessages = chatThreads.firstOrNull { it.userId == thread.userId }?.messages.orEmpty()
                 val mergedMessages = (remoteMessages + localMessages).distinctBy { it.id }
-                val displayThread = thread.copy(messages = mergedMessages)
+
+                var partnerMeta by remember(thread.userId) {
+                    mutableStateOf<FirebaseRoomRepository.PartnerChatMeta?>(null)
+                }
+                LaunchedEffect(thread.userId) {
+                    partnerMeta = FirebaseRoomRepository.fetchPartnerChatMeta(context, thread.userId)
+                }
+
+                val displayThread = thread.copy(
+                    userName = partnerMeta?.name?.ifBlank { null } ?: thread.userName,
+                    uid = partnerMeta?.uid?.ifBlank { null } ?: thread.uid,
+                    avatarUrl = partnerMeta?.avatarUrl?.ifBlank { null } ?: thread.avatarUrl,
+                    equippedFrameId = partnerMeta?.equippedFrameId ?: thread.equippedFrameId,
+                    equippedBubbleId = partnerMeta?.equippedBubbleId ?: thread.equippedBubbleId,
+                    messages = mergedMessages
+                )
 
                 ChatScreen(
                     thread = displayThread,
-                    equippedBubbleColors = bubbleColors,
+                    myProfile = currentProfile,
+                    partnerFrameId = displayThread.equippedFrameId,
+                    partnerBubbleId = displayThread.equippedBubbleId,
+                    partnerUidLabel = displayThread.uid,
+                    partnerVipLevel = partnerMeta?.vipLevel ?: 0,
+                    onOpenPartnerProfile = {
+                        navController.navigate(Screen.UserProfileRoute.createRoute(displayThread.userId))
+                    },
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
                         sendMessageToUser(userId = thread.userId, text = text)
@@ -4040,8 +4060,10 @@ fun AuraNavGraph(
                                 myUid = myAuthUid,
                                 myName = currentProfile.name.ifBlank { "User" },
                                 myPhoto = currentProfile.avatarUrl,
+                                myFrameId = currentProfile.equippedFrameId,
+                                myBubbleId = currentProfile.equippedBubbleId,
                                 otherUid = thread.userId,
-                                otherName = thread.userName,
+                                otherName = displayThread.userName,
                                 text = text
                             )
                             if (!sent) {

@@ -76,7 +76,8 @@ data class ChatMessage(
     val id: String,
     val text: String,
     val isFromMe: Boolean,
-    val timestampLabel: String
+    val timestampLabel: String,
+    val bubbleId: String? = null
 )
 
 data class ChatThread(
@@ -89,6 +90,8 @@ data class ChatThread(
     val lastTimeLabel: String,
     val messages: List<ChatMessage>,
     val avatarUrl: String = "",
+    val equippedFrameId: String? = null,
+    val equippedBubbleId: String? = null,
     val lastTimestamp: Long = 0L,
     val lastMessageText: String = ""
 )

@@ -1360,6 +1360,8 @@ object FirebaseRoomRepository {
                         val other = participants.firstOrNull { it != myUid } ?: return@mapNotNull null
                         val names = (doc.get("participantNames") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
                         val photos = (doc.get("participantPhotos") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
+                        val frames = (doc.get("participantFrames") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
+                        val bubbles = (doc.get("participantBubbles") as? Map<String, Any>)?.mapValues { it.value.toString() }.orEmpty()
                         val unread = (doc.get("unread") as? Map<String, Any>)?.get(myUid)?.toString()?.toIntOrNull() ?: 0
                         val lastTs = doc.getLong("lastTimestamp") ?: 0L
                         ChatThread(
@@ -1372,6 +1374,8 @@ object FirebaseRoomRepository {
                             lastTimeLabel = timeLabel(lastTs),
                             messages = emptyList(),
                             avatarUrl = photos[other].orEmpty(),
+                            equippedFrameId = frames[other]?.ifBlank { null },
+                            equippedBubbleId = bubbles[other]?.ifBlank { null },
                             lastTimestamp = lastTs,
                             lastMessageText = doc.getString("lastMessage").orEmpty()
                         )
@@ -1413,11 +1417,56 @@ object FirebaseRoomRepository {
                                 id = d.id,
                                 text = d.getString("text").orEmpty(),
                                 isFromMe = sender == myUid,
-                                timestampLabel = timeLabel(d.getLong("timestamp") ?: 0L)
+                                timestampLabel = timeLabel(d.getLong("timestamp") ?: 0L),
+                                bubbleId = d.getString("bubbleId")?.ifBlank { null }
                             )
                         }
                     )
                 }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    data class PartnerChatMeta(
+        val userId: String,
+        val uid: String,
+        val name: String,
+        val avatarUrl: String,
+        val equippedFrameId: String?,
+        val equippedBubbleId: String?,
+        val level: Int,
+        val vipLevel: Int
+    )
+
+    suspend fun fetchPartnerChatMeta(
+        context: Context,
+        targetUserIdOrUid: String
+    ): PartnerChatMeta? {
+        val fs = getFirestore(context) ?: return null
+        val clean = targetUserIdOrUid.trim()
+        if (clean.isBlank()) return null
+        return try {
+            var doc = fs.collection(COL_USERS).document(clean).get().await()
+            if (!doc.exists()) {
+                val num = clean.toLongOrNull()
+                if (num != null) {
+                    doc = fs.collection(COL_USERS).whereEqualTo("uid", num).limit(1).get().await()
+                        .documents.firstOrNull() ?: return null
+                } else {
+                    return null
+                }
+            }
+            PartnerChatMeta(
+                userId = doc.id,
+                uid = (doc.getLong("uid")?.toString()) ?: doc.getString("uidString").orEmpty(),
+                name = doc.getString("name").orEmpty().ifBlank { "Aura User" },
+                avatarUrl = doc.getString("photo").orEmpty(),
+                equippedFrameId = doc.getString("equippedFrameId")?.ifBlank { null },
+                equippedBubbleId = doc.getString("equippedBubbleId")?.ifBlank { null },
+                level = (doc.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                vipLevel = (doc.getLong("vipLevel") ?: 0L).toInt().coerceAtLeast(0)
+            )
         } catch (_: Exception) {
             null
         }
@@ -1428,6 +1477,8 @@ object FirebaseRoomRepository {
         myUid: String,
         myName: String,
         myPhoto: String,
+        myFrameId: String? = null,
+        myBubbleId: String? = null,
         otherUid: String,
         otherName: String,
         text: String
@@ -1449,6 +1500,8 @@ object FirebaseRoomRepository {
                     "participants" to listOf(myUid, otherUid).sorted(),
                     "participantNames" to mapOf(myUid to myName, otherUid to otherName),
                     "participantPhotos" to mapOf(myUid to myPhoto),
+                    "participantFrames" to mapOf(myUid to myFrameId.orEmpty()),
+                    "participantBubbles" to mapOf(myUid to myBubbleId.orEmpty()),
                     "lastMessage" to clean,
                     "lastSenderUid" to myUid,
                     "lastTimestamp" to now,
@@ -1461,6 +1514,7 @@ object FirebaseRoomRepository {
                 mapOf(
                     "senderUid" to myUid,
                     "senderName" to myName,
+                    "bubbleId" to myBubbleId.orEmpty(),
                     "text" to clean,
                     "timestamp" to now
                 )

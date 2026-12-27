@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
@@ -292,7 +293,9 @@ private fun ChatThreadCard(
 ) {
     val colors = AuraTheme.colors
     val shape = RoundedCornerShape(18.dp)
-    val lastMessage = thread.messages.lastOrNull()?.text ?: "Say hi to ${thread.userName}!"
+    val lastMessage = thread.lastMessageText.ifBlank {
+        thread.messages.lastOrNull()?.text ?: "Say hi to ${thread.userName}!"
+    }
 
     val borderBrush = if (colors.isDark) {
         Brush.linearGradient(
@@ -338,6 +341,8 @@ private fun ChatThreadCard(
             GradientRingAvatar(
                 name = thread.userName,
                 avatarIndex = thread.avatarIndex,
+                avatarUrl = thread.avatarUrl,
+                frameAssetName = ProfileStoreData.frameAssetForId(thread.equippedFrameId),
                 size = 54.dp,
                 showOnlineDot = thread.isOnline
             )

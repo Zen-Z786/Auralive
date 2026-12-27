@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mood
@@ -62,9 +63,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ChatMessage
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.ChatBubbleBackgroundLayer
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraOnlineGreen
 import com.auralive.app.ui.theme.AuraPrimaryBrush
@@ -76,7 +80,12 @@ private val QuickEmojis = listOf("😊", "😂", "❤️", "🔥", "🎙️", "�
 @Composable
 fun ChatScreen(
     thread: ChatThread,
-    equippedBubbleColors: List<Color>? = null,
+    myProfile: UserProfile,
+    partnerFrameId: String? = thread.equippedFrameId,
+    partnerBubbleId: String? = thread.equippedBubbleId,
+    partnerUidLabel: String = thread.uid,
+    partnerVipLevel: Int = 0,
+    onOpenPartnerProfile: () -> Unit = {},
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit
 ) {
@@ -85,6 +94,13 @@ fun ChatScreen(
     val listState = rememberLazyListState()
     var messageText by remember { mutableStateOf("") }
     var showEmojiTray by remember { mutableStateOf(false) }
+
+    val partnerFrameAsset = remember(partnerFrameId, ProfileStoreData.catalogRevision) {
+        ProfileStoreData.frameAssetForId(partnerFrameId)
+    }
+    val myFrameAsset = remember(myProfile.equippedFrameId, ProfileStoreData.catalogRevision) {
+        ProfileStoreData.frameAssetForId(myProfile.equippedFrameId)
+    }
 
     LaunchedEffect(thread.messages.size) {
         if (thread.messages.isNotEmpty()) {
@@ -109,17 +125,17 @@ fun ChatScreen(
                 .navigationBarsPadding()
                 .imePadding()
         ) {
-            // Chat Top Bar
+            // Private Chat Top Header with Partner's DP + Equipped Frame
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 color = colors.navBarBackground,
                 shadowElevation = if (colors.isDark) 0.dp else 4.dp,
-                border = BorderStroke(0.5.dp, colors.cardBorder)
+                border = BorderStroke(0.6.dp, colors.cardBorder)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -133,53 +149,109 @@ fun ChatScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    GradientRingAvatar(
-                        name = thread.userName,
-                        avatarIndex = thread.avatarIndex,
-                        size = 44.dp,
-                        showOnlineDot = thread.isOnline
-                    )
-
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = thread.userName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colors.textPrimary,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenPartnerProfile)
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GradientRingAvatar(
+                            name = thread.userName,
+                            avatarIndex = thread.avatarIndex,
+                            avatarUrl = thread.avatarUrl,
+                            frameAssetName = partnerFrameAsset,
+                            size = 48.dp,
+                            showOnlineDot = thread.isOnline
                         )
-                        Text(
-                            text = if (thread.isOnline) {
-                                appStr("Online", "ऑनलाइन")
-                            } else {
-                                appStr("Last seen ${thread.lastTimeLabel}", "अंतिम बार ${thread.lastTimeLabel}")
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (thread.isOnline) AuraOnlineGreen else colors.textSecondary
+
+                        Spacer(modifier = Modifier.width(12.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = thread.userName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                if (partnerVipLevel > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFF451A03),
+                                        border = BorderStroke(0.8.dp, Color(0xFFFACC15))
+                                    ) {
+                                        Text(
+                                            text = "VIP$partnerVipLevel",
+                                            color = Color(0xFFFDE047),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = if (thread.isOnline) {
+                                        appStr("Online", "ऑनलाइन")
+                                    } else {
+                                        thread.lastTimeLabel
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (thread.isOnline) AuraOnlineGreen else colors.textSecondary
+                                )
+                                if (partnerUidLabel.isNotBlank()) {
+                                    Text(
+                                        text = "• UID $partnerUidLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.textMuted
+                                    )
+                                }
+                            }
+                        }
+
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Profile",
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-
                 }
             }
 
-            // Message Bubbles List
+            // Messages List with Avatars, Frames & Auto 9-Slice Chat Bubbles
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(thread.messages, key = { it.id }) { msg ->
                     ChatMessageBubble(
                         message = msg,
-                        equippedBubbleColors = equippedBubbleColors
+                        myProfile = myProfile,
+                        myFrameAsset = myFrameAsset,
+                        partnerName = thread.userName,
+                        partnerAvatarIndex = thread.avatarIndex,
+                        partnerAvatarUrl = thread.avatarUrl,
+                        partnerFrameAsset = partnerFrameAsset,
+                        partnerBubbleId = partnerBubbleId,
+                        onOpenPartnerProfile = onOpenPartnerProfile
                     )
                 }
             }
@@ -306,74 +378,167 @@ fun ChatScreen(
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessage,
-    equippedBubbleColors: List<Color>? = null
+    myProfile: UserProfile,
+    myFrameAsset: String?,
+    partnerName: String,
+    partnerAvatarIndex: Int,
+    partnerAvatarUrl: String,
+    partnerFrameAsset: String?,
+    partnerBubbleId: String?,
+    onOpenPartnerProfile: () -> Unit
 ) {
     val colors = AuraTheme.colors
+    val effectiveBubbleId = if (message.isFromMe) {
+        message.bubbleId ?: myProfile.equippedBubbleId
+    } else {
+        message.bubbleId ?: partnerBubbleId
+    }
+    val bubbleItem = remember(effectiveBubbleId, ProfileStoreData.catalogRevision) {
+        ProfileStoreData.shopItemById(effectiveBubbleId)
+    }
+    val bubbleColors = bubbleItem?.colorHexList?.map { Color(it) }
+    val bubbleAsset = bubbleItem?.frameAssetName?.trim().orEmpty()
+    val hasRemoteBubble = bubbleAsset.startsWith("http://", true) || bubbleAsset.startsWith("https://", true)
+
     val bubbleShape = if (message.isFromMe) {
         RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
     } else {
         RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 4.dp, bottomEnd = 18.dp)
     }
 
-    Column(
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start
+        horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start,
+        verticalAlignment = Alignment.Bottom
     ) {
-        if (message.isFromMe) {
-            val myBrush = if (!equippedBubbleColors.isNullOrEmpty()) {
-                Brush.linearGradient(equippedBubbleColors)
-            } else {
-                AuraPrimaryBrush
+        if (!message.isFromMe) {
+            GradientRingAvatar(
+                name = partnerName,
+                avatarIndex = partnerAvatarIndex,
+                avatarUrl = partnerAvatarUrl,
+                frameAssetName = partnerFrameAsset,
+                size = 36.dp,
+                onClick = onOpenPartnerProfile
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+
+        Column(
+            horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start,
+            modifier = Modifier.weight(1f, fill = false)
+        ) {
+            when {
+                hasRemoteBubble -> {
+                    Box(
+                        modifier = Modifier.widthIn(min = 76.dp, max = 264.dp)
+                    ) {
+                        ChatBubbleBackgroundLayer(
+                            bubbleAsset = bubbleAsset,
+                            mirrorHorizontal = message.isFromMe,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        Text(
+                            text = message.text,
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+                        )
+                    }
+                }
+
+                message.isFromMe -> {
+                    val myBrush = if (!bubbleColors.isNullOrEmpty() && bubbleColors.size >= 2) {
+                        Brush.linearGradient(bubbleColors)
+                    } else {
+                        AuraPrimaryBrush
+                    }
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 264.dp)
+                            .clip(bubbleShape)
+                            .background(myBrush)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = message.text,
+                            color = colors.onGradient,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+                    }
+                }
+
+                else -> {
+                    val borderBrush = if (!bubbleColors.isNullOrEmpty() && bubbleColors.size >= 2) {
+                        Brush.horizontalGradient(bubbleColors)
+                    } else {
+                        null
+                    }
+                    val shadowMod = if (colors.isDark) {
+                        Modifier
+                    } else {
+                        Modifier.shadow(
+                            elevation = 3.dp,
+                            shape = bubbleShape,
+                            ambientColor = AuraPurple.copy(alpha = 0.10f),
+                            spotColor = AuraPurple.copy(alpha = 0.12f)
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .widthIn(max = 264.dp)
+                            .then(shadowMod)
+                            .then(
+                                if (borderBrush != null) {
+                                    Modifier.border(1.dp, borderBrush, bubbleShape)
+                                } else {
+                                    Modifier.border(1.dp, colors.cardBorder, bubbleShape)
+                                }
+                            ),
+                        shape = bubbleShape,
+                        color = if (colors.isDark) colors.surfaceElevated else colors.cardBackground
+                    ) {
+                        Box {
+                            if (bubbleColors != null && bubbleColors.size >= 2) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .background(
+                                            Brush.horizontalGradient(bubbleColors.map { it.copy(alpha = 0.34f) })
+                                        )
+                                )
+                            }
+                            Text(
+                                text = message.text,
+                                color = colors.textPrimary,
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+                }
             }
-            Box(
-                modifier = Modifier
-                    .widthIn(max = 280.dp)
-                    .clip(bubbleShape)
-                    .background(myBrush)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
+
+            if (message.timestampLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = message.text,
-                    color = colors.onGradient,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
-        } else {
-            val shadowMod = if (colors.isDark) {
-                Modifier
-            } else {
-                Modifier.shadow(
-                    elevation = 3.dp,
-                    shape = bubbleShape,
-                    ambientColor = AuraPurple.copy(alpha = 0.10f),
-                    spotColor = AuraPurple.copy(alpha = 0.12f)
-                )
-            }
-            Surface(
-                modifier = Modifier
-                    .widthIn(max = 280.dp)
-                    .then(shadowMod)
-                    .border(1.dp, colors.cardBorder, bubbleShape),
-                shape = bubbleShape,
-                color = if (colors.isDark) colors.surfaceElevated else colors.cardBackground
-            ) {
-                Text(
-                    text = message.text,
-                    color = colors.textPrimary,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    text = message.timestampLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textMuted,
+                    fontSize = 10.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(3.dp))
-
-        Text(
-            text = message.timestampLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.textMuted,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
+        if (message.isFromMe) {
+            Spacer(modifier = Modifier.width(8.dp))
+            GradientRingAvatar(
+                name = myProfile.name.ifBlank { "You" },
+                avatarIndex = myProfile.avatarIndex,
+                avatarUrl = myProfile.avatarUrl,
+                frameAssetName = myFrameAsset,
+                size = 36.dp
+            )
+        }
     }
 }

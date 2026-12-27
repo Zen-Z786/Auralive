@@ -198,6 +198,7 @@ import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraSvgaParser
 import com.auralive.app.ui.components.AvatarWithFrame
+import com.auralive.app.ui.components.ChatBubbleBackgroundLayer
 import com.auralive.app.ui.components.EmojiProfileOverlay
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.RoomEntryFullscreenOverlay
@@ -2864,47 +2865,14 @@ private fun RoomChatRow(
         }
 
         if (hasRemoteBubble) {
-            val context = LocalContext.current
-            val cleanBubbleUrl = bubbleAsset.substringBefore('?').substringBefore('#').lowercase()
-            val isSvgaBubble = cleanBubbleUrl.endsWith(".svga")
-            val isSvgBubble = cleanBubbleUrl.endsWith(".svg")
             Box(
                 modifier = Modifier.widthIn(min = 104.dp, max = 296.dp)
             ) {
-                if (isSvgaBubble) {
-                    SvgaFrameView(
-                        svgaSource = bubbleAsset,
-                        scaleType = android.widget.ImageView.ScaleType.FIT_XY,
-                        modifier = Modifier.matchParentSize()
-                    )
-                } else {
-                    val bubbleRequest = remember(context, bubbleAsset, isSvgBubble) {
-                        ImageRequest.Builder(context)
-                            .data(bubbleAsset)
-                            .apply {
-                                if (isSvgBubble) {
-                                    decoderFactory(SvgDecoder.Factory())
-                                    scale(Scale.FILL)
-                                } else {
-                                    decoderFactory(
-                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                            ImageDecoderDecoder.Factory()
-                                        } else {
-                                            GifDecoder.Factory()
-                                        }
-                                    )
-                                }
-                            }
-                            .crossfade(false)
-                            .build()
-                    }
-                    AsyncImage(
-                        model = bubbleRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
+                ChatBubbleBackgroundLayer(
+                    bubbleAsset = bubbleAsset,
+                    mirrorHorizontal = false,
+                    modifier = Modifier.matchParentSize()
+                )
                 chatTextBlock(Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
             }
         } else {
