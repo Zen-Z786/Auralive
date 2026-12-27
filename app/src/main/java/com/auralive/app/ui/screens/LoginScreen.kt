@@ -4,6 +4,7 @@ import android.util.Patterns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,8 +43,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +82,8 @@ import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.theme.AuraHorizontalBrush
+import com.auralive.app.ui.theme.AuraPink
+import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -278,91 +286,59 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Spacer(modifier = Modifier.height(8.dp))
-
-            AuraLogo(size = 152.dp, includeWordmark = true)
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                text = appStr(
-                    "Live Voice Chat, Meet New Friends",
-                    "लाइव वॉइस चैट, नए दोस्त बनाएं"
-                ),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.textSecondary,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            GlassCard {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            color = colors.inputBackground,
-                            shape = RoundedCornerShape(14.dp)
-                        )
-                        .border(1.dp, colors.cardBorder, RoundedCornerShape(14.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+            GlassCard(
+                cornerRadius = 26.dp,
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 26.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AuthModeTab(
-                        label = appStr("Log In", "लॉगिन"),
-                        selected = !isSignUpMode,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            if (!isBusy) {
-                                isSignUpMode = false
-                                errorMessage = null
-                                infoMessage = null
-                            }
-                        }
+                    // App Icon Card (matches reference centered square rounded logo)
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color(0xFF0B1024))
+                            .border(1.2.dp, colors.cardBorder, RoundedCornerShape(20.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AuraLogo(size = 62.dp, includeWordmark = false)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = "Aura Live",
+                        style = TextStyle(
+                            brush = AuraHorizontalBrush,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
                     )
-                    AuthModeTab(
-                        label = appStr("Sign Up", "साइन अप"),
-                        selected = isSignUpMode,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            if (!isBusy) {
-                                isSignUpMode = true
-                                errorMessage = null
-                                infoMessage = null
-                            }
-                        }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = if (isSignUpMode) {
+                            appStr(
+                                "Create your account to join voice rooms and meet friends.",
+                                "वॉइस रूम से जुड़ने और नए दोस्त बनाने के लिए अकाउंट बनाएं।"
+                            )
+                        } else {
+                            appStr(
+                                "Log in to join live voice rooms, meet friends and enjoy.",
+                                "लाइव वॉइस रूम से जुड़ने और दोस्तों से मिलने के लिए लॉगिन करें।"
+                            )
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.textSecondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp)
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
-
-                Text(
-                    text = if (isSignUpMode) {
-                        appStr("Create New Account", "नया अकाउंट बनाएं")
-                    } else {
-                        appStr("Sign In with Email", "ईमेल से लॉगिन करें")
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (isSignUpMode) {
-                        appStr(
-                            "Join Aura Live with your email and password",
-                            "अपने ईमेल और पासवर्ड से ऑरा लाइव से जुड़ें"
-                        )
-                    } else {
-                        appStr(
-                            "Continue with your registered email and password",
-                            "अपने रजिस्टर्ड ईमेल और पासवर्ड से आगे बढ़ें"
-                        )
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textSecondary
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(22.dp))
 
                 AuraInputField(
                     value = email,
@@ -370,7 +346,7 @@ fun LoginScreen(
                         email = it
                         if (errorMessage != null) errorMessage = null
                     },
-                    label = appStr("Email Address", "ईमेल पता"),
+                    label = appStr("Email address", "ईमेल पता"),
                     placeholder = "name@example.com",
                     leadingContent = {
                         Icon(
@@ -533,13 +509,14 @@ fun LoginScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
+                // Main Log in / Create Account gradient pill
                 AuraGradientButton(
                     text = when {
                         isEmailLoading -> appStr("Please wait...", "रुकिए...")
-                        isSignUpMode -> appStr("Create Account", "अकाउंट बनाएं")
-                        else -> appStr("Log In", "लॉगिन करें")
+                        isSignUpMode -> appStr("Create account", "अकाउंट बनाएं")
+                        else -> appStr("Log in", "लॉगिन")
                     },
                     enabled = !isBusy,
                     onClick = { submitEmailAuth() },
@@ -553,72 +530,109 @@ fun LoginScreen(
                         }
                     } else null
                 )
-            }
 
-            Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                HorizontalDivider(
-                    modifier = Modifier.weight(1f),
-                    color = colors.divider
-                )
-                Text(
-                    text = appStr("  or  ", "  या  "),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.textMuted
-                )
-                HorizontalDivider(
-                    modifier = Modifier.weight(1f),
-                    color = colors.divider
-                )
-            }
+                // OR Divider
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = colors.divider
+                    )
+                    Text(
+                        text = "  OR  ",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.weight(1f),
+                        color = colors.divider
+                    )
+                }
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(18.dp))
 
-            AuraGradientButton(
-                text = if (isGoogleLoading) {
-                    appStr("Signing in with Google...", "गूगल से लॉगिन हो रहा है...")
-                } else {
-                    appStr("Sign in with Google", "गूगल से साइन इन करें")
-                },
-                enabled = !isBusy,
-                onClick = { startGoogleLogin() },
-                leadingIcon = {
-                    if (isGoogleLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            strokeWidth = 2.dp,
-                            color = colors.onGradient
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier
-                                .size(28.dp)
-                                .background(colors.googleBadgeBackground, CircleShape)
-                                .padding(4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                // White Pill "Continue with Google" Button (matching reference screenshot)
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(50))
+                        .clickable(enabled = !isBusy) { startGoogleLogin() },
+                    shape = RoundedCornerShape(50),
+                    color = Color.White,
+                    shadowElevation = 2.dp,
+                    border = BorderStroke(1.dp, colors.cardBorder)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        if (isGoogleLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = AuraPurple
+                            )
+                        } else {
                             Image(
                                 painter = painterResource(id = R.drawable.ic_google_logo),
                                 contentDescription = "Google",
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.size(22.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = if (isGoogleLoading) {
+                                appStr("Signing in with Google...", "गूगल से लॉगिन हो रहा है...")
+                            } else {
+                                appStr("Continue with Google", "गूगल से जारी रखें")
+                            },
+                            color = Color(0xFF1F2937),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
-            )
 
-            Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+                HorizontalDivider(color = colors.divider.copy(alpha = 0.6f))
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Bottom Outlined Pill: Create new account / Back to Log in
+                AuraGlassButton(
+                    text = if (isSignUpMode) {
+                        appStr("Already have an account? Log in", "पहले से अकाउंट है? लॉगिन करें")
+                    } else {
+                        appStr("Create new account", "नया अकाउंट बनाएं")
+                    },
+                    onClick = {
+                        if (!isBusy) {
+                            isSignUpMode = !isSignUpMode
+                            errorMessage = null
+                            infoMessage = null
+                        }
+                    },
+                    borderColor = AuraPink.copy(alpha = 0.75f),
+                    contentColor = AuraPink
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
 
             Text(
                 text = appStr(
                     "By continuing, you agree to the Aura Live community rules.",
                     "आगे बढ़कर आप ऑरा लाइव के कम्युनिटी नियमों से सहमत होते हैं।"
                 ),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = colors.textMuted,
                 textAlign = TextAlign.Center
             )
@@ -727,37 +741,6 @@ fun LoginScreen(
                     Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
                 }
             }
-        )
-    }
-}
-
-@Composable
-private fun AuthModeTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = AuraTheme.colors
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .then(
-                if (selected) {
-                    Modifier.background(brush = AuraHorizontalBrush)
-                } else {
-                    Modifier.background(Color.Transparent)
-                }
-            )
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.onGradient else colors.textSecondary
         )
     }
 }
