@@ -158,9 +158,15 @@ object RoomCatalog {
         else -> "✨"
     }
 
-    fun formatCompactCount(count: Int): String {
+    fun formatCompactCount(count: Int): String = formatCompactCount(count.toLong())
+
+    fun formatCompactCount(count: Long): String {
         return when {
-            count >= 1000 -> {
+            count >= 1_000_000L -> {
+                val m = count / 1_000_000.0
+                if (m % 1.0 == 0.0) "${m.toInt()}M" else String.format("%.1fM", m)
+            }
+            count >= 1000L -> {
                 val k = count / 1000.0
                 if (k % 1.0 == 0.0) "${k.toInt()}K" else String.format("%.1fK", k)
             }
