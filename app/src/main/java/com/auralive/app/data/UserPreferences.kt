@@ -782,6 +782,29 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun syncCachedFamilySummary(family: FamilyDetail?) {
+        context.auraDataStore.edit { prefs ->
+            if (family == null) {
+                prefs.remove(Keys.FAMILY_JSON)
+            } else {
+                val existing = prefs[Keys.FAMILY_JSON]?.let { decodeFamily(it) }
+                val leaderMember = FamilyMember(
+                    uid = family.leaderUid.ifBlank { "1001" },
+                    name = family.leaderName.ifBlank { "Leader" },
+                    roleLabel = "Leader",
+                    avatarIndex = 0
+                )
+                val updated = FamilyState(
+                    name = family.name,
+                    points = family.pointsTotal.toInt(),
+                    completedTaskIds = existing?.completedTaskIds ?: emptySet(),
+                    members = existing?.members?.takeIf { it.isNotEmpty() } ?: listOf(leaderMember)
+                )
+                prefs[Keys.FAMILY_JSON] = encodeFamily(updated)
+            }
+        }
+    }
+
     suspend fun updateAppSettings(transform: (AppSettingsState) -> AppSettingsState) {
         context.auraDataStore.edit { prefs ->
             val current = prefs[Keys.SETTINGS_JSON]?.let { decodeAppSettings(it) } ?: AppSettingsState()

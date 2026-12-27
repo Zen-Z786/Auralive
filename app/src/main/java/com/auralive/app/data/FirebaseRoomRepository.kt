@@ -119,6 +119,7 @@ data class UserProfileWallData(
     val fansCount: Int = 0,
     val familyId: String = "",
     val familyName: String = "",
+    val familyLogoUrl: String = "",
     val familyMembersCount: Int = 0,
     val cpPartnerUid: String = "",
     val cpPartnerName: String = "",
@@ -239,7 +240,7 @@ object FirebaseRoomRepository {
         return h
     }
 
-    private fun getFirestore(context: Context): FirebaseFirestore? {
+    internal fun getFirestore(context: Context): FirebaseFirestore? {
         appContextRef = context.applicationContext ?: context
         if (!AuthManager.isFirebaseConfigured(context)) return null
         isDebuggableBuild = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -275,11 +276,11 @@ object FirebaseRoomRepository {
         }
     }
 
-    private fun sanitizeKey(raw: String): String {
+    internal fun sanitizeKey(raw: String): String {
         return raw.replace(Regex("[.#$\\[\\]/]"), "_")
     }
 
-    private fun readStringSet(
+    internal fun readStringSet(
         snap: com.google.firebase.firestore.DocumentSnapshot,
         field: String
     ): Set<String> {
@@ -325,19 +326,19 @@ object FirebaseRoomRepository {
 
     private fun indiaTimeZone(): TimeZone = TimeZone.getTimeZone("Asia/Kolkata")
 
-    private fun currentDayKey(): String {
+    internal fun currentDayKey(): String {
         val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         sdf.timeZone = indiaTimeZone()
         return sdf.format(Date())
     }
 
-    private fun currentWeekKey(): String {
+    internal fun currentWeekKey(): String {
         val sdf = SimpleDateFormat("yyyy-'W'ww", Locale.US)
         sdf.timeZone = indiaTimeZone()
         return sdf.format(Date())
     }
 
-    private fun currentMonthKey(): String {
+    internal fun currentMonthKey(): String {
         val sdf = SimpleDateFormat("yyyy-MM", Locale.US)
         sdf.timeZone = indiaTimeZone()
         return sdf.format(Date())
@@ -352,7 +353,7 @@ object FirebaseRoomRepository {
      * with sequential UID (1001, 1002, 1003...) via Firestore `counters/userCounter` transaction.
      * Existing UID, country, coin, diamond, and myRoomId are never overwritten on re-login.
      */
-    private fun logWrite(caller: String, docPath: String, writeCount: Int = 1) {
+    internal fun logWrite(caller: String, docPath: String, writeCount: Int = 1) {
         if (!isDebuggableBuild) return
         val actionTotal = auraWriteByAction
             .getOrPut(caller) { java.util.concurrent.atomic.AtomicInteger(0) }
@@ -1284,11 +1285,13 @@ object FirebaseRoomRepository {
 
             val familyId = userSnap?.getString("familyId").orEmpty()
             var familyName = userSnap?.getString("familyName").orEmpty()
+            var familyLogoUrl = ""
             var familyMembers = 0
             if (familyId.isNotBlank()) {
                 val famDoc = runCatching { fs.collection(COL_FAMILIES).document(familyId).get().await() }.getOrNull()
                 if (famDoc != null && famDoc.exists()) {
                     familyName = famDoc.getString("name").orEmpty().ifBlank { familyName }
+                    familyLogoUrl = famDoc.getString("logoUrl").orEmpty()
                     familyMembers = (famDoc.getLong("memberCount") ?: 1L).toInt().coerceAtLeast(1)
                 }
             }
@@ -1310,6 +1313,7 @@ object FirebaseRoomRepository {
                 fansCount = followCounts?.first ?: 0,
                 familyId = familyId,
                 familyName = familyName,
+                familyLogoUrl = familyLogoUrl,
                 familyMembersCount = familyMembers,
                 cpPartnerUid = userSnap?.getString("cpPartnerUid").orEmpty(),
                 cpPartnerName = userSnap?.getString("cpPartnerName").orEmpty(),

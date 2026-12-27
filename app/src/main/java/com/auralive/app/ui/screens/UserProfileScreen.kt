@@ -127,7 +127,7 @@ fun UserProfileScreen(
     onToggleFollow: () -> Unit,
     onMessageClick: () -> Unit,
     onChangeCoverPhoto: () -> Unit = {},
-    onOpenFamily: () -> Unit = {},
+    onOpenFamily: (String?) -> Unit = {},
     onOpenGifterProfile: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -737,17 +737,27 @@ fun UserProfileScreen(
                         Spacer(modifier = Modifier.height(16.dp))
 
                         // B. My Family Banner
+                        val targetFamilyIdForClick = wallData?.familyId?.ifBlank { null }
+                        val canOpenFamilyCard = isMe || !targetFamilyIdForClick.isNullOrBlank()
                         WallSectionHeader(
                             title = "My family",
                             trailing = null,
-                            onTrailingClick = if (isMe) onOpenFamily else null
+                            onTrailingClick = if (canOpenFamilyCard) {
+                                { onOpenFamily(targetFamilyIdForClick) }
+                            } else null
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
-                                .then(if (isMe) Modifier.clickable(onClick = onOpenFamily) else Modifier),
+                                .then(
+                                    if (canOpenFamilyCard) {
+                                        Modifier.clickable { onOpenFamily(targetFamilyIdForClick) }
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
                             shape = RoundedCornerShape(16.dp),
                             color = Color.Transparent,
                             border = BorderStroke(1.3.dp, WallGold.copy(alpha = 0.8f))
@@ -775,12 +785,22 @@ fun UserProfileScreen(
                                         .border(1.2.dp, WallBrightGold, CircleShape),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.EmojiEvents,
-                                        contentDescription = null,
-                                        tint = WallBrightGold,
-                                        modifier = Modifier.size(24.dp)
-                                    )
+                                    val famLogoUrl = wallData?.familyLogoUrl.orEmpty()
+                                    if (famLogoUrl.isNotBlank()) {
+                                        AsyncImage(
+                                            model = famLogoUrl,
+                                            contentDescription = famName,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.EmojiEvents,
+                                            contentDescription = null,
+                                            tint = WallBrightGold,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -812,7 +832,7 @@ fun UserProfileScreen(
                                         )
                                     }
                                 }
-                                if (isMe) {
+                                if (canOpenFamilyCard) {
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                                         contentDescription = null,

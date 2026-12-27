@@ -65,18 +65,29 @@ service cloud.firestore {
       return string(100000 + (uidNum - 1001));
     }
 
-    // Sequential UID Counter: user cannot manually modify counter once their profile exists,
-    // and during signup transaction it can only increment by +1.
+    // Sequential UID & Family ID Counters
     match /counters/{counterId} {
       allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && counterId == 'userCounter'
-        && !userDocExists()
-        && request.resource.data.nextUid == 1002;
-      allow update: if isSignedIn()
-        && counterId == 'userCounter'
-        && !userDocExists()
-        && request.resource.data.nextUid == resource.data.nextUid + 1;
+      allow create: if isSignedIn() && (
+        (
+          counterId == 'userCounter'
+          && !userDocExists()
+          && request.resource.data.nextUid == 1002
+        ) || (
+          counterId == 'familyCounter'
+          && request.resource.data.nextFamilyId == 10002
+        )
+      );
+      allow update: if isSignedIn() && (
+        (
+          counterId == 'userCounter'
+          && !userDocExists()
+          && request.resource.data.nextUid == resource.data.nextUid + 1
+        ) || (
+          counterId == 'familyCounter'
+          && request.resource.data.nextFamilyId == resource.data.nextFamilyId + 1
+        )
+      );
       allow delete: if false;
     }
 
@@ -322,27 +333,115 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function familyRef(familyId) {
+      return /databases/$(database)/documents/families/$(familyId);
+    }
+
+    function familyExists(familyId) {
+      return exists(familyRef(familyId));
+    }
+
+    function familyData(familyId) {
+      return get(familyRef(familyId)).data;
+    }
+
+    function isFamilyMember(familyId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/families/$(familyId)/members/$(request.auth.uid));
+    }
+
+    function isFamilyLeaderOrAdmin(familyId) {
+      return isSignedIn() && familyExists(familyId) && (
+        familyData(familyId).leaderAuthUid == request.auth.uid ||
+        (('adminAuthUids' in familyData(familyId)) && request.auth.uid in familyData(familyId).adminAuthUids)
+      );
+    }
+
     match /families/{familyId} {
       allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
+      allow create: if isSignedIn()
+        && isNotBanned()
         && request.resource.data.id is string
         && request.resource.data.id == familyId
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
+        && (!('leaderAuthUid' in request.resource.data) || request.resource.data.leaderAuthUid == request.auth.uid)
         && isOptString(request.resource.data, 'country')
         && isOptString(request.resource.data, 'leaderUid')
         && isOptString(request.resource.data, 'leaderName')
         && isOptString(request.resource.data, 'leaderAvatarUrl')
         && isOptString(request.resource.data, 'leaderFrameId')
-        && (!('memberCount' in request.resource.data) || (request.resource.data.memberCount is int && request.resource.data.memberCount >= 1))
+        && isOptNonNegInt(request.resource.data, 'vaultBalance')
+        && isOptNonNegInt(request.resource.data, 'expTotal')
+        && isOptNonNegInt(request.resource.data, 'pointsTotal');
+
+      allow update: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.id == familyId
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && isOptNonNegInt(request.resource.data, 'vaultBalance')
+        && isOptNonNegInt(request.resource.data, 'expTotal')
         && isOptNonNegInt(request.resource.data, 'pointsTotal')
-        && isOptNonNegInt(request.resource.data, 'pointsToday')
-        && isOptNonNegInt(request.resource.data, 'pointsWeek')
-        && isOptNonNegInt(request.resource.data, 'pointsMonth')
-        && isOptString(request.resource.data, 'pointsDayKey')
-        && isOptString(request.resource.data, 'pointsWeekKey')
-        && isOptString(request.resource.data, 'pointsMonthKey');
+        && (
+          isFamilyLeaderOrAdmin(familyId)
+          || !('leaderAuthUid' in resource.data)
+          || (
+            request.resource.data.leaderAuthUid == resource.data.leaderAuthUid
+            && request.resource.data.name == resource.data.name
+            && (!('adminAuthUids' in request.resource.data) || request.resource.data.adminAuthUids == resource.data.adminAuthUids)
+            && (!('vaultBalance' in request.resource.data) || !('vaultBalance' in resource.data) || request.resource.data.vaultBalance >= resource.data.vaultBalance)
+          )
+        );
       allow delete: if false;
+
+      match /members/{memberAuthUid} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && (
+          request.auth.uid == memberAuthUid || isFamilyLeaderOrAdmin(familyId)
+        );
+        allow update: if isSignedIn() && (
+          request.auth.uid == memberAuthUid || isFamilyLeaderOrAdmin(familyId)
+        );
+        allow delete: if isSignedIn() && (
+          request.auth.uid == memberAuthUid || isFamilyLeaderOrAdmin(familyId)
+        );
+      }
+
+      match /requests/{requesterAuthUid} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() && request.auth.uid == requesterAuthUid;
+        allow delete: if isSignedIn() && (
+          request.auth.uid == requesterAuthUid || isFamilyLeaderOrAdmin(familyId)
+        );
+      }
+
+      match /trends/{postId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn()
+          && isNotBanned()
+          && request.resource.data.authorAuthUid == request.auth.uid
+          && isFamilyMember(familyId);
+        allow update: if isSignedIn() && isFamilyMember(familyId);
+        allow delete: if isSignedIn() && (
+          resource.data.authorAuthUid == request.auth.uid || isFamilyLeaderOrAdmin(familyId)
+        );
+      }
+
+      match /vaultHistory/{entryId} {
+        allow read: if isSignedIn();
+        allow create: if isSignedIn() && (isFamilyMember(familyId) || isFamilyLeaderOrAdmin(familyId));
+        allow update, delete: if false;
+      }
+
+      match /vaultRewards/{rewardId} {
+        allow read: if isSignedIn();
+        allow create: if isFamilyLeaderOrAdmin(familyId);
+        allow update: if isSignedIn()
+          && resource.data.toAuthUid == request.auth.uid
+          && resource.data.claimed == false
+          && request.resource.data.claimed == true;
+        allow delete: if false;
+      }
     }
 
     function chatData(chatId) {

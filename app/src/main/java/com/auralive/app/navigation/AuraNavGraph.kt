@@ -86,6 +86,8 @@ import com.auralive.app.data.ChatThread
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
+import com.auralive.app.data.FamilyDetail
+import com.auralive.app.data.FamilyRepository
 import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.FirebaseFamilyRankRecord
 import com.auralive.app.data.FirebaseRoomRepository
@@ -221,6 +223,9 @@ sealed class Screen(val route: String) {
     data object Backpack : Screen("backpack")
     data object DataCenter : Screen("data_center")
     data object Family : Screen("family")
+    data object FamilyDetailRoute : Screen("family/{familyId}") {
+        fun createRoute(familyId: String): String = "family/$familyId"
+    }
 
     data object Room : Screen("room/{roomId}") {
         fun createRoute(roomId: String): String = "room/$roomId"
@@ -456,12 +461,32 @@ fun AuraNavGraph(
         }
     }
 
+    LaunchedEffect(activeRoomSession?.room?.id, myFamilyDetail?.id, myAuthUid) {
+        val fam = myFamilyDetail ?: return@LaunchedEffect
+        val room = activeRoomSession?.room ?: return@LaunchedEffect
+        val isFamilyRoom = room.ownerUid == fam.leaderAuthUid ||
+            fam.adminAuthUids.contains(room.ownerUid) ||
+            (fam.leaderUid.isNotBlank() && room.ownerId == fam.leaderUid)
+        if (!isFamilyRoom || myAuthUid.isBlank()) return@LaunchedEffect
+
+        while (true) {
+            delay(60_000L)
+            val curSession = roomController.session.value ?: break
+            if (curSession.room.id != room.id) break
+            val micOn = curSession.seats.firstOrNull {
+                it.occupant?.userId == RoomController.LOCAL_USER_ID
+            }?.occupant?.isMicOn == true
+            FamilyRepository.tickLocalFamilyRoomMinutes(context, myAuthUid, micOn)
+        }
+    }
+
     val homeGridState = rememberLazyGridState()
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(savedRooms) }
     var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
     var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
+    var myFamilyDetail by remember { mutableStateOf<FamilyDetail?>(null) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
     var selectedParticipant by remember { mutableStateOf<RoomParticipant?>(null) }
@@ -671,6 +696,18 @@ fun AuraNavGraph(
         )
         if (settled) {
             userPreferences.removePendingGiftSettlement(item.comboId)
+            val targetRoomOwnerUid = rooms.firstOrNull { it.id == item.roomId }?.ownerUid
+                ?: roomController.session.value?.takeIf { it.room.id == item.roomId }?.room?.ownerUid
+            coroutineScope.launch(Dispatchers.IO) {
+                FamilyRepository.creditGiftExpForSettlement(
+                    context = context,
+                    roomOwnerUid = targetRoomOwnerUid,
+                    senderFamily = myFamilyDetail,
+                    senderAuthUid = item.authUid,
+                    recipientNetworkIds = item.recipientNetworkIds,
+                    totalDiamonds = item.totalDiamonds
+                )
+            }
         }
     }
 
@@ -1125,6 +1162,7 @@ fun AuraNavGraph(
             rooms = emptyList()
             rankedUsers = emptyList()
             rankedFamilies = emptyList()
+            myFamilyDetail = null
             return@LaunchedEffect
         }
         voiceEngine.prewarm()
@@ -1231,6 +1269,9 @@ fun AuraNavGraph(
                 userPreferences.replaceSavedRooms(snap.rooms)
                 userPreferences.saveRoomModerations(snap.moderationMap)
             }
+            val loadedFam = FamilyRepository.fetchMyFamilyDetail(context)
+            myFamilyDetail = loadedFam
+            userPreferences.syncCachedFamilySummary(loadedFam)
         }
     }
 
@@ -2631,8 +2672,12 @@ fun AuraNavGraph(
                     onOpenDataCenter = {
                         navController.navigate(Screen.DataCenter.route)
                     },
-                    onOpenFamily = {
-                        navController.navigate(Screen.Family.route)
+                    onOpenFamily = { targetFamId ->
+                        if (targetFamId.isNullOrBlank()) {
+                            navController.navigate(Screen.Family.route)
+                        } else {
+                            navController.navigate(Screen.FamilyDetailRoute.createRoute(targetFamId))
+                        }
                     },
                     onOpenSettings = {
                         navController.navigate(Screen.Settings.route)
@@ -2940,45 +2985,36 @@ fun AuraNavGraph(
             }
 
             composable(Screen.Family.route) {
-                FamilyScreen(
-                    familyState = familyState,
-                    onBack = { navController.popBackStack() },
-                    onCreateOrJoinFamily = { familyName ->
-                        coroutineScope.launch {
-                            userPreferences.createOrJoinFamily(
-                                familyName = familyName,
-                                userProfile = currentProfile
-                            )
-                            FirebaseRoomRepository.syncFamilyStats(
-                                context = context,
-                                familyName = familyName,
-                                leaderProfile = currentProfile,
-                                memberCount = 1,
-                                pointsTotal = 0L
-                            )
-                        }
-                    },
-                    onCompleteTask = { taskId, points ->
-                        coroutineScope.launch {
-                            userPreferences.completeFamilyTask(taskId, points)
-                            val fam = familyState
-                            if (fam != null && !fam.completedTaskIds.contains(taskId)) {
-                                FirebaseRoomRepository.syncFamilyStats(
-                                    context = context,
-                                    familyName = fam.name,
-                                    leaderProfile = currentProfile,
-                                    memberCount = fam.members.size,
-                                    pointsTotal = (fam.points + points).toLong(),
-                                    pointsDelta = points.toLong()
-                                )
-                            }
-                        }
-                    },
-                    onLeaveFamily = {
-                        coroutineScope.launch {
-                            userPreferences.leaveFamily()
-                        }
-                    }
+                FamilyRouteHost(
+                    currentProfile = currentProfile,
+                    activeRooms = rooms,
+                    initialFamilyId = null,
+                    navController = navController,
+                    onJoinRoom = ::joinRoomWithChecks,
+                    userPreferences = userPreferences,
+                    coroutineScope = coroutineScope,
+                    myFamilyDetail = myFamilyDetail,
+                    onMyFamilyChanged = { myFamilyDetail = it }
+                )
+            }
+
+            composable(
+                route = Screen.FamilyDetailRoute.route,
+                arguments = listOf(
+                    navArgument("familyId") { type = NavType.StringType }
+                )
+            ) { backStackEntry ->
+                val famId = backStackEntry.arguments?.getString("familyId").orEmpty()
+                FamilyRouteHost(
+                    currentProfile = currentProfile,
+                    activeRooms = rooms,
+                    initialFamilyId = famId.ifBlank { null },
+                    navController = navController,
+                    onJoinRoom = ::joinRoomWithChecks,
+                    userPreferences = userPreferences,
+                    coroutineScope = coroutineScope,
+                    myFamilyDetail = myFamilyDetail,
+                    onMyFamilyChanged = { myFamilyDetail = it }
                 )
             }
 
@@ -3893,8 +3929,12 @@ fun AuraNavGraph(
                     onChangeCoverPhoto = {
                         coverPickerLauncher.launch("image/*")
                     },
-                    onOpenFamily = {
-                        navController.navigate(Screen.Family.route)
+                    onOpenFamily = { targetFamId ->
+                        if (targetFamId.isNullOrBlank()) {
+                            navController.navigate(Screen.Family.route)
+                        } else {
+                            navController.navigate(Screen.FamilyDetailRoute.createRoute(targetFamId))
+                        }
                     },
                     onOpenGifterProfile = { gifterId ->
                         navController.navigate(Screen.UserProfileRoute.createRoute(gifterId))
@@ -4863,4 +4903,47 @@ fun AuraNavGraph(
             }
         )
     }
+}
+
+@Composable
+private fun FamilyRouteHost(
+    currentProfile: UserProfile,
+    activeRooms: List<LiveRoom>,
+    initialFamilyId: String?,
+    navController: androidx.navigation.NavHostController,
+    onJoinRoom: (LiveRoom) -> Unit,
+    userPreferences: UserPreferences,
+    coroutineScope: kotlinx.coroutines.CoroutineScope,
+    myFamilyDetail: FamilyDetail?,
+    onMyFamilyChanged: (FamilyDetail?) -> Unit
+) {
+    FamilyScreen(
+        currentProfile = currentProfile,
+        activeRooms = activeRooms,
+        initialFamilyId = initialFamilyId,
+        onBack = { navController.popBackStack() },
+        onOpenRoom = onJoinRoom,
+        onOpenUserProfile = { uid ->
+            navController.navigate(Screen.UserProfileRoute.createRoute(uid))
+        },
+        onOpenRanking = {
+            navController.navigate(Screen.Ranking.createRoute("family"))
+        },
+        onOpenWallet = {
+            navController.navigate(Screen.Wallet.route)
+        },
+        onUpdateDiamonds = { newDiamonds ->
+            coroutineScope.launch {
+                userPreferences.saveProfile(diamonds = newDiamonds)
+            }
+        },
+        onSyncLocalFamily = { detail ->
+            if (initialFamilyId == null || detail?.id == myFamilyDetail?.id) {
+                onMyFamilyChanged(detail)
+                coroutineScope.launch {
+                    userPreferences.syncCachedFamilySummary(detail)
+                }
+            }
+        }
+    )
 }
