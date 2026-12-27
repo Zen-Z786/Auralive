@@ -1711,6 +1711,7 @@ class RoomController(
         val current = _session.value ?: return null
         val cleanName = profile.name.ifBlank { runtimeStr("You", "आप") }
         val prevMe = current.findParticipant(LOCAL_USER_ID)
+        val effectiveVip = if (profile.vipHideBadge) 0 else profile.vipLevel
         val profileChanged = prevMe == null ||
             prevMe.name != cleanName ||
             (profile.username.isNotBlank() && prevMe.username != profile.username) ||
@@ -1720,7 +1721,6 @@ class RoomController(
             prevMe.frameId != profile.equippedFrameId ||
             prevMe.bubbleId != profile.equippedBubbleId ||
             myEntryEffectId != profile.equippedEntryId ||
-            val effectiveVip = if (profile.vipHideBadge) 0 else profile.vipLevel
             myVipLevel != effectiveVip
         fun patch(p: RoomParticipant): RoomParticipant =
             if (p.userId == LOCAL_USER_ID) {
