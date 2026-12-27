@@ -127,7 +127,7 @@ service cloud.firestore {
         // Diamonds may decrease (gifts/purchases) or increase (in-app recharge).
         // A production app should move recharges to a server; this keeps the client wallet persistent.
         && request.resource.data.diamond >= 0
-        && request.resource.data.diamond <= 10000000;
+        && request.resource.data.diamond <= 1000000000;
 
       allow delete: if false;
     }

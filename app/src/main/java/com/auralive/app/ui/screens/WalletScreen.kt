@@ -19,25 +19,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -49,18 +54,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RechargePack
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.WalletTransaction
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
-import com.auralive.app.ui.components.AuraBackground
-import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.theme.AuraCyan
-import com.auralive.app.ui.theme.AuraHorizontalBrush
-import com.auralive.app.ui.theme.AuraTheme
+import java.text.NumberFormat
+import java.util.Locale
+
+private val WalletBgGrey = Color(0xFFEBE8E1)
+private val WalletGold = Color(0xFF9F7A29)
+private val WalletGoldBright = Color(0xFFF6D365)
+private val WalletPackBg = Color(0xFFFAF5EC)
+private val WalletPackStrip = Color(0xFFFCE298)
+private val WalletTextBrown = Color(0xFF6B4212)
+private val WalletOliveBtn = Color(0xFF56440A)
+private val WalletEmerald = Color(0xFF065F46)
+
+private fun fmtWalletNum(value: Long): String = NumberFormat.getNumberInstance(Locale.US).format(value)
 
 @Composable
 fun WalletScreen(
@@ -69,242 +84,485 @@ fun WalletScreen(
     onBack: () -> Unit,
     onRechargePack: (RechargePack) -> Unit
 ) {
-    val colors = AuraTheme.colors
     val context = LocalContext.current
-    var pendingPack by remember { mutableStateOf<RechargePack?>(null) }
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Diamonds, 1 = Details
+    var selectedPack by remember {
+        mutableStateOf(ProfileStoreData.rechargePacks.first())
+    }
+    var confirmDialogPack by remember { mutableStateOf<RechargePack?>(null) }
+    var showRulesDialog by remember { mutableStateOf(false) }
 
-    AuraBackground {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(WalletBgGrey)
+            .statusBarsPadding()
+    ) {
+        // Top Header: X   My Wallet
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close",
+                    tint = Color(0xFF1F2937)
+                )
+            }
+            Text(
+                text = "My Wallet",
+                color = Color(0xFF111827),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.size(48.dp))
+        }
+
+        // Balance Cards + Recharge Event Promo Banner
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
+                .fillMaxWidth()
+                .background(Color(0xFFF3EFE6))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                IconButton(
-                    onClick = onBack,
+                // Diamond Balance Pill
+                Surface(
                     modifier = Modifier
-                        .size(42.dp)
-                        .background(colors.cardBackground, CircleShape)
-                        .border(1.dp, colors.cardBorder, CircleShape)
+                        .weight(1f)
+                        .clickable { selectedTab = 1 },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, Color(0xFFE5C158))
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back",
-                        tint = colors.textPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "Diamond Wallet",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.textPrimary
-                )
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(bottom = 18.dp)
-            ) {
-                // Balance Card
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
-                        color = Color.Transparent
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFFB48A3E), Color(0xFF7D5C21)))
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    brush = Brush.horizontalGradient(
-                                        listOf(Color(0xFF1D1538), Color(0xFF3A1A66), Color(0xFF6B1E6E))
-                                    )
-                                )
-                                .padding(20.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = appStr("My Diamond Balance", "मेरा डायमंड बैलेंस"),
-                                    color = colors.onGradient.copy(alpha = 0.85f),
-                                    style = MaterialTheme.typography.labelLarge
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Diamond,
-                                        contentDescription = null,
-                                        tint = AuraCyan,
-                                        modifier = Modifier.size(30.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = profile.diamonds.toString(),
-                                        color = colors.onGradient,
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                            }
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "UID: ${profile.uid}",
-                                color = colors.onGradient.copy(alpha = 0.9f),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier
-                                    .background(Color(0x38000000), RoundedCornerShape(50))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                text = "Diamond Details >",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 10.sp
+                            )
+                            Text(
+                                text = "💎 ${fmtWalletNum(profile.diamonds.toLong())}",
+                                color = Color.White,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
 
-                // Recharge Heading
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = "Diamond Recharge Packs",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(top = 4.dp)
+                // Noble Points Pill
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { showRulesDialog = true },
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.2.dp, Color(0xFF34D399))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .background(
+                                Brush.horizontalGradient(listOf(Color(0xFF047857), Color(0xFF065F46)))
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Noble Points >",
+                                color = Color.White.copy(alpha = 0.88f),
+                                fontSize = 10.sp
+                            )
+                            Text(
+                                text = "👑 ${fmtWalletNum(profile.noblePoints)}",
+                                color = Color(0xFFFDE68A),
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Gold-Emerald Recharge Event Banner (matching Reference Screenshots)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = Color.Transparent,
+                border = BorderStroke(1.2.dp, Color(0xFFD4AF37))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF1F2E22), Color(0xFF0E442F), Color(0xFF533E16))
+                            )
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEvents,
+                        contentDescription = null,
+                        tint = Color(0xFFFCD34D),
+                        modifier = Modifier.size(34.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Recharge Event • Noble VIP",
+                            color = Color(0xFFFDE68A),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                        Text(
+                            text = "Every Diamond recharged gives 1 Noble Point to unlock VIP1–VIP7!",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
+                            maxLines = 2
+                        )
+                    }
+                }
+            }
+        }
+
+        // Tabs Row: Recharge Diamonds  |  Transaction Details   (?)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color(0xFFDFDCD3))
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { selectedTab = 0 },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Recharge Diamonds",
+                    color = if (selectedTab == 0) Color(0xFF111827) else Color(0xFF6B7280),
+                    fontWeight = if (selectedTab == 0) FontWeight.ExtraBold else FontWeight.Medium,
+                    fontSize = 15.sp
+                )
+                if (selectedTab == 0) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(3.dp)
+                            .background(Color(0xFFEAB308), RoundedCornerShape(50))
                     )
                 }
+            }
 
-                items(ProfileStoreData.rechargePacks, key = { it.id }) { pack ->
-                    GlassCard(
-                        cornerRadius = 18.dp,
-                        contentPadding = PaddingValues(14.dp),
-                        modifier = Modifier.clickable { pendingPack = pack }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { selectedTab = 1 },
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Transaction History",
+                    color = if (selectedTab == 1) Color(0xFF111827) else Color(0xFF6B7280),
+                    fontWeight = if (selectedTab == 1) FontWeight.ExtraBold else FontWeight.Medium,
+                    fontSize = 15.sp
+                )
+                if (selectedTab == 1) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(42.dp)
+                            .height(3.dp)
+                            .background(Color(0xFFEAB308), RoundedCornerShape(50))
+                    )
+                }
+            }
+
+            IconButton(
+                onClick = { showRulesDialog = true },
+                modifier = Modifier.size(28.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                    contentDescription = "Help",
+                    tint = Color(0xFF4B5563),
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        // White GooglePay / Packs Sheet Container (matches Reference Screenshots 1 & 2)
+        Surface(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+            color = Color.White
+        ) {
+            if (selectedTab == 0) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                        Text(
+                            text = "GooglePay",
+                            color = Color(0xFF111827),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "The actual payment amount may fluctuate and will be based on the final amount paid",
+                            color = Color(0xFF6B7280),
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    // 3x3 Packs Grid matching Screenshot 1 & 2 exact packs & INR prices
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(ProfileStoreData.rechargePacks, key = { it.id }) { pack ->
+                            val isSelected = selectedPack.id == pack.id
+                            val tierIndex = ProfileStoreData.rechargePacks.indexOf(pack)
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        selectedPack = pack
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = WalletPackBg,
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) Color(0xFFD97706) else Color(0xFFF3E5C8)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    // Stacked Diamond cluster visual scaled by pack size
+                                    Box(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.radialGradient(
+                                                    listOf(Color(0xFFFDE68A).copy(alpha = 0.65f), Color.Transparent)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            val gemCount = when {
+                                                tierIndex >= 6 -> 3
+                                                tierIndex >= 3 -> 2
+                                                else -> 1
+                                            }
+                                            repeat(gemCount) { idx ->
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Diamond,
+                                                    contentDescription = null,
+                                                    tint = if (idx % 2 == 0) Color(0xFF06B6D4) else Color(0xFFF59E0B),
+                                                    modifier = Modifier.size(if (gemCount == 1) 28.dp else 22.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = pack.diamonds.toString(),
+                                        color = WalletTextBrown,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 15.sp,
+                                        maxLines = 1
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (isSelected) Color(0xFFFCD34D) else WalletPackStrip
+                                            )
+                                            .padding(vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = pack.priceLabel,
+                                            color = Color(0xFF451A03),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Bottom Bar: Balance + Recharge Button (matching Screenshot 1 & 2)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color.White)
+                            .navigationBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(
                                 modifier = Modifier
-                                    .size(44.dp)
-                                    .background(AuraCyan.copy(alpha = 0.16f), CircleShape),
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFFEF3C7))
+                                    .border(1.dp, Color(0xFFF59E0B), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Diamond,
                                     contentDescription = null,
-                                    tint = AuraCyan,
-                                    modifier = Modifier.size(24.dp)
+                                    tint = Color(0xFF06B6D4),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "${pack.diamonds} Diamonds",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = colors.textPrimary,
+                                text = fmtWalletNum(profile.diamonds.toLong()),
+                                color = Color(0xFF78350F),
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(WalletOliveBtn)
+                                .clickable { confirmDialogPack = selectedPack }
+                                .padding(horizontal = 36.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
-                                text = pack.bonusText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.accentPink
+                                text = "Recharge",
+                                color = Color.White,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(50))
-                                    .background(AuraHorizontalBrush)
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = pack.priceLabel,
-                                    color = colors.onGradient,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
                         }
                     }
                 }
-
-                // Transaction History Heading
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = appStr("Transaction History", "लेन-देन का इतिहास"),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = colors.textPrimary,
-                        modifier = Modifier.padding(top = 6.dp)
-                    )
-                }
-
+            } else {
+                // Transaction History Tab
                 if (transactions.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(24.dp)) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ReceiptLong,
-                                    contentDescription = null,
-                                    tint = colors.textMuted,
-                                    modifier = Modifier.size(36.dp)
-                                )
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = appStr("No transaction history yet", "अभी कोई इतिहास नहीं है"),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.textSecondary,
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                            .padding(28.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ReceiptLong,
+                            contentDescription = null,
+                            tint = Color(0xFF9CA3AF),
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = appStr("No transaction history yet", "अभी कोई इतिहास नहीं है"),
+                            color = Color(0xFF6B7280),
+                            fontSize = 14.sp
+                        )
                     }
                 } else {
-                    items(
-                        items = transactions,
-                        key = { it.id },
-                        span = { GridItemSpan(maxLineSpan) }
-                    ) { tx ->
-                        val isPositive = tx.amountDelta >= 0
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = colors.cardBackground,
-                            border = BorderStroke(1.dp, colors.cardBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .navigationBarsPadding(),
+                        contentPadding = PaddingValues(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(transactions, key = { it.id }) { tx ->
+                            val isPositive = tx.amountDelta >= 0
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(14.dp),
+                                color = WalletPackBg,
+                                border = BorderStroke(1.dp, Color(0xFFF3E5C8))
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = tx.title,
+                                            color = Color(0xFF111827),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = tx.timeLabel,
+                                            color = Color(0xFF6B7280),
+                                            fontSize = 11.sp
+                                        )
+                                    }
                                     Text(
-                                        text = tx.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = colors.textPrimary
-                                    )
-                                    Text(
-                                        text = tx.timeLabel,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.textMuted
+                                        text = if (isPositive) "+${fmtWalletNum(tx.amountDelta.toLong())} 💎" else "${fmtWalletNum(tx.amountDelta.toLong())} 💎",
+                                        color = if (isPositive) Color(0xFF16A34A) else Color(0xFFDC2626),
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 14.sp
                                     )
                                 }
-                                Text(
-                                    text = if (isPositive) "+${tx.amountDelta} 💎" else "${tx.amountDelta} 💎",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = if (isPositive) Color(0xFF22C55E) else colors.accentPink,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
                             }
                         }
                     }
@@ -313,49 +571,69 @@ fun WalletScreen(
         }
     }
 
-    val selectedPack = pendingPack
-    if (selectedPack != null) {
+    val confirmPack = confirmDialogPack
+    if (confirmPack != null) {
         AlertDialog(
-            onDismissRequest = { pendingPack = null },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
+            onDismissRequest = { confirmDialogPack = null },
+            containerColor = Color.White,
+            titleContentColor = Color(0xFF111827),
+            textContentColor = Color(0xFF4B5563),
             title = {
-                Text(appStr("Recharge Diamonds", "डायमंड रिचार्ज"), fontWeight = FontWeight.Bold)
+                Text("Confirm Recharge", fontWeight = FontWeight.ExtraBold)
             },
             text = {
-                Text(
-                    appStr(
-                        "Add ${selectedPack.diamonds} Diamonds (${selectedPack.priceLabel}) to your Wallet?",
-                        "${selectedPack.diamonds} डायमंड (${selectedPack.priceLabel}) अपने वॉलेट में जोड़ें?"
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Recharge ${fmtWalletNum(confirmPack.diamonds.toLong())} Diamonds for ${confirmPack.priceLabel}?")
+                    Text(
+                        text = "+${fmtWalletNum(confirmPack.diamonds.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND)} Noble Points will also be added toward VIP!",
+                        color = WalletGold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
                     )
-                )
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onRechargePack(selectedPack)
-                        pendingPack = null
+                        onRechargePack(confirmPack)
+                        confirmDialogPack = null
                         Toast.makeText(
                             context,
                             runtimeStr(
-                                "${selectedPack.diamonds} Diamonds added!",
-                                "${selectedPack.diamonds} डायमंड जुड़ गए!"
+                                "${fmtWalletNum(confirmPack.diamonds.toLong())} Diamonds added!",
+                                "${fmtWalletNum(confirmPack.diamonds.toLong())} डायमंड जुड़ गए!"
                             ),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
                 ) {
-                    Text(
-                        appStr("Yes, Add", "हां, जोड़ें"),
-                        color = colors.accentPink,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Confirm", color = WalletOliveBtn, fontWeight = FontWeight.ExtraBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingPack = null }) {
-                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                TextButton(onClick = { confirmDialogPack = null }) {
+                    Text("Cancel", color = Color(0xFF6B7280))
+                }
+            }
+        )
+    }
+
+    if (showRulesDialog) {
+        AlertDialog(
+            onDismissRequest = { showRulesDialog = false },
+            containerColor = Color.White,
+            titleContentColor = Color(0xFF111827),
+            textContentColor = Color(0xFF4B5563),
+            title = { Text("Recharge & Noble Points", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Text(
+                    "Each Diamond recharged adds 1 Noble Point automatically. Crossing VIP thresholds (165,000 for VIP1 up to 12,000,000 for VIP7) unlocks Noble perks & frames immediately!",
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showRulesDialog = false }) {
+                    Text("OK", color = WalletOliveBtn, fontWeight = FontWeight.Bold)
                 }
             }
         )

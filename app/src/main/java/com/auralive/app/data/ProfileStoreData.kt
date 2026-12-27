@@ -92,15 +92,18 @@ object ProfileStoreData {
     )
 
     val rechargePacks: List<RechargePack> = listOf(
-        RechargePack("pack_100", 100, "Starter Pack", "₹79"),
-        RechargePack("pack_300", 300, "+20 Bonus", "₹219"),
-        RechargePack("pack_600", 600, "+50 Bonus", "₹399"),
-        RechargePack("pack_1200", 1200, "+120 Bonus", "₹799"),
-        RechargePack("pack_3000", 3000, "+350 Bonus", "₹1,899"),
-        RechargePack("pack_6500", 6500, "Best Value", "₹3,899")
+        RechargePack("pack_37500", 37_500, "Starter Tier", "INR 520.48"),
+        RechargePack("pack_127500", 127_500, "Popular", "INR 1561.43"),
+        RechargePack("pack_170000", 170_000, "VIP 1 Unlock", "INR 2081.91"),
+        RechargePack("pack_255000", 255_000, "Bonus Pack", "INR 3122.87"),
+        RechargePack("pack_475000", 475_000, "VIP 2 Unlock", "INR 5204.78"),
+        RechargePack("pack_950000", 950_000, "VIP 3 Unlock", "INR 10409.56"),
+        RechargePack("pack_1900000", 1_900_000, "VIP 4 Unlock", "INR 20819.12"),
+        RechargePack("pack_2850000", 2_850_000, "Grand Pack", "INR 31228.68"),
+        RechargePack("pack_4750000", 4_750_000, "Supreme King", "INR 52047.8")
     )
 
-    const val NOBLE_POINTS_PER_DIAMOND = 100L
+    const val NOBLE_POINTS_PER_DIAMOND = 1L
 
     val vipStylePrivileges: List<VipStylePrivilege> = listOf(
         VipStylePrivilege("style_car", "Exclusive Car", "Royal luxury arrival car in room banner", 1),
