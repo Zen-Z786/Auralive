@@ -103,7 +103,8 @@ fun ProfileScreen(
     onOpenBackpack: () -> Unit,
     onOpenDataCenter: () -> Unit,
     onOpenFamily: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenMyProfileWall: () -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -174,14 +175,20 @@ fun ProfileScreen(
                                 .padding(end = 36.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            AvatarWithFrame(
-                                name = profile.name.ifBlank { "Aura User" },
-                                avatarIndex = profile.avatarIndex,
-                                svgaSource = equippedFrameSvga,
-                                size = 104.dp,
-                                frameColors = equippedFrameColors,
-                                avatarUrl = profile.avatarUrl
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(onClick = onOpenMyProfileWall)
+                            ) {
+                                AvatarWithFrame(
+                                    name = profile.name.ifBlank { "Aura User" },
+                                    avatarIndex = profile.avatarIndex,
+                                    svgaSource = equippedFrameSvga,
+                                    size = 104.dp,
+                                    frameColors = equippedFrameColors,
+                                    avatarUrl = profile.avatarUrl
+                                )
+                            }
 
                             Spacer(modifier = Modifier.width(14.dp))
 

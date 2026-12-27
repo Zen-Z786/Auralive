@@ -664,7 +664,10 @@ fun AuraNavGraph(
             recipientNetworkIds = item.recipientNetworkIds,
             recipientUids = item.recipientUids,
             recipientNames = item.recipientNames,
-            totalDiamonds = item.totalDiamonds
+            totalDiamonds = item.totalDiamonds,
+            giftId = item.giftId,
+            giftName = item.giftName,
+            giftCount = item.giftCount
         )
         if (settled) {
             userPreferences.removePendingGiftSettlement(item.comboId)
@@ -1186,7 +1189,9 @@ fun AuraNavGraph(
                 equippedGiftPattiId = fbUser.equippedGiftPattiId,
                 username = fbUser.username,
                 equippedEntryUrl = resolvedEntryUrl,
-                equippedEntryType = resolvedEntryType
+                equippedEntryType = resolvedEntryType,
+                coverUrl = fbUser.coverUrl,
+                bio = fbUser.bio
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
             val equippedIds = setOfNotNull(
@@ -2622,6 +2627,11 @@ fun AuraNavGraph(
                     },
                     onOpenSettings = {
                         navController.navigate(Screen.Settings.route)
+                    },
+                    onOpenMyProfileWall = {
+                        val targetId = AuthManager.currentAuthUid()
+                            .ifBlank { currentProfile.uid.ifBlank { "me" } }
+                        navController.navigate(Screen.UserProfileRoute.createRoute(targetId))
                     }
                 )
             }
@@ -3456,7 +3466,8 @@ fun AuraNavGraph(
                                 unitCost = unitCost,
                                 giftName = combo.gift.name,
                                 targetLabel = combo.targetLabel,
-                                giftCount = nextCount
+                                giftCount = nextCount,
+                                giftId = combo.gift.id
                             )
                             if (!paid) {
                                 activeGiftCombo = null
@@ -3679,60 +3690,205 @@ fun AuraNavGraph(
                     navArgument("userId") { type = NavType.StringType }
                 )
             ) { backStackEntry ->
-                val userId = backStackEntry.arguments?.getString("userId").orEmpty()
-                val user = DiscoverCatalog.findUserById(userId)
-                    ?: rankedUsers.firstOrNull { it.userId == userId || it.uid == userId }?.let { rec ->
-                        DiscoverUser(
-                            id = rec.userId,
-                            name = rec.name,
-                            bio = "Aura Live User • Lv.${rec.level}",
-                            uid = rec.uid,
-                            category = "All",
-                            followersCount = rec.followersCount,
-                            followingCount = 0,
-                            avatarIndex = 0,
-                            isTrending = rec.giftTotal > 0L,
-                            isOnline = true,
-                            avatarUrl = rec.avatarUrl,
-                            equippedFrameId = rec.equippedFrameId
-                        )
-                    }
-                    ?: activeRoomSession?.findParticipant(userId)?.let { p ->
-                        DiscoverUser(
-                            id = p.userId,
-                            name = p.name,
-                            bio = "UID: ${p.uid}",
-                            uid = p.uid,
+                val rawUserId = backStackEntry.arguments?.getString("userId").orEmpty()
+                val myAuthUid = AuthManager.currentAuthUid()
+                val isMe = rawUserId == "me" ||
+                    rawUserId == RoomController.LOCAL_USER_ID ||
+                    (myAuthUid.isNotBlank() && rawUserId == myAuthUid) ||
+                    (currentProfile.uid.isNotBlank() && rawUserId == currentProfile.uid)
+
+                val user = if (isMe) {
+                    DiscoverUser(
+                        id = myAuthUid.ifBlank { currentProfile.uid.ifBlank { "me" } },
+                        name = currentProfile.name.ifBlank { "Aura User" },
+                        bio = currentProfile.bio,
+                        uid = currentProfile.uid,
+                        category = "All",
+                        followersCount = currentProfile.followers,
+                        followingCount = currentProfile.following,
+                        avatarIndex = currentProfile.avatarIndex,
+                        isTrending = currentProfile.wealthXp > 0,
+                        isOnline = true,
+                        avatarUrl = currentProfile.avatarUrl,
+                        equippedFrameId = currentProfile.equippedFrameId
+                    )
+                } else {
+                    DiscoverCatalog.findUserById(rawUserId)
+                        ?: rankedUsers.firstOrNull { it.userId == rawUserId || it.uid == rawUserId }?.let { rec ->
+                            DiscoverUser(
+                                id = rec.userId,
+                                name = rec.name,
+                                bio = "Aura Live User • Lv.${rec.level}",
+                                uid = rec.uid,
+                                category = "All",
+                                followersCount = rec.followersCount,
+                                followingCount = 0,
+                                avatarIndex = 0,
+                                isTrending = rec.giftTotal > 0L,
+                                isOnline = true,
+                                avatarUrl = rec.avatarUrl,
+                                equippedFrameId = rec.equippedFrameId
+                            )
+                        }
+                        ?: activeRoomSession?.findParticipant(rawUserId)?.let { p ->
+                            DiscoverUser(
+                                id = p.userId,
+                                name = p.name,
+                                bio = "UID: ${p.uid}",
+                                uid = p.uid,
+                                category = "All",
+                                followersCount = 0,
+                                followingCount = 0,
+                                avatarIndex = p.avatarIndex,
+                                isTrending = false,
+                                isOnline = true,
+                                avatarUrl = p.avatarUrl,
+                                equippedFrameId = p.frameId
+                            )
+                        }
+                        ?: DiscoverUser(
+                            id = rawUserId,
+                            name = "Aura User",
+                            bio = "",
+                            uid = rawUserId,
                             category = "All",
                             followersCount = 0,
                             followingCount = 0,
-                            avatarIndex = p.avatarIndex,
+                            avatarIndex = 0,
                             isTrending = false,
-                            isOnline = true,
-                            avatarUrl = p.avatarUrl,
-                            equippedFrameId = p.frameId
+                            isOnline = false
                         )
+                }
+
+                var wallData by remember(rawUserId) {
+                    mutableStateOf<com.auralive.app.data.UserProfileWallData?>(null)
+                }
+                var isUploadingCover by remember { mutableStateOf(false) }
+
+                LaunchedEffect(rawUserId) {
+                    wallData = FirebaseRoomRepository.fetchUserProfileWallData(context, rawUserId)
+                }
+
+                val coverPickerLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.GetContent()
+                ) { uri ->
+                    if (uri == null || isUploadingCover) return@rememberLauncherForActivityResult
+                    isUploadingCover = true
+                    coroutineScope.launch {
+                        try {
+                            val result = com.auralive.app.data.CloudflareR2Uploader.uploadImageUri(
+                                context = context,
+                                uri = uri,
+                                uid = currentProfile.uid,
+                                userName = currentProfile.name.ifBlank { "user" },
+                                folder = "wall"
+                            )
+                            val newCover = result?.urlOrPath.orEmpty()
+                            if (newCover.isNotBlank()) {
+                                userPreferences.setCoverUrl(newCover)
+                                FirebaseRoomRepository.saveUserCoverUrl(context, newCover)
+                                wallData = (wallData ?: com.auralive.app.data.UserProfileWallData(
+                                    userId = user.id,
+                                    uid = currentProfile.uid,
+                                    name = currentProfile.name
+                                )).copy(coverUrl = newCover)
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Wall photo updated!", "वॉल फोटो अपडेट हो गई!"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Failed to upload wall photo", "वॉल फोटो अपलोड नहीं हुई"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } finally {
+                            isUploadingCover = false
+                        }
                     }
-                if (user == null) {
-                    LaunchedEffect(Unit) { navController.popBackStack() }
-                    return@composable
                 }
-                var followCounts by remember(user.id) { mutableStateOf<Pair<Int, Int>?>(null) }
-                LaunchedEffect(user.id, followedUserIds.contains(user.id)) {
-                    followCounts = FirebaseRoomRepository.fetchFollowCounts(context, user.id)
+
+                val mergedWallData = remember(wallData, isMe, currentProfile, familyState) {
+                    val base = wallData
+                    if (isMe) {
+                        val famName = base?.familyName?.ifBlank { null } ?: familyState?.name.orEmpty()
+                        val famMembers = if ((base?.familyMembersCount ?: 0) > 0) {
+                            base?.familyMembersCount ?: 0
+                        } else {
+                            familyState?.members?.size ?: 0
+                        }
+                        com.auralive.app.data.UserProfileWallData(
+                            userId = base?.userId ?: user.id,
+                            uid = currentProfile.uid.ifBlank { base?.uid ?: user.uid },
+                            name = currentProfile.name.ifBlank { base?.name ?: user.name },
+                            bio = currentProfile.bio.ifBlank { base?.bio.orEmpty() },
+                            avatarUrl = currentProfile.avatarUrl.ifBlank { base?.avatarUrl.orEmpty() },
+                            coverUrl = currentProfile.coverUrl.ifBlank { base?.coverUrl.orEmpty() },
+                            country = currentProfile.country.ifBlank { base?.country.orEmpty() },
+                            equippedFrameId = currentProfile.equippedFrameId ?: base?.equippedFrameId,
+                            vipLevel = maxOf(currentProfile.vipLevel, base?.vipLevel ?: 0),
+                            level = maxOf(currentProfile.level, base?.level ?: 1),
+                            wealthXp = maxOf(currentProfile.wealthXp.toLong(), base?.wealthXp ?: 0L),
+                            charmTotal = base?.charmTotal ?: 0L,
+                            followCount = base?.followCount ?: currentProfile.following,
+                            fansCount = base?.fansCount ?: currentProfile.followers,
+                            familyId = base?.familyId.orEmpty(),
+                            familyName = famName,
+                            familyMembersCount = famMembers,
+                            cpPartnerUid = base?.cpPartnerUid.orEmpty(),
+                            cpPartnerName = base?.cpPartnerName.orEmpty(),
+                            cpPartnerAvatarUrl = base?.cpPartnerAvatarUrl.orEmpty(),
+                            cpPoints = base?.cpPoints ?: 0L,
+                            receivedGifts = base?.receivedGifts ?: emptyMap(),
+                            topGifters = base?.topGifters ?: emptyList()
+                        )
+                    } else {
+                        base
+                    }
                 }
-                val shownUser = followCounts?.let {
-                    user.copy(followersCount = it.first, followingCount = it.second)
-                } ?: user
+
+                val targetUidForMoments = mergedWallData?.uid?.ifBlank { null } ?: user.uid
+                val userMoments = remember(moments, user.id, targetUidForMoments) {
+                    moments.filter { post ->
+                        post.authorId == user.id ||
+                            (targetUidForMoments.isNotBlank() && post.authorUid == targetUidForMoments) ||
+                            (isMe && post.authorId == RoomController.LOCAL_USER_ID)
+                    }
+                }
+
+                val userHasRoom = remember(rooms, currentProfile.myRoomId, isMe, targetUidForMoments) {
+                    if (isMe) {
+                        currentProfile.myRoomId.isNotBlank() || findMyRoom() != null
+                    } else {
+                        rooms.any { it.ownerId == user.id || (targetUidForMoments.isNotBlank() && it.ownerUid == targetUidForMoments) }
+                    }
+                }
+
                 UserProfileScreen(
-                    user = shownUser,
+                    user = user,
+                    wallData = mergedWallData,
+                    isMe = isMe,
                     isFollowing = followedUserIds.contains(user.id),
+                    isUploadingCover = isUploadingCover,
+                    userMoments = userMoments,
+                    hasRoom = userHasRoom,
                     onBack = { navController.popBackStack() },
                     onToggleFollow = {
                         toggleFollowEverywhere(targetUserId = user.id, targetName = user.name)
                     },
                     onMessageClick = {
                         openChatWithUser(user)
+                    },
+                    onChangeCoverPhoto = {
+                        coverPickerLauncher.launch("image/*")
+                    },
+                    onOpenFamily = {
+                        navController.navigate(Screen.Family.route)
+                    },
+                    onOpenGifterProfile = { gifterId ->
+                        navController.navigate(Screen.UserProfileRoute.createRoute(gifterId))
                     }
                 )
             }
@@ -4487,7 +4643,8 @@ fun AuraNavGraph(
                         unitCost = totalCost,
                         giftName = gift.name,
                         targetLabel = targetLabel,
-                        giftCount = 1
+                        giftCount = 1,
+                        giftId = gift.id
                     )
                     if (!paid) {
                         Toast.makeText(

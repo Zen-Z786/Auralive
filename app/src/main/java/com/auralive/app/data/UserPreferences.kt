@@ -44,6 +44,7 @@ data class UserProfile(
     val interests: Set<String> = emptySet(),
     val avatarIndex: Int = 0,
     val avatarUrl: String = "",
+    val coverUrl: String = "",
     val level: Int = 1,
     val wealthXp: Int = 0,
     val coins: Long = 0L,
@@ -79,7 +80,8 @@ data class PendingGiftSettlement(
     val totalDiamonds: Long,
     val giftCount: Int,
     val giftName: String,
-    val updatedAt: Long
+    val updatedAt: Long,
+    val giftId: String = ""
 )
 
 data class RoomModerationState(
@@ -153,6 +155,7 @@ class UserPreferences(private val context: Context) {
         val INTERESTS = stringSetPreferencesKey("interests")
         val AVATAR_INDEX = intPreferencesKey("avatar_index")
         val AVATAR_URL = stringPreferencesKey("avatar_url")
+        val COVER_URL = stringPreferencesKey("cover_url")
         val LEVEL = intPreferencesKey("level")
         val WEALTH_XP = intPreferencesKey("wealth_xp")
         val DIAMONDS = intPreferencesKey("diamonds")
@@ -300,6 +303,7 @@ class UserPreferences(private val context: Context) {
             interests = prefs[Keys.INTERESTS] ?: emptySet(),
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             avatarUrl = prefs[Keys.AVATAR_URL] ?: "",
+            coverUrl = prefs[Keys.COVER_URL] ?: "",
             level = prefs[Keys.LEVEL] ?: 1,
             wealthXp = prefs[Keys.WEALTH_XP] ?: 0,
             coins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L,
@@ -423,7 +427,8 @@ class UserPreferences(private val context: Context) {
         unitCost: Int,
         giftName: String,
         targetLabel: String,
-        giftCount: Int
+        giftCount: Int,
+        giftId: String = ""
     ): Boolean {
         if (unitCost < 0) return false
         var success = false
@@ -450,6 +455,7 @@ class UserPreferences(private val context: Context) {
                         senderLevel = newLevel,
                         totalDiamonds = nextTotal,
                         giftCount = giftCount,
+                        giftId = giftId.ifBlank { existing.giftId },
                         updatedAt = System.currentTimeMillis()
                     )
                 } else {
@@ -471,7 +477,8 @@ class UserPreferences(private val context: Context) {
                             totalDiamonds = unitCost.toLong(),
                             giftCount = giftCount,
                             giftName = giftName,
-                            updatedAt = System.currentTimeMillis()
+                            updatedAt = System.currentTimeMillis(),
+                            giftId = giftId
                         )
                     )
                 }
@@ -991,7 +998,9 @@ class UserPreferences(private val context: Context) {
         equippedGiftPattiId: String?,
         username: String = "",
         equippedEntryUrl: String = "",
-        equippedEntryType: String = ""
+        equippedEntryType: String = "",
+        coverUrl: String = "",
+        bio: String = ""
     ) {
         context.auraDataStore.edit { prefs ->
             if (uid.isNotBlank()) prefs[Keys.UID] = uid
@@ -999,6 +1008,8 @@ class UserPreferences(private val context: Context) {
             if (name.isNotBlank()) prefs[Keys.NAME] = name
             if (username.isNotBlank()) prefs[Keys.USERNAME] = username
             if (avatarUrl.isNotBlank()) prefs[Keys.AVATAR_URL] = avatarUrl
+            if (coverUrl.isNotBlank()) prefs[Keys.COVER_URL] = coverUrl
+            if (bio.isNotBlank()) prefs[Keys.BIO] = bio
             val pendingSpend = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
                 .sumOf { it.totalDiamonds }
                 .toInt()
@@ -1039,6 +1050,15 @@ class UserPreferences(private val context: Context) {
             }
             if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
             if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
+        }
+    }
+
+    suspend fun setCoverUrl(url: String) {
+        val clean = url.trim()
+        context.auraDataStore.edit { prefs ->
+            if (prefs[Keys.COVER_URL] != clean) {
+                prefs[Keys.COVER_URL] = clean
+            }
         }
     }
 
@@ -1550,6 +1570,7 @@ class UserPreferences(private val context: Context) {
                     put("totalDiamonds", item.totalDiamonds)
                     put("giftCount", item.giftCount)
                     put("giftName", item.giftName)
+                    put("giftId", item.giftId)
                     put("updatedAt", item.updatedAt)
                 }
             )
@@ -1583,7 +1604,8 @@ class UserPreferences(private val context: Context) {
                             totalDiamonds = o.optLong("totalDiamonds", 0L),
                             giftCount = o.optInt("giftCount", 1),
                             giftName = o.optString("giftName"),
-                            updatedAt = o.optLong("updatedAt", 0L)
+                            updatedAt = o.optLong("updatedAt", 0L),
+                            giftId = o.optString("giftId")
                         )
                     )
                 }

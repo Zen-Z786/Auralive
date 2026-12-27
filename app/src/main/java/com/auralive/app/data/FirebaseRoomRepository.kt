@@ -47,7 +47,9 @@ data class FirebaseUserProfile(
     val ownerUid: String = "",
     val name: String = "",
     val username: String = "",
+    val bio: String = "",
     val avatarUrl: String = "",
+    val coverUrl: String = "",
     val country: String = "",
     val coin: Long = 0L,
     val diamond: Int = 100,
@@ -89,6 +91,41 @@ data class LiveRoomRealtimeSnapshot(
     val chatClearedAt: Long,
     val giftBanners: List<RoomGiftBannerEvent> = emptyList(),
     val entryEvents: List<RoomEntryEvent> = emptyList()
+)
+
+data class TopGifterEntry(
+    val userId: String,
+    val uid: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val frameId: String? = null,
+    val totalDiamonds: Long = 0L
+)
+
+data class UserProfileWallData(
+    val userId: String,
+    val uid: String,
+    val name: String,
+    val bio: String = "",
+    val avatarUrl: String = "",
+    val coverUrl: String = "",
+    val country: String = "",
+    val equippedFrameId: String? = null,
+    val vipLevel: Int = 0,
+    val level: Int = 1,
+    val wealthXp: Long = 0L,
+    val charmTotal: Long = 0L,
+    val followCount: Int = 0,
+    val fansCount: Int = 0,
+    val familyId: String = "",
+    val familyName: String = "",
+    val familyMembersCount: Int = 0,
+    val cpPartnerUid: String = "",
+    val cpPartnerName: String = "",
+    val cpPartnerAvatarUrl: String = "",
+    val cpPoints: Long = 0L,
+    val receivedGifts: Map<String, Int> = emptyMap(),
+    val topGifters: List<TopGifterEntry> = emptyList()
 )
 
 data class FirebaseUserRankRecord(
@@ -486,7 +523,9 @@ object FirebaseRoomRepository {
                         ownerUid = uidStr,
                         name = existingSnap.getString("name").orEmpty(),
                         username = resolvedUsername,
+                        bio = existingSnap.getString("bio").orEmpty(),
                         avatarUrl = existingSnap.getString("photo").orEmpty(),
+                        coverUrl = existingSnap.getString("coverUrl").orEmpty(),
                         country = storedCountry,
                         coin = existingSnap.getLong("coin") ?: 0L,
                         diamond = (existingSnap.getLong("diamond") ?: 100L).toInt(),
@@ -633,7 +672,9 @@ object FirebaseRoomRepository {
                 name = snap.getString("name").orEmpty(),
                 username = snap.getString("username").orEmpty()
                     .ifBlank { deriveUsername(snap.getString("email").orEmpty(), snap.getString("name").orEmpty(), numUid.toString()) },
+                bio = snap.getString("bio").orEmpty(),
                 avatarUrl = snap.getString("photo").orEmpty(),
+                coverUrl = snap.getString("coverUrl").orEmpty(),
                 country = snap.getString("country").orEmpty(),
                 coin = snap.getLong("coin") ?: 0L,
                 diamond = (snap.getLong("diamond") ?: 100L).toInt(),
@@ -804,7 +845,10 @@ object FirebaseRoomRepository {
         recipientNetworkIds: List<String>,
         recipientUids: List<String>,
         recipientNames: List<String>,
-        totalDiamonds: Long
+        totalDiamonds: Long,
+        giftId: String = "",
+        giftName: String = "",
+        giftCount: Int = 1
     ): Boolean {
         if (totalDiamonds <= 0L) return true
         val fs = getFirestore(context) ?: return false
@@ -862,6 +906,53 @@ object FirebaseRoomRepository {
             data[monthKeyField] = monthKey
         }
 
+        val resolvedGiftKey = giftId.trim().ifBlank {
+            RoomGiftCatalog.allGifts.firstOrNull { it.name.equals(giftName.trim(), ignoreCase = true) }?.id.orEmpty()
+        }
+        val cleanGiftCount = giftCount.coerceAtLeast(1)
+
+        fun applyReceivedWallStats(
+            data: MutableMap<String, Any>,
+            diamondsDelta: Long
+        ) {
+            if (resolvedGiftKey.isNotBlank()) {
+                @Suppress("UNCHECKED_CAST")
+                val prevGifts = (data["receivedGifts"] as? Map<String, Any>)
+                    ?.mapNotNull { (k, v) -> (v as? Number)?.toLong()?.let { k to it } }
+                    ?.toMap()
+                    ?.toMutableMap()
+                    ?: mutableMapOf()
+                prevGifts[resolvedGiftKey] = (prevGifts[resolvedGiftKey] ?: 0L) + cleanGiftCount.toLong()
+                data["receivedGifts"] = prevGifts.entries
+                    .sortedByDescending { it.value }
+                    .take(60)
+                    .associate { it.key to it.value }
+            }
+            if (diamondsDelta > 0L && authUid.isNotBlank()) {
+                @Suppress("UNCHECKED_CAST")
+                val prevList = (data["topGifters"] as? List<Map<String, Any>>).orEmpty()
+                val mergedByUser = LinkedHashMap<String, MutableMap<String, Any>>()
+                prevList.forEach { entry ->
+                    val uidKey = entry["userId"]?.toString().orEmpty()
+                    if (uidKey.isNotBlank()) {
+                        mergedByUser[uidKey] = entry.toMutableMap()
+                    }
+                }
+                val existing = mergedByUser[authUid] ?: mutableMapOf()
+                val prevTotal = (existing["diamonds"] as? Number)?.toLong() ?: 0L
+                existing["userId"] = authUid
+                existing["uid"] = senderUid
+                existing["name"] = senderName.trim().ifBlank { "Aura User" }
+                existing["photo"] = senderAvatarUrl.trim()
+                existing["equippedFrameId"] = senderFrameId.orEmpty()
+                existing["diamonds"] = prevTotal + diamondsDelta
+                mergedByUser[authUid] = existing
+                data["topGifters"] = mergedByUser.values
+                    .sortedByDescending { (it["diamonds"] as? Number)?.toLong() ?: 0L }
+                    .take(15)
+            }
+        }
+
         return try {
             val expectedWrites = 1 + if (totalDiamonds > 0L) (1 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size) else 0
             logWrite("settleRoomGiftComboInFirestore", "$COL_USERS/$authUid + $COL_RANK_STATS + ${roomId ?: "-"}", expectedWrites)
@@ -910,6 +1001,7 @@ object FirebaseRoomRepository {
                             senderData, "hostTotal", "hostToday", "hostWeek", "hostMonth",
                             "hostDayKey", "hostWeekKey", "hostMonthKey", hostDelta
                         )
+                        applyReceivedWallStats(senderData, hostDelta)
                     }
                 }
 
@@ -938,6 +1030,7 @@ object FirebaseRoomRepository {
                             data, "hostTotal", "hostToday", "hostWeek", "hostMonth",
                             "hostDayKey", "hostWeekKey", "hostMonthKey", share
                         )
+                        applyReceivedWallStats(data, share)
                     }
                     otherRefs.getValue(rec) to data
                 }
@@ -1069,6 +1162,162 @@ object FirebaseRoomRepository {
                 .whereEqualTo("followerUid", targetUid)
                 .get().await().size()
             followers to following
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun saveUserCoverUrl(
+        context: Context,
+        coverUrl: String,
+        bio: String? = null
+    ) {
+        val fs = getFirestore(context) ?: return
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return
+        val cleanCover = coverUrl.trim()
+        val userUpdates = mutableMapOf<String, Any>("coverUrl" to cleanCover)
+        if (bio != null) userUpdates["bio"] = bio.trim()
+        runCatching {
+            logWrite("saveUserCoverUrl", "$COL_USERS/$authUid")
+            fs.collection(COL_USERS).document(authUid).update(userUpdates).await()
+            if (cachedUserForAuthUid == authUid) {
+                cachedUserProfile = cachedUserProfile?.let { existing ->
+                    existing.copy(
+                        coverUrl = cleanCover,
+                        bio = bio?.trim() ?: existing.bio
+                    )
+                }
+            }
+        }
+    }
+
+    /** One-shot load of a user's full Profile Wall (Follow, Fans, Wealth, Charm, Gift Wall, Top Gifters, Family, CP). */
+    suspend fun fetchUserProfileWallData(
+        context: Context,
+        targetUserIdOrUid: String
+    ): UserProfileWallData? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        val cleanTarget = targetUserIdOrUid.trim()
+        if (cleanTarget.isBlank()) return null
+
+        return try {
+            var resolvedDocId = if (cleanTarget == "me" || cleanTarget == RoomController.LOCAL_USER_ID) {
+                authUid
+            } else {
+                cleanTarget
+            }
+            var userSnap = if (resolvedDocId.isNotBlank()) {
+                fs.collection(COL_USERS).document(resolvedDocId).get().await()
+            } else null
+
+            if (userSnap == null || !userSnap.exists()) {
+                val numericUid = cleanTarget.toLongOrNull()
+                if (numericUid != null) {
+                    val byUidSnap = fs.collection(COL_USERS)
+                        .whereEqualTo("uid", numericUid)
+                        .limit(1)
+                        .get()
+                        .await()
+                        .documents
+                        .firstOrNull()
+                    if (byUidSnap != null) {
+                        userSnap = byUidSnap
+                        resolvedDocId = byUidSnap.id
+                    }
+                }
+            }
+
+            if (resolvedDocId.isBlank()) return null
+            val rankSnap = runCatching {
+                fs.collection(COL_RANK_STATS).document(resolvedDocId).get().await()
+            }.getOrNull()
+
+            val followCounts = fetchFollowCounts(context, resolvedDocId)
+            val uidStr = userSnap?.getLong("uid")?.toString()
+                ?: rankSnap?.getString("uid").orEmpty().ifBlank { cleanTarget }
+            val name = userSnap?.getString("name").orEmpty()
+                .ifBlank { rankSnap?.getString("name").orEmpty() }
+                .ifBlank { "Aura User" }
+            val bio = userSnap?.getString("bio").orEmpty()
+            val avatarUrl = userSnap?.getString("photo").orEmpty()
+                .ifBlank { rankSnap?.getString("photo").orEmpty() }
+            val coverUrl = userSnap?.getString("coverUrl").orEmpty()
+            val country = userSnap?.getString("country").orEmpty()
+                .ifBlank { rankSnap?.getString("country").orEmpty() }
+            val equippedFrameId = userSnap?.getString("equippedFrameId")?.ifBlank { null }
+                ?: rankSnap?.getString("equippedFrameId")?.ifBlank { null }
+            val vipLevel = (userSnap?.getLong("vipLevel") ?: 0L).toInt().coerceAtLeast(0)
+            val wealthXp = maxOf(
+                userSnap?.getLong("wealthXp") ?: 0L,
+                rankSnap?.getLong("wealthXp") ?: 0L
+            )
+            val level = maxOf(
+                (userSnap?.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+                (rankSnap?.getLong("level") ?: 1L).toInt().coerceAtLeast(1)
+            )
+            val charmTotal = rankSnap?.getLong("hostTotal") ?: 0L
+
+            @Suppress("UNCHECKED_CAST")
+            val rawGifts = rankSnap?.get("receivedGifts") as? Map<String, Any>
+            val receivedGifts = rawGifts?.mapNotNull { (k, v) ->
+                val count = (v as? Number)?.toInt() ?: 0
+                if (k.isNotBlank() && count > 0) k to count else null
+            }?.toMap().orEmpty()
+
+            @Suppress("UNCHECKED_CAST")
+            val rawTopGifters = rankSnap?.get("topGifters") as? List<Map<String, Any>>
+            val topGifters = rawTopGifters.orEmpty().mapNotNull { entry ->
+                val gUserId = entry["userId"]?.toString().orEmpty()
+                val gName = entry["name"]?.toString().orEmpty()
+                val gDiamonds = (entry["diamonds"] as? Number)?.toLong() ?: 0L
+                if (gUserId.isBlank() || gDiamonds <= 0L) null else TopGifterEntry(
+                    userId = gUserId,
+                    uid = entry["uid"]?.toString().orEmpty(),
+                    name = gName.ifBlank { "User" },
+                    avatarUrl = entry["photo"]?.toString().orEmpty(),
+                    frameId = entry["equippedFrameId"]?.toString()?.ifBlank { null },
+                    totalDiamonds = gDiamonds
+                )
+            }.sortedByDescending { it.totalDiamonds }
+
+            val familyId = userSnap?.getString("familyId").orEmpty()
+            var familyName = userSnap?.getString("familyName").orEmpty()
+            var familyMembers = 0
+            if (familyId.isNotBlank()) {
+                val famDoc = runCatching { fs.collection(COL_FAMILIES).document(familyId).get().await() }.getOrNull()
+                if (famDoc != null && famDoc.exists()) {
+                    familyName = famDoc.getString("name").orEmpty().ifBlank { familyName }
+                    familyMembers = (famDoc.getLong("memberCount") ?: 1L).toInt().coerceAtLeast(1)
+                }
+            }
+
+            UserProfileWallData(
+                userId = resolvedDocId,
+                uid = uidStr,
+                name = name,
+                bio = bio,
+                avatarUrl = avatarUrl,
+                coverUrl = coverUrl,
+                country = country,
+                equippedFrameId = equippedFrameId,
+                vipLevel = vipLevel,
+                level = level,
+                wealthXp = wealthXp,
+                charmTotal = charmTotal,
+                followCount = followCounts?.second ?: 0,
+                fansCount = followCounts?.first ?: 0,
+                familyId = familyId,
+                familyName = familyName,
+                familyMembersCount = familyMembers,
+                cpPartnerUid = userSnap?.getString("cpPartnerUid").orEmpty(),
+                cpPartnerName = userSnap?.getString("cpPartnerName").orEmpty(),
+                cpPartnerAvatarUrl = userSnap?.getString("cpPartnerAvatarUrl").orEmpty(),
+                cpPoints = userSnap?.getLong("cpPoints") ?: 0L,
+                receivedGifts = receivedGifts,
+                topGifters = topGifters
+            )
         } catch (_: Exception) {
             null
         }
