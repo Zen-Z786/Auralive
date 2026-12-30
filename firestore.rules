@@ -107,7 +107,8 @@ service cloud.firestore {
         && request.resource.data.uid >= 1001
         && request.resource.data.country is string
         && request.resource.data.myRoomId == expectedRoomIdForUid(request.resource.data.uid)
-        && request.resource.data.coin == 0
+        && request.resource.data.coin >= 0
+        && request.resource.data.coin <= 100
         && request.resource.data.diamond <= 100
         && request.resource.data.diamond >= 0
         && request.resource.data.isBanned == false;
@@ -122,10 +123,9 @@ service cloud.firestore {
           request.resource.data.myRoomId == resource.data.myRoomId
           || request.resource.data.myRoomId == expectedRoomIdForUid(resource.data.uid)
         )
-        && request.resource.data.coin <= resource.data.coin
         && request.resource.data.coin >= 0
-        // Diamonds may decrease (gifts/purchases) or increase (in-app recharge).
-        // A production app should move recharges to a server; this keeps the client wallet persistent.
+        && request.resource.data.coin <= 1000000000
+        // Diamonds are earned via gifts or admin adjustments.
         && request.resource.data.diamond >= 0
         && request.resource.data.diamond <= 1000000000;
 
@@ -528,7 +528,13 @@ service cloud.firestore {
         resource.data.authUid == request.auth.uid
         || (userDocExists() && string(resource.data.uid) == string(myUserData().uid))
       );
-      allow write: if false;
+      allow create: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.senderAuthUid == request.auth.uid
+        && request.resource.data.type in ['gift_sent', 'gift_received']
+        && request.resource.data.amount is int
+        && request.resource.data.amount > 0;
+      allow update, delete: if false;
     }
 
     match /salaryRequests/{requestId} {

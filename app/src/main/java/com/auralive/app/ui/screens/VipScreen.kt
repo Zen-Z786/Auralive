@@ -508,9 +508,9 @@ fun VipScreen(
                                     )
                                     Text(
                                         text = if (activeHighestTier != null) {
-                                            "Claim +${activeHighestTier.dailyBonusDiamonds} 💎 every day (VIP${activeHighestTier.level})"
+                                            "Claim +${activeHighestTier.dailyBonusDiamonds} 🪙 every day (VIP${activeHighestTier.level})"
                                         } else {
-                                            "Activate VIP${selectedTier.level} for +${selectedTier.dailyBonusDiamonds} 💎 daily"
+                                            "Activate VIP${selectedTier.level} for +${selectedTier.dailyBonusDiamonds} 🪙 daily"
                                         },
                                         color = NobleTextMuted,
                                         fontSize = 11.sp
@@ -634,13 +634,13 @@ fun VipScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                                 Text(
-                                    text = "Active VIP${selectedTier.level} Nobles receive ${fmtNum(selectedTier.birthdayDiamonds.toLong())} Bonus Diamonds + Exclusive Birthday Crown & Room Celebration Banner during their birthday month!",
+                                    text = "Active VIP${selectedTier.level} Nobles receive ${fmtNum(selectedTier.birthdayDiamonds.toLong())} Bonus Coins + Exclusive Birthday Crown & Room Celebration Banner during their birthday month!",
                                     color = Color.White.copy(alpha = 0.82f),
                                     fontSize = 13.sp,
                                     textAlign = TextAlign.Center
                                 )
                                 val perks = listOf(
-                                    "🎁 ${fmtNum(selectedTier.birthdayDiamonds.toLong())} Birthday Diamonds Box",
+                                    "🎁 ${fmtNum(selectedTier.birthdayDiamonds.toLong())} Birthday Coins Box",
                                     "👑 Limited Birthday Noble Avatar Frame",
                                     "🎉 Golden Birthday Entrance Greeting in Rooms"
                                 )
@@ -905,13 +905,13 @@ fun VipScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "• Every 1 Diamond recharged gives ${ProfileStoreData.NOBLE_POINTS_PER_DIAMOND} Noble Points.",
+                        "• Every 1 Coin recharged gives ${ProfileStoreData.NOBLE_POINTS_PER_DIAMOND} Noble Points.",
                         color = NobleGoldLight,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "• Noble VIP activates automatically based on your cumulative Noble Points (no extra Diamond fee):",
+                        "• Noble VIP activates automatically based on your cumulative Noble Points (no extra Coin fee):",
                         fontSize = 12.sp,
                         color = Color.White.copy(alpha = 0.85f)
                     )

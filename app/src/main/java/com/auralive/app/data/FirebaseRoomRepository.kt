@@ -290,6 +290,7 @@ object FirebaseRoomRepository {
     private const val COL_REPORTS = "reports"
     private const val SUB_HISTORY = "history"
     private const val ADMIN_WORKER_SELL_URL = "https://aura-admin.dangerking0d.workers.dev/api/seller/sell"
+    private const val ADMIN_WORKER_GIFT_SETTLE_URL = "https://aura-admin.dangerking0d.workers.dev/api/gift/settle"
 
     private val adminHttpClient by lazy {
         OkHttpClient.Builder()
@@ -701,8 +702,8 @@ object FirebaseRoomRepository {
                             "username" to resolvedUsername,
                             "photo" to resolvedPhoto,
                             "country" to deviceCountry,
-                            "coin" to 0L,
-                            "diamond" to 100L,
+                            "coin" to 100L,
+                            "diamond" to 0L,
                             "level" to 1,
                             "wealthXp" to 0L,
                             "noblePoints" to 0L,
@@ -789,7 +790,7 @@ object FirebaseRoomRepository {
             coverUrl = snap.getString("coverUrl").orEmpty(),
             country = snap.getString("country").orEmpty(),
             coin = snap.getLong("coin") ?: 0L,
-            diamond = (snap.getLong("diamond") ?: 100L).toInt(),
+            diamond = (snap.getLong("diamond") ?: 0L).toInt(),
             level = (snap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
             wealthXp = snap.getLong("wealthXp") ?: 0L,
             isBanned = snap.getBoolean("isBanned") ?: false,
@@ -1078,38 +1079,47 @@ object FirebaseRoomRepository {
             }
         }
 
+        val settleRes = if (totalDiamonds > 0L) {
+            settleGiftCoinsAndDiamondsViaWorker(
+                comboId = comboId,
+                totalCoins = totalDiamonds,
+                giftName = giftName,
+                recipientAuthUids = normalizedRecipients.map { it.netId }
+            )
+        } else {
+            Result.success(0L)
+        }
+        val actualDeduct = settleRes.getOrElse { return false }
+
         return try {
-            val expectedWrites = 1 + if (totalDiamonds > 0L) (1 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size) else 0
-            logWrite("settleRoomGiftComboInFirestore", "$COL_USERS/$authUid + $COL_RANK_STATS + ${roomId ?: "-"}", expectedWrites)
-            val settled = fs.runTransaction { tx ->
-                // 1) Read ALL docs before writing
-                val userSnap = tx.get(userRef)
-                val senderRankSnap = tx.get(senderRankRef)
-                val roomStatsSnap = roomStatsRef?.let { tx.get(it) }
-                val otherSnaps = otherRefs.mapValues { (_, ref) -> tx.get(ref) }
+            val expectedWrites = if (actualDeduct > 0L) (1 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size) else 0
+            if (actualDeduct > 0L) {
+                logWrite("settleRoomGiftComboInFirestore", "$COL_RANK_STATS + ${roomId ?: "-"}", expectedWrites)
+                val settled = fs.runTransaction { tx ->
+                    // 1) Read ALL docs before writing
+                    val userSnap = tx.get(userRef)
+                    val senderRankSnap = tx.get(senderRankRef)
+                    val roomStatsSnap = roomStatsRef?.let { tx.get(it) }
+                    val otherSnaps = otherRefs.mapValues { (_, ref) -> tx.get(ref) }
 
-                val currentDiamonds = userSnap.getLong("diamond") ?: 0L
-                val actualDeduct = totalDiamonds.coerceAtMost(currentDiamonds).coerceAtLeast(0L)
-                val newDiamonds = (currentDiamonds - actualDeduct).coerceAtLeast(0L)
-                val oldWealthXp = userSnap.getLong("wealthXp") ?: 0L
-                val updatedWealthXp = oldWealthXp + actualDeduct
-                val computedLevel = ProfileStoreData.wealthLevels
-                    .lastOrNull { updatedWealthXp.toInt() >= it.requiredXp }
-                    ?.level
-                    ?.coerceAtLeast(senderLevel.coerceAtLeast(1))
-                    ?: senderLevel.coerceAtLeast(1)
+                    val oldWealthXp = userSnap.getLong("wealthXp") ?: 0L
+                    val updatedWealthXp = oldWealthXp + actualDeduct
+                    val computedLevel = ProfileStoreData.wealthLevels
+                        .lastOrNull { updatedWealthXp.toInt() >= it.requiredXp }
+                        ?.level
+                        ?.coerceAtLeast(senderLevel.coerceAtLeast(1))
+                        ?: senderLevel.coerceAtLeast(1)
 
-                // Prepare sender rank doc
-                val senderData = (senderRankSnap.data ?: emptyMap()).toMutableMap()
-                senderData["userId"] = authUid
-                senderData["uid"] = senderUid
-                senderData["name"] = senderName.trim().ifBlank { "Aura User" }
-                senderData["photo"] = senderAvatarUrl.trim()
-                senderData["equippedFrameId"] = senderFrameId.orEmpty()
-                senderData["level"] = computedLevel
-                senderData["wealthXp"] = updatedWealthXp
-                senderData["country"] = senderCountry.ifBlank { "India" }
-                if (actualDeduct > 0L) {
+                    // Prepare sender rank doc
+                    val senderData = (senderRankSnap.data ?: emptyMap()).toMutableMap()
+                    senderData["userId"] = authUid
+                    senderData["uid"] = senderUid
+                    senderData["name"] = senderName.trim().ifBlank { "Aura User" }
+                    senderData["photo"] = senderAvatarUrl.trim()
+                    senderData["equippedFrameId"] = senderFrameId.orEmpty()
+                    senderData["level"] = computedLevel
+                    senderData["wealthXp"] = updatedWealthXp
+                    senderData["country"] = senderCountry.ifBlank { "India" }
                     applyPeriodDelta(
                         senderData, "giftTotal", "giftToday", "giftWeek", "giftMonth",
                         "giftDayKey", "giftWeekKey", "giftMonthKey", actualDeduct
@@ -1128,48 +1138,34 @@ object FirebaseRoomRepository {
                         )
                         applyReceivedWallStats(senderData, hostDelta)
                     }
-                }
 
-                val roomData = roomStatsSnap?.let { snap ->
-                    (snap.data ?: emptyMap()).toMutableMap().apply {
-                        put("roomId", roomId.orEmpty())
-                        put("country", senderCountry.ifBlank { "India" })
-                        if (actualDeduct > 0L) {
+                    val roomData = roomStatsSnap?.let { snap ->
+                        (snap.data ?: emptyMap()).toMutableMap().apply {
+                            put("roomId", roomId.orEmpty())
+                            put("country", senderCountry.ifBlank { "India" })
                             applyPeriodDelta(
                                 this, "giftScoreTotal", "giftScoreToday", "giftScoreWeek", "giftScoreMonth",
                                 "giftDayKey", "giftWeekKey", "giftMonthKey", actualDeduct
                             )
                         }
                     }
-                }
 
-                val otherWrites = otherSnaps.map { (rec, snap) ->
-                    val data = (snap.data ?: emptyMap()).toMutableMap()
-                    data.putIfAbsent("userId", rec.netId)
-                    if (rec.uid.isNotBlank()) data.putIfAbsent("uid", rec.uid)
-                    if (rec.name.isNotBlank()) data.putIfAbsent("name", rec.name)
-                    data.putIfAbsent("country", senderCountry.ifBlank { "India" })
-                    if (actualDeduct > 0L) {
+                    val otherWrites = otherSnaps.map { (rec, snap) ->
+                        val data = (snap.data ?: emptyMap()).toMutableMap()
+                        data.putIfAbsent("userId", rec.netId)
+                        if (rec.uid.isNotBlank()) data.putIfAbsent("uid", rec.uid)
+                        if (rec.name.isNotBlank()) data.putIfAbsent("name", rec.name)
+                        data.putIfAbsent("country", senderCountry.ifBlank { "India" })
                         val share = (actualDeduct / normalizedRecipients.size.toLong().coerceAtLeast(1L)).coerceAtLeast(1L)
                         applyPeriodDelta(
                             data, "hostTotal", "hostToday", "hostWeek", "hostMonth",
                             "hostDayKey", "hostWeekKey", "hostMonthKey", share
                         )
                         applyReceivedWallStats(data, share)
+                        otherRefs.getValue(rec) to data
                     }
-                    otherRefs.getValue(rec) to data
-                }
 
-                // 2) Execute all writes atomically
-                tx.update(
-                    userRef,
-                    mapOf(
-                        "diamond" to newDiamonds,
-                        "level" to computedLevel,
-                        "wealthXp" to updatedWealthXp
-                    )
-                )
-                if (actualDeduct > 0L) {
+                    // 2) Execute rank/room stats writes atomically
                     tx.set(senderRankRef, senderData)
                     if (roomStatsRef != null && roomData != null) {
                         tx.set(roomStatsRef, roomData)
@@ -1177,10 +1173,8 @@ object FirebaseRoomRepository {
                     otherWrites.forEach { (ref, data) ->
                         tx.set(ref, data)
                     }
-                }
-                if (actualDeduct > 0L) Triple(computedLevel, updatedWealthXp, actualDeduct) else null
-            }.await()
-            if (settled != null) {
+                    Triple(computedLevel, updatedWealthXp, actualDeduct)
+                }.await()
                 val (syncedLevel, syncedWealth, deducted) = settled
                 lastEconomySync[authUid] = System.currentTimeMillis()
                 dedupePrefs(context)?.edit()
@@ -1198,7 +1192,7 @@ object FirebaseRoomRepository {
                         "userName" to cleanName,
                         "type" to "gift_sent",
                         "amount" to deducted.toInt().coerceAtLeast(1),
-                        "currency" to "Diamonds",
+                        "currency" to "Coins",
                         "sign" to "-",
                         "actor" to "Room ${roomId.orEmpty()}",
                         "note" to "${giftName.trim().ifBlank { "Gift" }} x$cleanGiftCount",
@@ -1233,6 +1227,47 @@ object FirebaseRoomRepository {
         }
     }
 
+    private suspend fun settleGiftCoinsAndDiamondsViaWorker(
+        comboId: String,
+        totalCoins: Long,
+        giftName: String,
+        recipientAuthUids: List<String>
+    ): Result<Long> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val currentUser = FirebaseAuth.getInstance().currentUser
+            ?: return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val token = currentUser.getIdToken(false).await().token.orEmpty()
+            if (token.isBlank()) return@withContext Result.failure(IllegalStateException("Missing auth token"))
+            val recArr = org.json.JSONArray()
+            recipientAuthUids.distinct().forEach { id ->
+                if (id.isNotBlank()) recArr.put(id)
+            }
+            val bodyJson = JSONObject().apply {
+                put("comboId", comboId)
+                put("totalCoins", totalCoins)
+                put("giftName", giftName)
+                put("recipientAuthUids", recArr)
+            }
+            val req = Request.Builder()
+                .url(ADMIN_WORKER_GIFT_SETTLE_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            adminHttpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val parsed = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful || parsed?.optBoolean("ok") != true) {
+                    val err = parsed?.optString("error")?.ifBlank { null }
+                        ?: "Gift settle failed (${resp.code})"
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
+                Result.success(parsed.optLong("deducted", 0L))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun spendDiamondsInFirestore(
         context: Context,
         amount: Int,
@@ -1248,14 +1283,14 @@ object FirebaseRoomRepository {
             logWrite("spendDiamondsInFirestore", "$COL_USERS/$authUid")
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
-                val currentDiamonds = snap.getLong("diamond") ?: 0L
-                if (currentDiamonds < amount.toLong()) {
-                    throw IllegalStateException("LOW_DIAMONDS")
+                val currentCoins = snap.getLong("coin") ?: 0L
+                if (currentCoins < amount.toLong()) {
+                    throw IllegalStateException("LOW_COINS")
                 }
                 tx.update(
                     userRef,
                     mapOf(
-                        "diamond" to (currentDiamonds - amount.toLong()),
+                        "coin" to (currentCoins - amount.toLong()),
                         "level" to newLevel.coerceAtLeast(1),
                         "wealthXp" to newWealthXp.toLong()
                     )
@@ -1775,11 +1810,11 @@ object FirebaseRoomRepository {
             logWrite("rechargeDiamondsInFirestore", "$COL_USERS/$authUid")
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
-                val currentDiamonds = snap.getLong("diamond") ?: 0L
+                val currentCoins = snap.getLong("coin") ?: 0L
                 val prevNoble = snap.getLong("noblePoints") ?: 0L
                 val prevVip = (snap.getLong("vipLevel") ?: 0L).toInt()
                 val updates = mutableMapOf<String, Any>(
-                    "diamond" to (currentDiamonds + amount.toLong()),
+                    "coin" to (currentCoins + amount.toLong()),
                     "level" to newLevel.coerceAtLeast(1),
                     "wealthXp" to newWealthXp.toLong(),
                     "noblePoints" to maxOf(prevNoble + amount.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND, newNoblePoints),
@@ -1806,8 +1841,8 @@ object FirebaseRoomRepository {
             logWrite("claimDailyVipBonusInFirestore", "$COL_USERS/$authUid")
             fs.runTransaction { tx ->
                 val snap = tx.get(userRef)
-                val currentDiamonds = snap.getLong("diamond") ?: 0L
-                tx.update(userRef, "diamond", currentDiamonds + bonusDiamonds.toLong())
+                val currentCoins = snap.getLong("coin") ?: 0L
+                tx.update(userRef, "coin", currentCoins + bonusDiamonds.toLong())
                 true
             }.await()
         } catch (_: Exception) {

@@ -28,12 +28,12 @@ import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
@@ -368,7 +368,7 @@ fun ProfileScreen(
                 ) {
                     CompactWalletCard(
                         modifier = Modifier.weight(1f),
-                        diamonds = profile.diamonds,
+                        coins = profile.coins,
                         onClick = onOpenWallet
                     )
                     CompactVipCard(
@@ -442,7 +442,7 @@ fun ProfileScreen(
 @Composable
 private fun CompactWalletCard(
     modifier: Modifier = Modifier,
-    diamonds: Int,
+    coins: Long,
     onClick: () -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -479,14 +479,14 @@ private fun CompactWalletCard(
             Spacer(modifier = Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.Diamond,
-                    contentDescription = "Diamonds",
-                    tint = AuraCyan,
+                    imageVector = Icons.Rounded.MonetizationOn,
+                    contentDescription = "Coins",
+                    tint = Color(0xFFF59E0B),
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = diamonds.toString(),
+                    text = coins.toString(),
                     color = colors.onGradient,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.ExtraBold,

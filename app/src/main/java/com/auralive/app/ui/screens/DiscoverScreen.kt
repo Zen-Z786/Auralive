@@ -49,7 +49,6 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import coil.compose.AsyncImage
 import com.auralive.app.data.CloudflareR2Uploader
 import java.io.File
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -57,6 +56,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Share
@@ -300,14 +300,14 @@ fun DiscoverScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
-                                    contentDescription = "Diamonds",
-                                    tint = AuraCyan,
+                                    imageVector = Icons.Rounded.MonetizationOn,
+                                    contentDescription = "Coins",
+                                    tint = Color(0xFFF59E0B),
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = currentProfile.diamonds.toString(),
+                                    text = currentProfile.coins.toString(),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = colors.textPrimary,
                                     fontWeight = FontWeight.ExtraBold
@@ -527,7 +527,7 @@ fun DiscoverScreen(
     if (giftMoment != null) {
         MomentGiftSheet(
             targetAuthorName = giftMoment.authorName,
-            currentDiamonds = currentProfile.diamonds,
+            currentDiamonds = currentProfile.coins.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
             onDismiss = { activeGiftMomentId = null },
             onOpenWallet = {
                 activeGiftMomentId = null
@@ -540,8 +540,8 @@ fun DiscoverScreen(
                         Toast.makeText(
                             context,
                             runtimeStr(
-                                "Sent ${gift.emoji} ${gift.name} to ${giftMoment.authorName} (-${gift.diamondsCost} 💎)",
-                                "${giftMoment.authorName} को ${gift.emoji} ${gift.name} भेजा (-${gift.diamondsCost} 💎)"
+                                "Sent ${gift.emoji} ${gift.name} to ${giftMoment.authorName} (-${gift.diamondsCost} 🪙)",
+                                "${giftMoment.authorName} को ${gift.emoji} ${gift.name} भेजा (-${gift.diamondsCost} 🪙)"
                             ),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -550,8 +550,8 @@ fun DiscoverScreen(
                         Toast.makeText(
                             context,
                             runtimeStr(
-                                "Not enough Diamonds. Recharge from Wallet.",
-                                "डायमंड कम हैं, वॉलेट से रिचार्ज करें।"
+                                "Not enough Coins. Recharge from Wallet.",
+                                "कॉइन कम हैं, वॉलेट से रिचार्ज करें।"
                             ),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -1568,7 +1568,7 @@ private fun MomentGiftSheet(
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
-                        text = appStr("Diamonds will be deducted on send", "गिफ्ट भेजने पर डायमंड कटेंगे"),
+                        text = appStr("Coins will be deducted on send", "गिफ्ट भेजने पर कॉइन कटेंगे"),
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )
@@ -1580,16 +1580,16 @@ private fun MomentGiftSheet(
                         .clickable(onClick = onOpenWallet),
                     shape = RoundedCornerShape(50),
                     color = colors.statContainerBackground,
-                    border = BorderStroke(1.dp, colors.accentCyan.copy(alpha = 0.55f))
+                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f))
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Diamond,
+                            imageVector = Icons.Rounded.MonetizationOn,
                             contentDescription = null,
-                            tint = colors.accentCyan,
+                            tint = Color(0xFFF59E0B),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -1654,9 +1654,9 @@ private fun MomentGiftSheet(
                             Spacer(modifier = Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
+                                    imageVector = Icons.Rounded.MonetizationOn,
                                     contentDescription = null,
-                                    tint = if (canAfford) AuraCyan else colors.error,
+                                    tint = if (canAfford) Color(0xFFF59E0B) else colors.error,
                                     modifier = Modifier.size(11.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))

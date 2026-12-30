@@ -27,8 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -397,8 +397,8 @@ fun RoomGiftSheet(
                     ) {
                         Text(
                             text = appStr(
-                                "Not enough Diamonds! Recharge from Wallet.",
-                                "डायमंड कम हैं! वॉलेट से रिचार्ज करें।"
+                                "Not enough Coins! Recharge from Wallet.",
+                                "कॉइन कम हैं! वॉलेट से रिचार्ज करें।"
                             ),
                             color = colors.error,
                             fontSize = 12.sp,
@@ -520,9 +520,9 @@ fun RoomGiftSheet(
                                 horizontalArrangement = Arrangement.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
+                                    imageVector = Icons.Rounded.MonetizationOn,
                                     contentDescription = null,
-                                    tint = AuraCyan,
+                                    tint = androidx.compose.ui.graphics.Color(0xFFF59E0B),
                                     modifier = Modifier.size(11.dp)
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -540,7 +540,7 @@ fun RoomGiftSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Bottom Row: Diamond Balance + Send Button
+            // Bottom Row: Coin Balance + Send Button
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -564,14 +564,14 @@ fun RoomGiftSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Diamond,
-                            contentDescription = "Diamonds",
-                            tint = AuraCyan,
+                            imageVector = Icons.Rounded.MonetizationOn,
+                            contentDescription = "Coins",
+                            tint = androidx.compose.ui.graphics.Color(0xFFF59E0B),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = profile.diamonds.toString(),
+                            text = profile.coins.toString(),
                             color = colors.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -606,8 +606,8 @@ fun RoomGiftSheet(
                         .clickable(enabled = canSend) {
                             val gift = selectedGift ?: return@clickable
                             if (effectiveTargets.isEmpty()) return@clickable
-                            val cost = gift.priceDiamonds * effectiveTargets.size
-                            if (profile.diamonds < cost) {
+                            val cost = (gift.priceDiamonds * effectiveTargets.size).toLong()
+                            if (profile.coins < cost) {
                                 lowDiamondWarning = true
                             } else {
                                 val isSelfOnly = effectiveTargets.size == 1 &&
@@ -627,7 +627,7 @@ fun RoomGiftSheet(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (canSend) "Send (💎 $totalCost)" else "Send",
+                            text = if (canSend) "Send (🪙 $totalCost)" else "Send",
                             color = if (canSend) colors.onGradient else colors.textMuted,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold

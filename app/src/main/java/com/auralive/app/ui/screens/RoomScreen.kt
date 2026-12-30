@@ -83,7 +83,6 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
 import androidx.compose.material.icons.rounded.Flag
@@ -92,6 +91,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -3063,7 +3063,7 @@ private fun RoomWallpaperSheet(
     var previewWallpaper by remember { mutableStateOf<RoomWallpaper?>(null) }
     var buyingWallpaperId by remember { mutableStateOf<String?>(null) }
     val ownedIds = ownedWallpaperIds
-    val lowDiamondMsg = appStr("Not enough Diamonds", "डायमंड कम हैं")
+    val lowDiamondMsg = appStr("Not enough Coins", "कॉइन कम हैं")
 
     LaunchedEffect(reloadTick) {
         isLoading = true
@@ -3246,9 +3246,9 @@ private fun RoomWallpaperSheet(
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = Icons.Rounded.Diamond,
+                            imageVector = Icons.Rounded.MonetizationOn,
                             contentDescription = null,
-                            tint = AuraCyan,
+                            tint = Color(0xFFF59E0B),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
@@ -3256,7 +3256,7 @@ private fun RoomWallpaperSheet(
                             text = if (previewOwned) {
                                 appStr("Owned", "आपका है")
                             } else {
-                                "${preview.priceDiamonds} Diamonds"
+                                "${preview.priceDiamonds} Coins"
                             },
                             fontWeight = FontWeight.Bold,
                             color = colors.textPrimary
@@ -3297,7 +3297,7 @@ private fun RoomWallpaperSheet(
                         text = if (previewOwned) {
                             appStr("Equip", "लगाएं")
                         } else {
-                            appStr("Buy", "खरीदें") + " 💎${preview.priceDiamonds}"
+                            appStr("Buy", "खरीदें") + " 🪙${preview.priceDiamonds}"
                         },
                         color = colors.accentPink,
                         fontWeight = FontWeight.Bold
@@ -3673,9 +3673,9 @@ private fun WallpaperOptionCard(
                     if (priceDiamonds > 0) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.Diamond,
+                            imageVector = Icons.Rounded.MonetizationOn,
                             contentDescription = null,
-                            tint = AuraCyan,
+                            tint = Color(0xFFF59E0B),
                             modifier = Modifier.size(10.dp)
                         )
                         Text(

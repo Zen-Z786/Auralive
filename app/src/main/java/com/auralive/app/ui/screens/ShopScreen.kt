@@ -29,7 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Backpack
-import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -178,14 +178,14 @@ fun ShopScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Diamond,
-                                contentDescription = "Diamonds",
-                                tint = AuraCyan,
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = "Coins",
+                                tint = Color(0xFFF59E0B),
                                 modifier = Modifier.size(15.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = profile.diamonds.toString(),
+                                text = profile.coins.toString(),
                                 color = colors.textPrimary,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold
@@ -295,14 +295,14 @@ fun ShopScreen(
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
+                                    imageVector = Icons.Rounded.MonetizationOn,
                                     contentDescription = null,
-                                    tint = AuraCyan,
+                                    tint = Color(0xFFF59E0B),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "${frame.priceDiamonds} Diamonds",
+                                    text = "${frame.priceDiamonds} Coins",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary,
                                     fontWeight = FontWeight.SemiBold
@@ -384,14 +384,14 @@ fun ShopScreen(
 
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
+                                    imageVector = Icons.Rounded.MonetizationOn,
                                     contentDescription = null,
-                                    tint = AuraCyan,
+                                    tint = Color(0xFFF59E0B),
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "${item.priceDiamonds} Diamonds",
+                                    text = "${item.priceDiamonds} Coins",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = colors.textSecondary,
                                     fontWeight = FontWeight.SemiBold
@@ -457,8 +457,8 @@ fun ShopScreen(
             text = {
                 Text(
                     appStr(
-                        "Buy ${selected.name} for ${selected.priceDiamonds} Diamonds and add to Backpack?",
-                        "${selected.name} (${selected.priceDiamonds} डायमंड) खरीदकर बैकपैक में रखें?"
+                        "Buy ${selected.name} for ${selected.priceDiamonds} Coins and add to Backpack?",
+                        "${selected.name} (${selected.priceDiamonds} कॉइन) खरीदकर बैकपैक में रखें?"
                     )
                 )
             },
@@ -466,12 +466,12 @@ fun ShopScreen(
                 TextButton(
                     onClick = {
                         pendingItem = null
-                        if (profile.diamonds < selected.priceDiamonds) {
+                        if (profile.coins < selected.priceDiamonds.toLong()) {
                             Toast.makeText(
                                 context,
                                 runtimeStr(
-                                    "Not enough Diamonds. Recharge from Wallet.",
-                                    "डायमंड कम हैं, वॉलेट से लें"
+                                    "Not enough Coins. Recharge from Wallet.",
+                                    "कॉइन कम हैं, वॉलेट से लें"
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()
@@ -517,8 +517,8 @@ fun ShopScreen(
             text = {
                 Text(
                     appStr(
-                        "Buy ${selectedFrame.name} for ${selectedFrame.priceDiamonds} Diamonds and add to Backpack?",
-                        "${selectedFrame.name} (${selectedFrame.priceDiamonds} डायमंड) खरीदकर बैकपैक में रखें?"
+                        "Buy ${selectedFrame.name} for ${selectedFrame.priceDiamonds} Coins and add to Backpack?",
+                        "${selectedFrame.name} (${selectedFrame.priceDiamonds} कॉइन) खरीदकर बैकपैक में रखें?"
                     )
                 )
             },
@@ -526,12 +526,12 @@ fun ShopScreen(
                 TextButton(
                     onClick = {
                         pendingFrame = null
-                        if (profile.diamonds < selectedFrame.priceDiamonds) {
+                        if (profile.coins < selectedFrame.priceDiamonds.toLong()) {
                             Toast.makeText(
                                 context,
                                 runtimeStr(
-                                    "Not enough Diamonds. Recharge from Wallet.",
-                                    "डायमंड कम हैं, वॉलेट से लें"
+                                    "Not enough Coins. Recharge from Wallet.",
+                                    "कॉइन कम हैं, वॉलेट से लें"
                                 ),
                                 Toast.LENGTH_SHORT
                             ).show()

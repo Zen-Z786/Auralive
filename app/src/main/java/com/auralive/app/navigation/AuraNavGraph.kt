@@ -2921,8 +2921,8 @@ fun AuraNavGraph(
                                 Toast.makeText(
                                     context,
                                     runtimeStr(
-                                        "Diamonds added on this phone, but cloud save failed.",
-                                        "डायमंड इस फोन पर जुड़े, लेकिन क्लाउड सेव नहीं हुआ।"
+                                        "Coins added on this phone, but cloud save failed.",
+                                        "कॉइन इस फोन पर जुड़े, लेकिन क्लाउड सेव नहीं हुआ।"
                                     ),
                                     Toast.LENGTH_SHORT
                                 ).show()
@@ -2978,8 +2978,8 @@ fun AuraNavGraph(
                                 Toast.makeText(
                                     context,
                                     runtimeStr(
-                                        "Claimed +$bonusDiamonds Daily Noble Diamonds!",
-                                        "रोज़ के +$bonusDiamonds नॉबल डायमंड मिल गए!"
+                                        "Claimed +$bonusDiamonds Daily Noble Coins!",
+                                        "रोज़ के +$bonusDiamonds नॉबल कॉइन मिल गए!"
                                     ),
                                     Toast.LENGTH_SHORT
                                 ).show()
@@ -3534,13 +3534,13 @@ fun AuraNavGraph(
                         roomController.consumeEntryEvent(eventId)
                     },
                     ownedWallpaperIds = backpackItemIds,
-                    myDiamonds = currentProfile.diamonds,
+                    myDiamonds = currentProfile.coins.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                     onBuyWallpaper = { wp ->
                         val price = wp.priceDiamonds.coerceAtLeast(0)
-                        if (currentProfile.diamonds < price) {
+                        if (currentProfile.coins < price.toLong()) {
                             Toast.makeText(
                                 context,
-                                runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                runtimeStr("Not enough Coins", "कॉइन कम हैं"),
                                 Toast.LENGTH_SHORT
                             ).show()
                         } else {
@@ -3552,7 +3552,7 @@ fun AuraNavGraph(
                                 if (!paid) {
                                     Toast.makeText(
                                         context,
-                                        runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                        runtimeStr("Not enough Coins", "कॉइन कम हैं"),
                                         Toast.LENGTH_SHORT
                                     ).show()
                                 } else {
@@ -3744,7 +3744,7 @@ fun AuraNavGraph(
                                 settleActiveComboNow(combo)
                                 Toast.makeText(
                                     context,
-                                    runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                                    runtimeStr("Not enough Coins", "कॉइन कम हैं"),
                                     Toast.LENGTH_SHORT
                                 ).show()
                                 showGiftLowDiamondDialog = true
@@ -5027,7 +5027,7 @@ fun AuraNavGraph(
                     if (!paid) {
                         Toast.makeText(
                             context,
-                            runtimeStr("Not enough Diamonds", "डायमंड कम हैं"),
+                            runtimeStr("Not enough Coins", "कॉइन कम हैं"),
                             Toast.LENGTH_SHORT
                         ).show()
                         showGiftLowDiamondDialog = true
@@ -5146,13 +5146,13 @@ fun AuraNavGraph(
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
             title = {
-                Text(appStr("Not Enough Diamonds", "डायमंड कम हैं"), fontWeight = FontWeight.Bold)
+                Text(appStr("Not Enough Coins", "कॉइन कम हैं"), fontWeight = FontWeight.Bold)
             },
             text = {
                 Text(
                     appStr(
-                        "You don't have enough Diamonds in your Wallet for this gift. Recharge Diamonds in your Wallet now!",
-                        "इस गिफ्ट के लिए आपके वॉलेट में पर्याप्त डायमंड नहीं हैं। अभी वॉलेट से डायमंड रिचार्ज करें!"
+                        "You don't have enough Coins in your Wallet for this gift. Recharge Coins in your Wallet now!",
+                        "इस गिफ्ट के लिए आपके वॉलेट में पर्याप्त कॉइन नहीं हैं। अभी वॉलेट से कॉइन रिचार्ज करें!"
                     )
                 )
             },

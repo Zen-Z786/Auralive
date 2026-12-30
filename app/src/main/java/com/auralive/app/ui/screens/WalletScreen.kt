@@ -31,8 +31,8 @@ import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -85,7 +85,7 @@ fun WalletScreen(
     onRechargePack: (RechargePack) -> Unit
 ) {
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Diamonds, 1 = Details
+    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Coins, 1 = Details
     var selectedPack by remember {
         mutableStateOf(ProfileStoreData.rechargePacks.first())
     }
@@ -136,7 +136,7 @@ fun WalletScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Diamond Balance Pill
+                // Coin Balance Pill
                 Surface(
                     modifier = Modifier
                         .weight(1f)
@@ -156,12 +156,12 @@ fun WalletScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Diamond Details >",
+                                text = "Coin Details >",
                                 color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 10.sp
                             )
                             Text(
-                                text = "💎 ${fmtWalletNum(profile.diamonds.toLong())}",
+                                text = "🪙 ${fmtWalletNum(profile.coins)}",
                                 color = Color.White,
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp,
@@ -242,7 +242,7 @@ fun WalletScreen(
                             fontSize = 15.sp
                         )
                         Text(
-                            text = "Every Diamond recharged gives 1 Noble Point to unlock VIP1–VIP7!",
+                            text = "Every Coin recharged gives 1 Noble Point to unlock VIP1–VIP7!",
                             color = Color.White.copy(alpha = 0.85f),
                             fontSize = 11.sp,
                             maxLines = 2
@@ -267,7 +267,7 @@ fun WalletScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Recharge Diamonds",
+                    text = "Recharge Coins",
                     color = if (selectedTab == 0) Color(0xFF111827) else Color(0xFF6B7280),
                     fontWeight = if (selectedTab == 0) FontWeight.ExtraBold else FontWeight.Medium,
                     fontSize = 15.sp
@@ -405,9 +405,9 @@ fun WalletScreen(
                                             }
                                             repeat(gemCount) { idx ->
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Diamond,
+                                                    imageVector = Icons.Rounded.MonetizationOn,
                                                     contentDescription = null,
-                                                    tint = if (idx % 2 == 0) Color(0xFF06B6D4) else Color(0xFFF59E0B),
+                                                    tint = if (idx % 2 == 0) Color(0xFFF59E0B) else Color(0xFFD97706),
                                                     modifier = Modifier.size(if (gemCount == 1) 28.dp else 22.dp)
                                                 )
                                             }
@@ -464,15 +464,15 @@ fun WalletScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Diamond,
+                                    imageVector = Icons.Rounded.MonetizationOn,
                                     contentDescription = null,
-                                    tint = Color(0xFF06B6D4),
-                                    modifier = Modifier.size(16.dp)
+                                    tint = Color(0xFFF59E0B),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = fmtWalletNum(profile.diamonds.toLong()),
+                                text = fmtWalletNum(profile.coins),
                                 color = Color(0xFF78350F),
                                 fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -557,7 +557,7 @@ fun WalletScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (isPositive) "+${fmtWalletNum(tx.amountDelta.toLong())} 💎" else "${fmtWalletNum(tx.amountDelta.toLong())} 💎",
+                                        text = if (isPositive) "+${fmtWalletNum(tx.amountDelta.toLong())} 🪙" else "${fmtWalletNum(tx.amountDelta.toLong())} 🪙",
                                         color = if (isPositive) Color(0xFF16A34A) else Color(0xFFDC2626),
                                         fontWeight = FontWeight.ExtraBold,
                                         fontSize = 14.sp
@@ -583,7 +583,7 @@ fun WalletScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Recharge ${fmtWalletNum(confirmPack.diamonds.toLong())} Diamonds for ${confirmPack.priceLabel}?")
+                    Text("Recharge ${fmtWalletNum(confirmPack.diamonds.toLong())} Coins for ${confirmPack.priceLabel}?")
                     Text(
                         text = "+${fmtWalletNum(confirmPack.diamonds.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND)} Noble Points will also be added toward VIP!",
                         color = WalletGold,
@@ -600,8 +600,8 @@ fun WalletScreen(
                         Toast.makeText(
                             context,
                             runtimeStr(
-                                "${fmtWalletNum(confirmPack.diamonds.toLong())} Diamonds added!",
-                                "${fmtWalletNum(confirmPack.diamonds.toLong())} डायमंड जुड़ गए!"
+                                "${fmtWalletNum(confirmPack.diamonds.toLong())} Coins added!",
+                                "${fmtWalletNum(confirmPack.diamonds.toLong())} कॉइन जुड़ गए!"
                             ),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -627,7 +627,7 @@ fun WalletScreen(
             title = { Text("Recharge & Noble Points", fontWeight = FontWeight.ExtraBold) },
             text = {
                 Text(
-                    "Each Diamond recharged adds 1 Noble Point automatically. Crossing VIP thresholds (165,000 for VIP1 up to 12,000,000 for VIP7) unlocks Noble perks & frames immediately!",
+                    "Each Coin recharged adds 1 Noble Point automatically. Crossing VIP thresholds (165,000 for VIP1 up to 12,000,000 for VIP7) unlocks Noble perks & frames immediately!",
                     fontSize = 13.sp
                 )
             },

@@ -48,8 +48,8 @@ data class UserProfile(
     val coverUrl: String = "",
     val level: Int = 1,
     val wealthXp: Int = 0,
-    val coins: Long = 0L,
-    val diamonds: Int = 100,
+    val coins: Long = 100L,
+    val diamonds: Int = 0,
     val isBanned: Boolean = false,
     val vipLevel: Int = 0,
     val ownedVipLevels: Set<Int> = emptySet(),
@@ -325,8 +325,8 @@ class UserPreferences(private val context: Context) {
             coverUrl = prefs[Keys.COVER_URL] ?: "",
             level = prefs[Keys.LEVEL] ?: 1,
             wealthXp = prefs[Keys.WEALTH_XP] ?: 0,
-            coins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L,
-            diamonds = prefs[Keys.DIAMONDS] ?: 100,
+            coins = prefs[Keys.COINS]?.toLongOrNull() ?: 100L,
+            diamonds = prefs[Keys.DIAMONDS] ?: 0,
             isBanned = prefs[Keys.IS_BANNED] ?: false,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
             ownedVipLevels = ownedVips,
@@ -364,9 +364,9 @@ class UserPreferences(private val context: Context) {
     suspend fun rechargeDiamonds(amount: Int, packLabel: String): RechargeOutcome {
         var outcome = RechargeOutcome(0, 0, 1, 0L, 0, 0, emptySet())
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            val nextDiamonds = currentDiamonds + amount
-            prefs[Keys.DIAMONDS] = nextDiamonds
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            val nextCoins = currentCoins + amount.toLong()
+            prefs[Keys.COINS] = nextCoins.toString()
             val currentXp = prefs[Keys.WEALTH_XP] ?: 0
             val newXp = currentXp + amount
             val newLevel = computeLevelForXp(newXp)
@@ -408,7 +408,7 @@ class UserPreferences(private val context: Context) {
                 amountDelta = amount
             )
             outcome = RechargeOutcome(
-                newDiamonds = nextDiamonds,
+                newDiamonds = nextCoins.toInt().coerceAtLeast(0),
                 newWealthXp = newXp,
                 newLevel = newLevel,
                 newNoblePoints = nextNoble,
@@ -433,9 +433,10 @@ class UserPreferences(private val context: Context) {
         var newBalance = 0
         context.auraDataStore.edit { prefs ->
             if (prefs[Keys.VIP_LAST_DAILY_BONUS_DAY] == dayKey) return@edit
-            val cur = prefs[Keys.DIAMONDS] ?: 100
-            newBalance = cur + bonusDiamonds
-            prefs[Keys.DIAMONDS] = newBalance
+            val cur = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            val next = cur + bonusDiamonds.toLong()
+            newBalance = next.toInt().coerceAtLeast(0)
+            prefs[Keys.COINS] = next.toString()
             prefs[Keys.VIP_LAST_DAILY_BONUS_DAY] = dayKey
             appendWalletTransaction(
                 prefs = prefs,
@@ -450,9 +451,9 @@ class UserPreferences(private val context: Context) {
     suspend fun purchaseVip(vipTier: VipTier): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            if (currentDiamonds >= vipTier.priceDiamonds) {
-                prefs[Keys.DIAMONDS] = currentDiamonds - vipTier.priceDiamonds
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentCoins >= vipTier.priceDiamonds.toLong()) {
+                prefs[Keys.COINS] = (currentCoins - vipTier.priceDiamonds.toLong()).toString()
                 val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
                 owned.add(vipTier.level.toString())
                 prefs[Keys.OWNED_VIP_LEVELS] = owned
@@ -479,9 +480,9 @@ class UserPreferences(private val context: Context) {
         if (totalCost < 0) return false
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            if (currentDiamonds >= totalCost) {
-                prefs[Keys.DIAMONDS] = currentDiamonds - totalCost
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentCoins >= totalCost.toLong()) {
+                prefs[Keys.COINS] = (currentCoins - totalCost.toLong()).toString()
                 val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + totalCost
                 prefs[Keys.WEALTH_XP] = newXp
                 prefs[Keys.LEVEL] = computeLevelForXp(newXp)
@@ -523,9 +524,9 @@ class UserPreferences(private val context: Context) {
         if (unitCost < 0) return false
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            if (currentDiamonds >= unitCost) {
-                prefs[Keys.DIAMONDS] = currentDiamonds - unitCost
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentCoins >= unitCost.toLong()) {
+                prefs[Keys.COINS] = (currentCoins - unitCost.toLong()).toString()
                 val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + unitCost
                 prefs[Keys.WEALTH_XP] = newXp
                 val newLevel = computeLevelForXp(newXp)
@@ -601,8 +602,8 @@ class UserPreferences(private val context: Context) {
             val existing = list[idx]
             val refund = unitCost.toLong().coerceAtMost(existing.totalDiamonds).toInt()
             if (refund <= 0) return@edit
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 0
-            prefs[Keys.DIAMONDS] = currentDiamonds + refund
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            prefs[Keys.COINS] = (currentCoins + refund.toLong()).toString()
             val nextXp = ((prefs[Keys.WEALTH_XP] ?: 0) - refund).coerceAtLeast(0)
             prefs[Keys.WEALTH_XP] = nextXp
             prefs[Keys.LEVEL] = computeLevelForXp(nextXp)
@@ -653,9 +654,9 @@ class UserPreferences(private val context: Context) {
     suspend fun purchaseFrameItem(frame: FrameItem): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            if (currentDiamonds >= frame.priceDiamonds) {
-                prefs[Keys.DIAMONDS] = currentDiamonds - frame.priceDiamonds
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentCoins >= frame.priceDiamonds.toLong()) {
+                prefs[Keys.COINS] = (currentCoins - frame.priceDiamonds.toLong()).toString()
                 val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
                 owned.add(frame.id)
                 prefs[Keys.BACKPACK_ITEM_IDS] = owned
@@ -676,9 +677,9 @@ class UserPreferences(private val context: Context) {
     suspend fun purchaseShopItem(item: ShopItem): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentDiamonds = prefs[Keys.DIAMONDS] ?: 100
-            if (currentDiamonds >= item.priceDiamonds) {
-                prefs[Keys.DIAMONDS] = currentDiamonds - item.priceDiamonds
+            val currentCoins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentCoins >= item.priceDiamonds.toLong()) {
+                prefs[Keys.COINS] = (currentCoins - item.priceDiamonds.toLong()).toString()
                 val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
                 owned.add(item.id)
                 prefs[Keys.BACKPACK_ITEM_IDS] = owned
@@ -1070,8 +1071,8 @@ class UserPreferences(private val context: Context) {
 
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 1
             if (prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP] = 0
-            if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 100
-            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = "0"
+            if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 0
+            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = "100"
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0
@@ -1127,11 +1128,10 @@ class UserPreferences(private val context: Context) {
             if (bio.isNotBlank()) prefs[Keys.BIO] = bio
             val pendingSpend = decodePendingSettlements(prefs[Keys.PENDING_GIFT_SETTLEMENTS_JSON] ?: "[]")
                 .sumOf { it.totalDiamonds }
-                .toInt()
-                .coerceAtLeast(0)
-            prefs[Keys.COINS] = coins.toString()
-            prefs[Keys.DIAMONDS] = (diamonds - pendingSpend).coerceAtLeast(0)
-            val effectiveXp = (wealthXp + pendingSpend).coerceAtLeast(0)
+                .coerceAtLeast(0L)
+            prefs[Keys.COINS] = (coins - pendingSpend).coerceAtLeast(0L).toString()
+            prefs[Keys.DIAMONDS] = diamonds
+            val effectiveXp = (wealthXp + pendingSpend.toInt()).coerceAtLeast(0)
             prefs[Keys.LEVEL] = computeLevelForXp(effectiveXp).coerceAtLeast(level.coerceAtLeast(1))
             prefs[Keys.WEALTH_XP] = effectiveXp
             prefs[Keys.IS_BANNED] = isBanned
@@ -1361,8 +1361,8 @@ class UserPreferences(private val context: Context) {
     ): Boolean {
         var success = false
         context.auraDataStore.edit { prefs ->
-            val currentBalance = prefs[Keys.DIAMONDS] ?: 100
-            if (currentBalance < gift.diamondsCost) {
+            val currentBalance = prefs[Keys.COINS]?.toLongOrNull() ?: 0L
+            if (currentBalance < gift.diamondsCost.toLong()) {
                 success = false
                 return@edit
             }
@@ -1370,7 +1370,7 @@ class UserPreferences(private val context: Context) {
                 ?: emptyList()
             val targetPost = current.firstOrNull { it.id == momentId } ?: return@edit
 
-            prefs[Keys.DIAMONDS] = currentBalance - gift.diamondsCost
+            prefs[Keys.COINS] = (currentBalance - gift.diamondsCost.toLong()).toString()
             val newXp = (prefs[Keys.WEALTH_XP] ?: 0) + gift.diamondsCost
             prefs[Keys.WEALTH_XP] = newXp
             prefs[Keys.LEVEL] = computeLevelForXp(newXp)
