@@ -492,5 +492,66 @@ service cloud.firestore {
       allow update: if isSignedIn();
       allow delete: if isSignedIn() && resource.data.authorGoogleUid == request.auth.uid;
     }
+
+    // Admin Panel Managed Collections (written via aura-admin Service Account):
+
+    match /banners/{bannerId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /notices/{noticeId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /shopItems/{itemId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /sellers/{sellerUid} {
+      allow read: if isSignedIn();
+      allow write: if false;
+
+      match /history/{entryId} {
+        allow read: if isSignedIn() && (
+          sellerUid == request.auth.uid
+          || (userDocExists() && string(myUserData().uid) == sellerUid)
+        );
+        allow write: if false;
+      }
+    }
+
+    match /coinHistory/{entryId} {
+      allow read: if isSignedIn() && (
+        resource.data.authUid == request.auth.uid
+        || (userDocExists() && string(resource.data.uid) == string(myUserData().uid))
+      );
+      allow write: if false;
+    }
+
+    match /salaryRequests/{requestId} {
+      allow read: if isSignedIn() && (
+        resource.data.authUid == request.auth.uid
+        || (userDocExists() && string(resource.data.uid) == string(myUserData().uid))
+      );
+      allow create: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.authUid == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.diamonds is int
+        && request.resource.data.diamonds > 0;
+      allow update, delete: if false;
+    }
+
+    match /reports/{reportId} {
+      allow read: if isSignedIn() && resource.data.reporterAuthUid == request.auth.uid;
+      allow create: if isSignedIn()
+        && isNotBanned()
+        && request.resource.data.reporterAuthUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update, delete: if false;
+    }
   }
 }
