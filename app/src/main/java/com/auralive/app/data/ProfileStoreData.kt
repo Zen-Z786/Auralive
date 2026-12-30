@@ -572,14 +572,14 @@ object ProfileStoreData {
                     item.animationFormat.equals("mp4", true) ||
                     item.animationFormat.equals("video", true)
                 RoomWallpaper(
-                    key = "admin_${item.id}",
+                    key = "admin_wp_${item.id}",
                     name = item.name,
                     url = cleanUrl,
+                    mediaType = if (isVid) "video" else "image",
                     size = 0L,
-                    isVideo = isVid,
-                    isPaid = item.price > 0,
+                    fileName = item.name,
                     priceDiamonds = item.price.coerceAtLeast(0),
-                    itemId = "admin_wp_${item.id}"
+                    isPaid = item.price > 0
                 )
             }
 

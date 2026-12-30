@@ -1341,12 +1341,9 @@ fun AuraNavGraph(
             rooms = remoteRooms
             remoteRooms.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
                 if (latestRoom.isBlocked) {
-                    closeActiveRoomCompletely()
-                    Toast.makeText(
-                        context,
-                        runtimeStr("This room has been blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक कर दिया गया है"),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    onForcedRoomExit(
+                        runtimeStr("This room has been blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक कर दिया गया है")
+                    )
                 } else {
                     roomController.syncRoomMetadata(latestRoom)
                 }
@@ -1358,13 +1355,10 @@ fun AuraNavGraph(
         }
         val ownUserReg = FirebaseRoomRepository.observeOwnUserLive(context) { liveUser ->
             if (liveUser.isBanned) {
-                closeActiveRoomCompletely()
+                onForcedRoomExit(
+                    runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है")
+                )
                 coroutineScope.launch {
-                    Toast.makeText(
-                        context,
-                        runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है"),
-                        Toast.LENGTH_LONG
-                    ).show()
                     AuthManager.signOut(context)
                     userPreferences.clearSession()
                     navController.navigate(Screen.Login.route) {
