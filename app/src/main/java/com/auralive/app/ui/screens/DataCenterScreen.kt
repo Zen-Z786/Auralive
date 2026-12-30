@@ -2,6 +2,7 @@ package com.auralive.app.ui.screens
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,16 +33,23 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.TrendingUp
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +61,18 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AgencyState
+import com.auralive.app.data.FirebaseRoomRepository
+import com.auralive.app.data.SalaryRequestRecord
+import com.auralive.app.data.SellerHistoryRecord
+import com.auralive.app.data.SellerProfileRecord
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
+import kotlinx.coroutines.launch
+import java.util.Locale
+import kotlin.math.roundToInt
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
@@ -72,7 +88,8 @@ private enum class DataCenterPage(val enTitle: String, val hiTitle: String) {
     JOIN_AGENCY("Join Agency", "एजेंसी जॉइन करें"),
     MY_AGENCY("My Agency", "मेरी एजेंसी"),
     HOST_EARNINGS("Host Earnings", "होस्ट की कमाई"),
-    WITHDRAW("Withdraw", "निकासी")
+    WITHDRAW("Withdraw", "निकासी"),
+    SELLER_PANEL("Seller Panel", "सेलर पैनल")
 }
 
 @Composable
@@ -83,7 +100,22 @@ fun DataCenterScreen(
     onJoinAgency: (name: String, code: String) -> Unit
 ) {
     val colors = AuraTheme.colors
+    val context = LocalContext.current
     var currentPage by remember { mutableStateOf(DataCenterPage.MAIN) }
+    var refreshTick by remember { mutableIntStateOf(0) }
+    var salaryHistory by remember { mutableStateOf<List<SalaryRequestRecord>>(emptyList()) }
+    var sellerProfile by remember { mutableStateOf<SellerProfileRecord?>(null) }
+    var sellerHistory by remember { mutableStateOf<List<SellerHistoryRecord>>(emptyList()) }
+
+    LaunchedEffect(profile.uid, refreshTick) {
+        val cleanUid = profile.uid.trim()
+        salaryHistory = FirebaseRoomRepository.fetchMySalaryRequests(context, cleanUid)
+        if (cleanUid.isNotBlank()) {
+            val (sp, sh) = FirebaseRoomRepository.fetchMySellerProfile(context, cleanUid)
+            sellerProfile = sp
+            sellerHistory = sh
+        }
+    }
 
     BackHandler(enabled = currentPage != DataCenterPage.MAIN) {
         currentPage = DataCenterPage.MAIN
@@ -141,6 +173,7 @@ fun DataCenterScreen(
                         DataCenterMainContent(
                             profile = profile,
                             agencyState = agencyState,
+                            sellerProfile = sellerProfile,
                             onNavigate = { currentPage = it }
                         )
                     }
@@ -160,10 +193,22 @@ fun DataCenterScreen(
                         )
                     }
                     DataCenterPage.HOST_EARNINGS -> {
-                        HostEarningsPage()
+                        HostEarningsPage(profile = profile)
                     }
                     DataCenterPage.WITHDRAW -> {
-                        WithdrawPage()
+                        WithdrawPage(
+                            profile = profile,
+                            agencyState = agencyState,
+                            salaryHistory = salaryHistory,
+                            onSubmitted = { refreshTick++ }
+                        )
+                    }
+                    DataCenterPage.SELLER_PANEL -> {
+                        SellerPanelPage(
+                            sellerProfile = sellerProfile,
+                            sellerHistory = sellerHistory,
+                            onSoldSuccess = { refreshTick++ }
+                        )
                     }
                 }
             }
@@ -175,6 +220,7 @@ fun DataCenterScreen(
 private fun DataCenterMainContent(
     profile: UserProfile,
     agencyState: AgencyState,
+    sellerProfile: SellerProfileRecord?,
     onNavigate: (DataCenterPage) -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -226,7 +272,7 @@ private fun DataCenterMainContent(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "0 Diamonds",
+                    text = "${profile.diamonds} Diamonds",
                     color = colors.onGradient,
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.ExtraBold
@@ -283,6 +329,19 @@ private fun DataCenterMainContent(
             tint = AuraOrange,
             onClick = { onNavigate(DataCenterPage.WITHDRAW) }
         )
+        if (sellerProfile != null) {
+            DataCenterMenuRow(
+                icon = Icons.Rounded.Storefront,
+                title = appStr("Seller / Agency Panel", "सेलर / एजेंसी पैनल"),
+                subtitle = if (sellerProfile.isBlocked) {
+                    appStr("Account Blocked • Balance: ${sellerProfile.coinBalance} Coins", "ब्लॉक है • बैलेंस: ${sellerProfile.coinBalance} कॉइन")
+                } else {
+                    appStr("Balance: ${sellerProfile.coinBalance} Coins • Sell Coins", "बैलेंस: ${sellerProfile.coinBalance} कॉइन • कॉइन बेचें")
+                },
+                tint = Color(0xFFF59E0B),
+                onClick = { onNavigate(DataCenterPage.SELLER_PANEL) }
+            )
+        }
     }
 }
 
@@ -452,7 +511,7 @@ private fun MyAgencyPage(
 }
 
 @Composable
-private fun HostEarningsPage() {
+private fun HostEarningsPage(profile: UserProfile) {
     val colors = AuraTheme.colors
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Text(
@@ -465,23 +524,26 @@ private fun HostEarningsPage() {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatSmallBox(appStr("Today", "आज की कमाई"), "0 💎", Modifier.weight(1f))
-            StatSmallBox(appStr("This Month", "इस महीने"), "0 💎", Modifier.weight(1f))
+            StatSmallBox(appStr("Diamonds", "डायमंड"), "${profile.diamonds} 💎", Modifier.weight(1f))
+            StatSmallBox(appStr("Coins", "कॉइन"), "${profile.coins} 🪙", Modifier.weight(1f))
         }
         Spacer(modifier = Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatSmallBox(appStr("Live Time", "लाइव समय"), "0 min", Modifier.weight(1f))
-            StatSmallBox(appStr("Gifts Received", "गिफ्ट मिले"), "0", Modifier.weight(1f))
+            StatSmallBox(appStr("Wealth XP", "वेल्थ XP"), "${profile.wealthXp}", Modifier.weight(1f))
+            StatSmallBox(appStr("Level", "लेवल"), "Lv.${profile.level}", Modifier.weight(1f))
         }
     }
 
-    GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(22.dp)) {
+    GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(20.dp)) {
         Text(
-            text = appStr("No earnings records yet", "अभी कोई कमाई रिकॉर्ड नहीं है"),
-            style = MaterialTheme.typography.bodyLarge,
+            text = appStr(
+                "Tap Withdraw to request salary payout from your Diamonds.",
+                "अपने डायमंड से सैलरी निकालने के लिए निकासी (Withdraw) पर जाएं।"
+            ),
+            style = MaterialTheme.typography.bodyMedium,
             color = colors.textSecondary,
             modifier = Modifier.fillMaxWidth(),
             textAlign = TextAlign.Center
@@ -490,11 +552,23 @@ private fun HostEarningsPage() {
 }
 
 @Composable
-private fun WithdrawPage() {
+private fun WithdrawPage(
+    profile: UserProfile,
+    agencyState: AgencyState,
+    salaryHistory: List<SalaryRequestRecord>,
+    onSubmitted: () -> Unit
+) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
-    var upiId by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    var gmail by remember { mutableStateOf("") }
+    var mobile by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+
+    val availableInr = ((profile.diamonds / 100.0) * 100.0).roundToInt() / 100.0
+    val requestedDiamonds = amountText.toIntOrNull() ?: 0
+    val previewInr = ((requestedDiamonds / 100.0) * 100.0).roundToInt() / 100.0
 
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -512,7 +586,7 @@ private fun WithdrawPage() {
                     color = colors.textSecondary
                 )
                 Text(
-                    text = "0 Diamonds (₹0.00)",
+                    text = String.format(Locale.ENGLISH, "%d Diamonds (₹%.2f)", profile.diamonds, availableInr),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
@@ -521,42 +595,453 @@ private fun WithdrawPage() {
         }
         Spacer(modifier = Modifier.height(16.dp))
         AuraInputField(
-            value = upiId,
-            onValueChange = { upiId = it },
-            label = appStr("UPI ID / Bank Account", "UPI ID / बैंक खाता"),
-            placeholder = "name@upi"
+            value = gmail,
+            onValueChange = { gmail = it },
+            label = appStr("Gmail ID", "जीमेल ID"),
+            placeholder = "example@gmail.com"
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = mobile,
+            onValueChange = { mobile = it.filter { c -> c.isDigit() || c == '+' }.take(15) },
+            label = appStr("Mobile Number", "मोबाइल नंबर"),
+            placeholder = "+91 9876543210"
         )
         Spacer(modifier = Modifier.height(12.dp))
         AuraInputField(
             value = amountText,
             onValueChange = { amountText = it.filter { c -> c.isDigit() } },
-            label = appStr("Diamonds", "डायमंड"),
+            label = appStr("Diamonds (Min 500)", "डायमंड (न्यूनतम 500)"),
             placeholder = appStr("Minimum 500 Diamonds", "न्यूनतम 500 डायमंड")
         )
+        if (requestedDiamonds > 0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = String.format(
+                    Locale.ENGLISH,
+                    appStr("Estimated Salary: ₹%.2f", "अनुमानित सैलरी: ₹%.2f"),
+                    previewInr
+                ),
+                style = MaterialTheme.typography.labelMedium,
+                color = AuraCyan,
+                fontWeight = FontWeight.Bold
+            )
+        }
         Spacer(modifier = Modifier.height(16.dp))
         AuraGradientButton(
-            text = appStr("Submit Withdraw Request", "निकासी अनुरोध भेजें"),
+            text = if (isSubmitting) {
+                appStr("Submitting...", "भेजा जा रहा है...")
+            } else {
+                appStr("Submit Salary Request", "सैलरी अनुरोध भेजें")
+            },
             onClick = {
-                Toast.makeText(
-                    context,
-                    runtimeStr(
-                        "You need at least 500 earned Diamonds to withdraw",
-                        "कम से कम 500 डायमंड कमाई होने पर ही निकासी कर सकते हैं"
-                    ),
-                    Toast.LENGTH_SHORT
-                ).show()
+                if (isSubmitting) return@AuraGradientButton
+                val cleanGmail = gmail.trim()
+                val digitsOnly = mobile.filter { it.isDigit() }
+                when {
+                    !cleanGmail.contains("@") || !cleanGmail.contains(".") -> {
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Enter a valid Gmail ID", "सही जीमेल ID डालें"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    digitsOnly.length < 10 -> {
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Enter a valid 10-digit mobile number", "सही 10 अंकों का मोबाइल नंबर डालें"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    requestedDiamonds < 500 -> {
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Minimum 500 Diamonds required", "कम से कम 500 डायमंड जरूरी हैं"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    requestedDiamonds > profile.diamonds -> {
+                        Toast.makeText(
+                            context,
+                            runtimeStr("Not enough Diamonds", "इतने डायमंड उपलब्ध नहीं हैं"),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    else -> {
+                        isSubmitting = true
+                        scope.launch {
+                            val res = FirebaseRoomRepository.submitSalaryRequest(
+                                context = context,
+                                uid = profile.uid.ifBlank { "1001" },
+                                name = profile.name,
+                                avatarUrl = profile.avatarUrl,
+                                gmail = cleanGmail,
+                                mobile = mobile.trim(),
+                                diamonds = requestedDiamonds,
+                                agencyName = agencyState.joinedAgencyName,
+                                agencyUid = agencyState.joinedAgencyCode
+                            )
+                            isSubmitting = false
+                            res.onSuccess { inr ->
+                                gmail = ""
+                                mobile = ""
+                                amountText = ""
+                                onSubmitted()
+                                Toast.makeText(
+                                    context,
+                                    String.format(
+                                        Locale.ENGLISH,
+                                        runtimeStr(
+                                            "Salary request submitted (₹%.2f)!",
+                                            "सैलरी अनुरोध भेजा गया (₹%.2f)!"
+                                        ),
+                                        inr
+                                    ),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.localizedMessage ?: "Failed to submit salary request",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
             }
         )
     }
 
-    GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(20.dp)) {
-        Text(
-            text = appStr("No withdraw history yet", "अभी कोई निकासी इतिहास नहीं है"),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textSecondary,
+    if (salaryHistory.isEmpty()) {
+        GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(20.dp)) {
+            Text(
+                text = appStr("No withdraw history yet", "अभी कोई निकासी इतिहास नहीं है"),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
+    } else {
+        GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
+            Text(
+                text = appStr("Salary Request History", "सैलरी अनुरोध इतिहास"),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.textPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                salaryHistory.forEach { rec ->
+                    val statusColor = when (rec.status) {
+                        "approved" -> Color(0xFF22C55E)
+                        "rejected" -> colors.error
+                        else -> Color(0xFFF59E0B)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.statContainerBackground, RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = String.format(
+                                    Locale.ENGLISH,
+                                    "%d Diamonds (₹%.2f)",
+                                    rec.diamonds,
+                                    rec.rupeesAmount
+                                ),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "${rec.requestedAt.ifBlank { "--" }} • ${rec.gmail}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                            if (rec.note.isNotBlank()) {
+                                Text(
+                                    text = rec.note,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = statusColor
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = statusColor.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = rec.status.uppercase(Locale.ENGLISH),
+                                color = statusColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SellerPanelPage(
+    sellerProfile: SellerProfileRecord?,
+    sellerHistory: List<SellerHistoryRecord>,
+    onSoldSuccess: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var buyerUid by remember { mutableStateOf("") }
+    var coinAmountText by remember { mutableStateOf("") }
+    var noteText by remember { mutableStateOf("") }
+    var confirmSend by remember { mutableStateOf(false) }
+    var isSending by remember { mutableStateOf(false) }
+
+    if (sellerProfile == null) {
+        GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(20.dp)) {
+            Text(
+                text = appStr(
+                    "You are not registered as a Seller / Agency.",
+                    "आप सेलर / एजेंसी के रूप में पंजीकृत नहीं हैं।"
+                ),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.textSecondary,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        }
+        return
+    }
+
+    GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = if (sellerProfile.sellerType.equals("agency", true)) "Agency" else "Coin Seller",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFF59E0B),
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "${sellerProfile.coinBalance} Coins",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = if (sellerProfile.isBlocked) colors.error.copy(alpha = 0.16f) else Color(0xFF22C55E).copy(alpha = 0.16f)
+            ) {
+                Text(
+                    text = if (sellerProfile.isBlocked) "BLOCKED" else "ACTIVE",
+                    color = if (sellerProfile.isBlocked) colors.error else Color(0xFF22C55E),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            StatSmallBox(appStr("Total Sold", "कुल बेचे"), "${sellerProfile.totalSold}", Modifier.weight(1f))
+            StatSmallBox(appStr("From Admin", "एडमिन से मिले"), "${sellerProfile.totalReceivedFromAdmin}", Modifier.weight(1f))
+        }
+    }
+
+    GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
+        Text(
+            text = appStr("Sell Coins to User", "यूज़र को कॉइन भेजें"),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary,
+            fontWeight = FontWeight.Bold
         )
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = buyerUid,
+            onValueChange = { buyerUid = it.trim() },
+            label = appStr("Buyer UID", "खरीदार की UID"),
+            placeholder = "1002"
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        AuraInputField(
+            value = coinAmountText,
+            onValueChange = { coinAmountText = it.filter { c -> c.isDigit() } },
+            label = appStr("Coins Amount", "कॉइन की संख्या"),
+            placeholder = "500"
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        AuraInputField(
+            value = noteText,
+            onValueChange = { noteText = it },
+            label = appStr("Note (Optional)", "नोट (वैकल्पिक)"),
+            placeholder = appStr("Recharge note", "रिचार्ज नोट")
+        )
+        Spacer(modifier = Modifier.height(14.dp))
+        AuraGradientButton(
+            text = if (isSending) appStr("Sending...", "भेजा जा रहा है...") else appStr("Send Coins", "कॉइन भेजें"),
+            onClick = {
+                if (sellerProfile.isBlocked) {
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Your seller account is blocked", "आपका सेलर अकाउंट ब्लॉक है"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@AuraGradientButton
+                }
+                val amt = coinAmountText.toLongOrNull() ?: 0L
+                when {
+                    buyerUid.isBlank() -> {
+                        Toast.makeText(context, runtimeStr("Enter Buyer UID", "खरीदार की UID डालें"), Toast.LENGTH_SHORT).show()
+                    }
+                    amt <= 0L -> {
+                        Toast.makeText(context, runtimeStr("Enter valid coins amount", "सही कॉइन संख्या डालें"), Toast.LENGTH_SHORT).show()
+                    }
+                    amt > sellerProfile.coinBalance -> {
+                        Toast.makeText(context, runtimeStr("Insufficient seller coin balance", "सेलर कॉइन बैलेंस कम है"), Toast.LENGTH_SHORT).show()
+                    }
+                    else -> confirmSend = true
+                }
+            }
+        )
+    }
+
+    if (confirmSend) {
+        val amt = coinAmountText.toLongOrNull() ?: 0L
+        AlertDialog(
+            onDismissRequest = { confirmSend = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = { Text(appStr("Confirm Coin Transfer", "कॉइन ट्रांसफर कन्फर्म करें"), fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    appStr(
+                        "Send $amt Coins to UID $buyerUid?",
+                        "क्या आप UID $buyerUid को $amt कॉइन भेजना चाहते हैं?"
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmSend = false
+                        isSending = true
+                        scope.launch {
+                            val res = FirebaseRoomRepository.sellCoinsViaAdminWorker(
+                                buyerUid = buyerUid,
+                                amount = amt,
+                                note = noteText
+                            )
+                            isSending = false
+                            res.onSuccess {
+                                buyerUid = ""
+                                coinAmountText = ""
+                                noteText = ""
+                                onSoldSuccess()
+                                Toast.makeText(
+                                    context,
+                                    runtimeStr("Coins sent successfully!", "कॉइन सफलतापूर्वक भेज दिए गए!"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }.onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    err.localizedMessage ?: "Failed to send coins",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text(appStr("Confirm", "पुष्टि करें"), color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSend = false }) {
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
+        Text(
+            text = appStr("Seller Ledger (UID Only)", "सेलर इतिहास (केवल UID)"),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        if (sellerHistory.isEmpty()) {
+            Text(
+                text = appStr("No seller transactions yet", "अभी कोई सेलर लेनदेन नहीं है"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                sellerHistory.forEach { entry ->
+                    val isOut = entry.sign == "-"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(colors.statContainerBackground, RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (entry.targetUid.isNotBlank()) "UID ${entry.targetUid}" else entry.type,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = entry.createdAt.ifBlank { "--" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                            if (entry.note.isNotBlank()) {
+                                Text(
+                                    text = entry.note,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.textMuted
+                                )
+                            }
+                        }
+                        Text(
+                            text = "${entry.sign}${entry.amount} Coins",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isOut) colors.accentOrange else Color(0xFF22C55E),
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

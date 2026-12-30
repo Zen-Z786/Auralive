@@ -75,6 +75,8 @@ import com.auralive.app.audio.AgoraVoiceEngine
 import com.auralive.app.audio.AuraSignalingManager
 import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
+import com.auralive.app.data.AdminNoticeRecord
+import com.auralive.app.data.BannerItem
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.AppLanguage
@@ -465,6 +467,10 @@ fun AuraNavGraph(
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(savedRooms) }
+    var adminBanners by remember { mutableStateOf<List<BannerItem>>(emptyList()) }
+    var adminNotices by remember { mutableStateOf<List<AdminNoticeRecord>>(emptyList()) }
+    var activePopupNotice by remember { mutableStateOf<AdminNoticeRecord?>(null) }
+    val shownPopupNoticeIds = remember { mutableSetOf<String>() }
     var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
     var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
     var myFamilyDetail by remember { mutableStateOf<FamilyDetail?>(null) }
@@ -1288,6 +1294,42 @@ fun AuraNavGraph(
             val loadedFam = FamilyRepository.fetchMyFamilyDetail(context)
             myFamilyDetail = loadedFam
             userPreferences.syncCachedFamilySummary(loadedFam)
+            // Load Admin Panel shop items, banners, and notices.
+            val adminShop = FirebaseRoomRepository.fetchAdminShopItems(context)
+            if (adminShop.isNotEmpty()) {
+                ProfileStoreData.mergeAdminShopItems(adminShop)
+                RoomGiftCatalog.mergeAdminGifts(adminShop)
+            }
+            val remoteBanners = FirebaseRoomRepository.fetchAdminBanners(context)
+            if (remoteBanners.isNotEmpty()) {
+                adminBanners = remoteBanners.mapIndexed { idx, b ->
+                    BannerItem(
+                        id = 1000 + idx,
+                        title = b.title,
+                        subtitle = "",
+                        badge = "",
+                        gradientColors = listOf(Color(0xFF9333EA), Color(0xFFEC4899)),
+                        imageUrl = b.photoUrl,
+                        clickAction = b.clickAction,
+                        clickValue = b.clickValue
+                    )
+                }
+            }
+            val remoteNotices = FirebaseRoomRepository.fetchAdminNotices(context)
+            val myCountry = fbUser.country.ifBlank { currentProfile.country }.trim()
+            val matchingNotices = remoteNotices.filter { n ->
+                n.showTo.equals("all", true) ||
+                    myCountry.isBlank() ||
+                    n.showTo.equals(myCountry, true)
+            }
+            adminNotices = matchingNotices
+            val firstPopup = matchingNotices.firstOrNull {
+                it.showWhere.equals("popup", true) && !shownPopupNoticeIds.contains(it.id)
+            }
+            if (firstPopup != null) {
+                shownPopupNoticeIds.add(firstPopup.id)
+                activePopupNotice = firstPopup
+            }
         }
     }
 
@@ -1298,11 +1340,64 @@ fun AuraNavGraph(
         val roomsHandle = FirebaseRoomRepository.observeRooms(context, currentProfile.country) { remoteRooms, modMap ->
             rooms = remoteRooms
             remoteRooms.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
-                roomController.syncRoomMetadata(latestRoom)
+                if (latestRoom.isBlocked) {
+                    closeActiveRoomCompletely()
+                    Toast.makeText(
+                        context,
+                        runtimeStr("This room has been blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक कर दिया गया है"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    roomController.syncRoomMetadata(latestRoom)
+                }
             }
             coroutineScope.launch {
                 userPreferences.replaceSavedRooms(remoteRooms)
                 userPreferences.saveRoomModerations(modMap)
+            }
+        }
+        val ownUserReg = FirebaseRoomRepository.observeOwnUserLive(context) { liveUser ->
+            if (liveUser.isBanned) {
+                closeActiveRoomCompletely()
+                coroutineScope.launch {
+                    Toast.makeText(
+                        context,
+                        runtimeStr("Your account has been banned", "आपका अकाउंट बैन कर दिया गया है"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    AuthManager.signOut(context)
+                    userPreferences.clearSession()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+                return@observeOwnUserLive
+            }
+            coroutineScope.launch {
+                userPreferences.applyRemoteFirestoreSnapshot(
+                    uid = liveUser.ownerUid,
+                    country = liveUser.country,
+                    name = liveUser.name,
+                    avatarUrl = liveUser.avatarUrl,
+                    coins = liveUser.coin,
+                    diamonds = liveUser.diamond,
+                    level = liveUser.level,
+                    wealthXp = liveUser.wealthXp.toInt(),
+                    isBanned = false,
+                    myRoomId = liveUser.myRoomId,
+                    equippedFrameId = liveUser.equippedFrameId,
+                    equippedEntryId = liveUser.equippedEntryId,
+                    equippedBubbleId = liveUser.equippedBubbleId,
+                    equippedGiftPattiId = liveUser.equippedGiftPattiId,
+                    username = liveUser.username,
+                    equippedEntryUrl = liveUser.equippedEntryUrl,
+                    equippedEntryType = liveUser.equippedEntryType,
+                    coverUrl = liveUser.coverUrl,
+                    bio = liveUser.bio,
+                    noblePoints = liveUser.noblePoints,
+                    remoteVipLevel = liveUser.grantedVipLevel ?: 0
+                )
+                userPreferences.mergeBackpackItems(liveUser.backpackItemIds)
             }
         }
         val grantsListener = FirebaseRoomRepository.observeUserGrants(context, currentProfile.uid) { grantedIds, specialUid, vipLevel ->
@@ -1323,6 +1418,7 @@ fun AuraNavGraph(
         }
         onDispose {
             FirebaseRoomRepository.removeRoomsObserver(roomsHandle)
+            runCatching { ownUserReg?.remove() }
             FirebaseRoomRepository.removeUserGrantsObserver(context, currentProfile.uid, grantsListener)
             FirebaseRoomRepository.removeLeaderboardObserver(leaderboardListeners)
         }
@@ -1786,6 +1882,14 @@ fun AuraNavGraph(
     }
 
     fun enterRoomInternal(room: LiveRoom) {
+        if (room.isBlocked) {
+            Toast.makeText(
+                context,
+                runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val mod = latestModerationMap[room.id] ?: RoomModerationState()
         if (mod.blockedUsers.any { it.userId == RoomController.LOCAL_USER_ID }) {
             Toast.makeText(
@@ -1816,6 +1920,12 @@ fun AuraNavGraph(
             savedJoinedMembers = mod.joinedMemberIds,
             savedMembers = mod.savedMembers
         )
+        adminNotices
+            .filter { it.showWhere.equals("room_chat", true) }
+            .forEach { n ->
+                val text = if (n.title.isNotBlank()) "📢 ${n.title}: ${n.message}" else "📢 ${n.message}"
+                roomController.appendLocalSystemNotice(text)
+            }
         FloatingRoomBridge.updateSnapshot(
             FloatingRoomSnapshot(
                 roomId = room.id,
@@ -1832,6 +1942,14 @@ fun AuraNavGraph(
     }
 
     fun joinRoomWithChecks(room: LiveRoom) {
+        if (room.isBlocked) {
+            Toast.makeText(
+                context,
+                runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
         val myCountry = currentProfile.country.trim()
         if (myCountry.isNotBlank() && room.country.isNotBlank() &&
             !room.country.equals(myCountry, ignoreCase = true)
@@ -2368,12 +2486,58 @@ fun AuraNavGraph(
             }
 
             composable(Screen.Home.route) {
+                val homeNotices = remember(adminNotices, currentProfile.country) {
+                    val myCountry = currentProfile.country.trim()
+                    adminNotices.filter {
+                        it.showWhere.equals("home", true) &&
+                            (it.showTo.equals("all", true) || myCountry.isBlank() || it.showTo.equals(myCountry, true))
+                    }
+                }
                 HomeScreen(
                     profile = currentProfile,
                     myRoom = findMyRoom(),
                     rooms = rooms,
                     gridState = homeGridState,
                     unreadMessagesCount = unreadChatsCount,
+                    banners = adminBanners,
+                    homeNotices = homeNotices,
+                    onBannerClick = { b ->
+                        val valStr = b.clickValue.trim()
+                        when (b.clickAction.trim().lowercase()) {
+                            "room" -> if (valStr.isNotBlank()) {
+                                val local = rooms.firstOrNull { it.uid == valStr || it.id == valStr }
+                                if (local != null) {
+                                    joinRoomWithChecks(local)
+                                } else {
+                                    coroutineScope.launch {
+                                        val (found, _) = FirebaseRoomRepository.searchRoomInFirestore(
+                                            context = context,
+                                            query = valStr,
+                                            myCountry = currentProfile.country
+                                        )
+                                        if (found != null) {
+                                            joinRoomWithChecks(found)
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                runtimeStr("Room $valStr is not live", "रूम $valStr अभी लाइव नहीं है"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            }
+                            "user" -> if (valStr.isNotBlank()) {
+                                navController.navigate(Screen.UserProfileRoute.createRoute("uid_$valStr"))
+                            }
+                            "url" -> if (valStr.startsWith("http", ignoreCase = true)) {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(valStr)))
+                                }
+                            }
+                            "shop" -> navController.navigate(Screen.Shop.route)
+                        }
+                    },
                     onRefreshRooms = {
                         coroutineScope.launch {
                             val snap = FirebaseRoomRepository.fetchSnapshot(context, currentProfile.uid)
@@ -3679,6 +3843,32 @@ fun AuraNavGraph(
                         val combo = activeGiftCombo ?: return@RoomScreen
                         activeGiftCombo = null
                         settleActiveComboNow(combo)
+                    },
+                    onReportRoom = { rType, rReason ->
+                        val targetRoom = session.room
+                        coroutineScope.launch {
+                            val res = FirebaseRoomRepository.submitAdminReport(
+                                context = context,
+                                reportedUid = targetRoom.ownerUid.ifBlank { targetRoom.uid },
+                                reportedName = targetRoom.hostName.ifBlank { targetRoom.name },
+                                reportedPhotoUrl = targetRoom.photoPath.orEmpty(),
+                                reporterUid = currentProfile.uid.ifBlank { "1001" },
+                                reporterName = currentProfile.name,
+                                type = rType,
+                                reason = rReason,
+                                roomUid = targetRoom.uid,
+                                roomName = targetRoom.name
+                            )
+                            Toast.makeText(
+                                context,
+                                if (res.isSuccess) {
+                                    runtimeStr("Report submitted to Admin", "रिपोर्ट एडमिन को भेज दी गई है")
+                                } else {
+                                    runtimeStr("Failed to submit report", "रिपोर्ट भेजने में समस्या हुई")
+                                },
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 )
             }
@@ -4266,6 +4456,31 @@ fun AuraNavGraph(
             onMentionUser = {
                 pendingRoomMentionName = freshTarget.username.ifBlank {
                     FirebaseRoomRepository.deriveUsername("", "", freshTarget.uid)
+                }
+            },
+            onReportUser = { rType, rReason ->
+                coroutineScope.launch {
+                    val res = FirebaseRoomRepository.submitAdminReport(
+                        context = context,
+                        reportedUid = freshTarget.uid.ifBlank { freshTarget.userId },
+                        reportedName = freshTarget.name,
+                        reportedPhotoUrl = freshTarget.avatarUrl,
+                        reporterUid = currentProfile.uid.ifBlank { "1001" },
+                        reporterName = currentProfile.name,
+                        type = rType,
+                        reason = rReason,
+                        roomUid = activeSession.room.uid,
+                        roomName = activeSession.room.name
+                    )
+                    Toast.makeText(
+                        context,
+                        if (res.isSuccess) {
+                            runtimeStr("Report submitted to Admin", "रिपोर्ट एडमिन को भेज दी गई है")
+                        } else {
+                            runtimeStr("Failed to submit report", "रिपोर्ट भेजने में समस्या हुई")
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
         )
@@ -5019,6 +5234,31 @@ fun AuraNavGraph(
             dismissButton = {
                 TextButton(onClick = { passwordPromptRoom = null }) {
                     Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    val popupNotice = activePopupNotice
+    if (popupNotice != null) {
+        val colors = AuraTheme.colors
+        AlertDialog(
+            onDismissRequest = { activePopupNotice = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = popupNotice.title.ifBlank { appStr("Announcement", "सूचना") },
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(text = popupNotice.message)
+            },
+            confirmButton = {
+                TextButton(onClick = { activePopupNotice = null }) {
+                    Text(appStr("OK", "ठीक है"), color = colors.accentPink, fontWeight = FontWeight.Bold)
                 }
             }
         )

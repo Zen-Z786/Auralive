@@ -12,7 +12,10 @@ data class BannerItem(
     val badge: String,
     val gradientColors: List<Color>,
     val hiTitle: String = title,
-    val hiSubtitle: String = subtitle
+    val hiSubtitle: String = subtitle,
+    val imageUrl: String = "",
+    val clickAction: String = "none",
+    val clickValue: String = ""
 )
 
 data class LiveRoom(
@@ -54,7 +57,9 @@ data class LiveRoom(
     val giftScoreTotal: Long = 0L,
     val giftScoreToday: Long = 0L,
     val giftScoreWeek: Long = 0L,
-    val giftScoreMonth: Long = 0L
+    val giftScoreMonth: Long = 0L,
+    val isBlocked: Boolean = false,
+    val hiddenFromRanking: Boolean = false
 )
 
 data class DiscoverUser(

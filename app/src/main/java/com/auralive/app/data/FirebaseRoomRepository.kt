@@ -31,10 +31,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 data class FirebaseRoomsSnapshot(
     val myRoomId: String = "",
@@ -150,7 +157,80 @@ data class FirebaseUserRankRecord(
     val hostWeek: Long = 0L,
     val hostMonth: Long = 0L,
     val hostTotal: Long = 0L,
-    val followersCount: Int = 0
+    val followersCount: Int = 0,
+    val hiddenFromRanking: Boolean = false
+)
+
+data class AdminBannerRecord(
+    val id: String,
+    val title: String,
+    val photoUrl: String,
+    val clickAction: String = "none",
+    val clickValue: String = "",
+    val orderNumber: Int = 0,
+    val isActive: Boolean = true
+)
+
+data class AdminNoticeRecord(
+    val id: String,
+    val title: String,
+    val message: String,
+    val showTo: String = "all",
+    val showWhere: String = "home",
+    val startDate: String = "",
+    val endDate: String = "",
+    val isActive: Boolean = true
+)
+
+data class AdminShopItemRecord(
+    val id: String,
+    val category: String,
+    val name: String,
+    val price: Int,
+    val priceType: String = "diamonds",
+    val validityDays: Int = 0,
+    val fileUrl: String,
+    val previewUrl: String = "",
+    val visibleInShop: Boolean = true,
+    val isActive: Boolean = true,
+    val giftType: String = "normal",
+    val animationFormat: String = "svga",
+    val fullScreen: Boolean = false,
+    val frameLevel: String = "normal"
+)
+
+data class SalaryRequestRecord(
+    val id: String,
+    val uid: String,
+    val name: String,
+    val gmail: String,
+    val mobile: String,
+    val diamonds: Int,
+    val rupeesAmount: Double,
+    val status: String,
+    val requestedAt: String,
+    val note: String = ""
+)
+
+data class SellerProfileRecord(
+    val uid: String,
+    val authUid: String = "",
+    val name: String = "",
+    val sellerType: String = "coin_seller",
+    val coinBalance: Long = 0L,
+    val totalSold: Long = 0L,
+    val totalReceivedFromAdmin: Long = 0L,
+    val isBlocked: Boolean = false
+)
+
+data class SellerHistoryRecord(
+    val id: String,
+    val type: String,
+    val targetUid: String,
+    val amount: Long,
+    val sign: String,
+    val createdAt: String,
+    val note: String = ""
 )
 
 data class FirebaseFamilyRankRecord(
@@ -201,6 +281,23 @@ object FirebaseRoomRepository {
     private const val COL_CHATS = "chats"
     private const val COL_USER_BLOCKS = "userBlocks"
     private const val SUB_DM_MESSAGES = "messages"
+    private const val COL_BANNERS = "banners"
+    private const val COL_NOTICES = "notices"
+    private const val COL_SHOP_ITEMS = "shopItems"
+    private const val COL_SELLERS = "sellers"
+    private const val COL_COIN_HISTORY = "coinHistory"
+    private const val COL_SALARY_REQUESTS = "salaryRequests"
+    private const val COL_REPORTS = "reports"
+    private const val SUB_HISTORY = "history"
+    private const val ADMIN_WORKER_SELL_URL = "https://aura-admin.dangerking0d.workers.dev/api/seller/sell"
+
+    private val adminHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .build()
+    }
 
     private const val SUB_SEATS = "seats"
     private const val SUB_AUDIENCE = "audience"
@@ -669,36 +766,59 @@ object FirebaseRoomRepository {
         if (authUid.isBlank()) return null
         return try {
             val snap = fs.collection(COL_USERS).document(authUid).get().await()
-            if (!snap.exists()) return null
-            val numUid = (snap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
-            FirebaseUserProfile(
-                googleUid = authUid,
-                ownerUid = numUid.toString(),
-                name = snap.getString("name").orEmpty(),
-                username = snap.getString("username").orEmpty()
-                    .ifBlank { deriveUsername(snap.getString("email").orEmpty(), snap.getString("name").orEmpty(), numUid.toString()) },
-                bio = snap.getString("bio").orEmpty(),
-                avatarUrl = snap.getString("photo").orEmpty(),
-                coverUrl = snap.getString("coverUrl").orEmpty(),
-                country = snap.getString("country").orEmpty(),
-                coin = snap.getLong("coin") ?: 0L,
-                diamond = (snap.getLong("diamond") ?: 100L).toInt(),
-                level = (snap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
-                wealthXp = snap.getLong("wealthXp") ?: 0L,
-                isBanned = snap.getBoolean("isBanned") ?: false,
-                myRoomId = snap.getString("myRoomId").orEmpty().ifBlank { computeRoomIdForUid(numUid) },
-                equippedFrameId = snap.getString("equippedFrameId")?.ifBlank { null },
-                equippedEntryId = snap.getString("equippedEntryId")?.ifBlank { null },
-                equippedEntryUrl = snap.getString("equippedEntryUrl").orEmpty(),
-                equippedEntryType = snap.getString("equippedEntryType").orEmpty(),
-                equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
-                equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
-                grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
-                grantedVipLevel = snap.getLong("vipLevel")?.toInt(),
-                backpackItemIds = readStringSet(snap, "backpackItemIds")
-            )
+            parseUserProfileSnapshot(authUid, snap)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun parseUserProfileSnapshot(
+        authUid: String,
+        snap: com.google.firebase.firestore.DocumentSnapshot
+    ): FirebaseUserProfile? {
+        if (!snap.exists()) return null
+        val numUid = (snap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+        return FirebaseUserProfile(
+            googleUid = authUid,
+            ownerUid = numUid.toString(),
+            name = snap.getString("name").orEmpty(),
+            username = snap.getString("username").orEmpty()
+                .ifBlank { deriveUsername(snap.getString("email").orEmpty(), snap.getString("name").orEmpty(), numUid.toString()) },
+            bio = snap.getString("bio").orEmpty(),
+            avatarUrl = snap.getString("photo").orEmpty(),
+            coverUrl = snap.getString("coverUrl").orEmpty(),
+            country = snap.getString("country").orEmpty(),
+            coin = snap.getLong("coin") ?: 0L,
+            diamond = (snap.getLong("diamond") ?: 100L).toInt(),
+            level = (snap.getLong("level") ?: 1L).toInt().coerceAtLeast(1),
+            wealthXp = snap.getLong("wealthXp") ?: 0L,
+            isBanned = snap.getBoolean("isBanned") ?: false,
+            myRoomId = snap.getString("myRoomId").orEmpty().ifBlank { computeRoomIdForUid(numUid) },
+            equippedFrameId = snap.getString("equippedFrameId")?.ifBlank { null },
+            equippedEntryId = snap.getString("equippedEntryId")?.ifBlank { null },
+            equippedEntryUrl = snap.getString("equippedEntryUrl").orEmpty(),
+            equippedEntryType = snap.getString("equippedEntryType").orEmpty(),
+            equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
+            equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
+            grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
+            grantedVipLevel = snap.getLong("vipLevel")?.toInt(),
+            backpackItemIds = readStringSet(snap, "backpackItemIds")
+        )
+    }
+
+    /** Lightweight real-time listener on own user doc so Admin ban/coins/diamonds/VIP/frame sync immediately. */
+    fun observeOwnUserLive(
+        context: Context,
+        onChanged: (FirebaseUserProfile) -> Unit
+    ): ListenerRegistration? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return null
+        logListener("ATTACH", "observeOwnUserLive", "$COL_USERS/$authUid")
+        return fs.collection(COL_USERS).document(authUid).addSnapshotListener { snap, _ ->
+            if (snap != null) {
+                parseUserProfileSnapshot(authUid, snap)?.let(onChanged)
+            }
         }
     }
 
@@ -1058,16 +1178,54 @@ object FirebaseRoomRepository {
                         tx.set(ref, data)
                     }
                 }
-                if (actualDeduct > 0L) computedLevel to updatedWealthXp else null
+                if (actualDeduct > 0L) Triple(computedLevel, updatedWealthXp, actualDeduct) else null
             }.await()
             if (settled != null) {
-                val (syncedLevel, syncedWealth) = settled
+                val (syncedLevel, syncedWealth, deducted) = settled
                 lastEconomySync[authUid] = System.currentTimeMillis()
                 dedupePrefs(context)?.edit()
                     ?.putLong("economy_ts_$authUid", lastEconomySync[authUid] ?: 0L)
                     ?.putInt("economy_synced_lvl_$authUid", syncedLevel)
                     ?.putLong("economy_synced_xp_$authUid", syncedWealth)
                     ?.apply()
+                runCatching {
+                    val nowMs = System.currentTimeMillis()
+                    val cleanName = senderName.trim().ifBlank { "Aura User" }
+                    val sentDoc = mapOf(
+                        "uid" to senderUid,
+                        "authUid" to authUid,
+                        "senderAuthUid" to authUid,
+                        "userName" to cleanName,
+                        "type" to "gift_sent",
+                        "amount" to deducted.toInt().coerceAtLeast(1),
+                        "currency" to "Diamonds",
+                        "sign" to "-",
+                        "actor" to "Room ${roomId.orEmpty()}",
+                        "note" to "${giftName.trim().ifBlank { "Gift" }} x$cleanGiftCount",
+                        "createdAtMs" to nowMs
+                    )
+                    fs.collection(COL_COIN_HISTORY).add(sentDoc)
+                    val recCount = normalizedRecipients.size.coerceAtLeast(1)
+                    val recShare = (deducted / recCount.toLong()).toInt().coerceAtLeast(1)
+                    otherRecipients.forEach { rec ->
+                        if (rec.netId.isNotBlank() && rec.netId != authUid) {
+                            val recDoc = mapOf(
+                                "uid" to rec.uid.ifBlank { rec.netId },
+                                "authUid" to rec.netId,
+                                "senderAuthUid" to authUid,
+                                "userName" to rec.name.trim().ifBlank { "Aura Host" },
+                                "type" to "gift_received",
+                                "amount" to recShare,
+                                "currency" to "Diamonds",
+                                "sign" to "+",
+                                "actor" to "Gift from UID $senderUid",
+                                "note" to "${giftName.trim().ifBlank { "Gift" }} x$cleanGiftCount",
+                                "createdAtMs" to nowMs
+                            )
+                            fs.collection(COL_COIN_HISTORY).add(recDoc)
+                        }
+                    }
+                }
             }
             true
         } catch (_: Exception) {
@@ -2273,7 +2431,10 @@ object FirebaseRoomRepository {
             giftScoreTotal = statDoc?.getLong("giftScoreTotal") ?: 0L,
             giftScoreToday = if (dayOk) (statDoc?.getLong("giftScoreToday") ?: 0L) else 0L,
             giftScoreWeek = if (weekOk) (statDoc?.getLong("giftScoreWeek") ?: 0L) else 0L,
-            giftScoreMonth = if (monthOk) (statDoc?.getLong("giftScoreMonth") ?: 0L) else 0L
+            giftScoreMonth = if (monthOk) (statDoc?.getLong("giftScoreMonth") ?: 0L) else 0L,
+            isBlocked = doc.getBoolean("isBlocked") ?: false,
+            hiddenFromRanking = (doc.getBoolean("hiddenFromRanking") ?: false) ||
+                (statDoc?.getBoolean("hiddenFromRanking") ?: false)
         )
     }
 
@@ -3325,7 +3486,8 @@ object FirebaseRoomRepository {
                         hostWeek = if (d.getString("hostWeekKey") == weekKey) (d.getLong("hostWeek") ?: 0L) else 0L,
                         hostMonth = if (d.getString("hostMonthKey") == monthKey) (d.getLong("hostMonth") ?: 0L) else 0L,
                         hostTotal = d.getLong("hostTotal") ?: 0L,
-                        followersCount = (d.getLong("followersCount") ?: 0L).toInt()
+                        followersCount = (d.getLong("followersCount") ?: 0L).toInt(),
+                        hiddenFromRanking = d.getBoolean("hiddenFromRanking") ?: false
                     )
                 }
                 val families = famsSnap.documents.mapNotNull { d ->
@@ -3355,5 +3517,293 @@ object FirebaseRoomRepository {
 
     fun removeLeaderboardObserver(handle: LeaderboardObserverHandle?) {
         handle?.registrations?.forEach { runCatching { it.remove() } }
+    }
+
+    suspend fun fetchAdminBanners(context: Context): List<AdminBannerRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        if (currentAuthUid().isBlank()) return emptyList()
+        return try {
+            val snap = fs.collection(COL_BANNERS).get().await()
+            snap.documents.mapNotNull { d ->
+                val isActive = d.getBoolean("isActive") ?: true
+                val photoUrl = d.getString("photoUrl").orEmpty().trim()
+                if (!isActive || photoUrl.isBlank()) return@mapNotNull null
+                AdminBannerRecord(
+                    id = d.id,
+                    title = d.getString("title").orEmpty(),
+                    photoUrl = photoUrl,
+                    clickAction = d.getString("clickAction").orEmpty().ifBlank { "none" },
+                    clickValue = d.getString("clickValue").orEmpty().trim(),
+                    orderNumber = (d.getLong("orderNumber") ?: 999L).toInt(),
+                    isActive = true
+                )
+            }.sortedBy { it.orderNumber }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun fetchAdminNotices(context: Context): List<AdminNoticeRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        if (currentAuthUid().isBlank()) return emptyList()
+        return try {
+            val today = currentDayKey()
+            val snap = fs.collection(COL_NOTICES).get().await()
+            snap.documents.mapNotNull { d ->
+                val isActive = d.getBoolean("isActive") ?: true
+                val message = d.getString("message").orEmpty().trim()
+                if (!isActive || message.isBlank()) return@mapNotNull null
+                val start = d.getString("startDate").orEmpty().trim()
+                val end = d.getString("endDate").orEmpty().trim()
+                if (start.isNotBlank() && today < start) return@mapNotNull null
+                if (end.isNotBlank() && today > end) return@mapNotNull null
+                AdminNoticeRecord(
+                    id = d.id,
+                    title = d.getString("title").orEmpty().trim(),
+                    message = message,
+                    showTo = d.getString("showTo").orEmpty().ifBlank { "all" },
+                    showWhere = d.getString("showWhere").orEmpty().ifBlank { "home" },
+                    startDate = start,
+                    endDate = end,
+                    isActive = true
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun fetchAdminShopItems(context: Context): List<AdminShopItemRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        if (currentAuthUid().isBlank()) return emptyList()
+        return try {
+            val snap = fs.collection(COL_SHOP_ITEMS).get().await()
+            snap.documents.mapNotNull { d ->
+                val name = d.getString("name").orEmpty().trim()
+                val fileUrl = d.getString("fileUrl").orEmpty().trim()
+                if (name.isBlank() || fileUrl.isBlank()) return@mapNotNull null
+                AdminShopItemRecord(
+                    id = d.id,
+                    category = d.getString("category").orEmpty().lowercase(),
+                    name = name,
+                    price = (d.getLong("price") ?: 0L).toInt(),
+                    priceType = d.getString("priceType").orEmpty().ifBlank { "diamonds" }.lowercase(),
+                    validityDays = (d.getLong("validityDays") ?: 0L).toInt(),
+                    fileUrl = fileUrl,
+                    previewUrl = d.getString("previewUrl").orEmpty().trim(),
+                    visibleInShop = d.getBoolean("visibleInShop") ?: true,
+                    isActive = d.getBoolean("isActive") ?: true,
+                    giftType = d.getString("giftType").orEmpty().ifBlank { "normal" }.lowercase(),
+                    animationFormat = d.getString("animationFormat").orEmpty().ifBlank { "svga" }.lowercase(),
+                    fullScreen = d.getBoolean("fullScreen") ?: false,
+                    frameLevel = d.getString("frameLevel").orEmpty().ifBlank { "normal" }.lowercase()
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun submitSalaryRequest(
+        context: Context,
+        uid: String,
+        name: String,
+        avatarUrl: String,
+        gmail: String,
+        mobile: String,
+        diamonds: Int,
+        agencyName: String,
+        agencyUid: String
+    ): Result<Double> {
+        val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
+        if (diamonds < 500) return Result.failure(IllegalArgumentException("Minimum 500 Diamonds required"))
+        val cleanGmail = gmail.trim()
+        val cleanMobile = mobile.trim()
+        val rupees = ((diamonds / 100.0) * 100.0).roundToInt() / 100.0
+        val nowMs = System.currentTimeMillis()
+        val requestedAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+        return try {
+            val payload = mapOf(
+                "uid" to uid,
+                "authUid" to authUid,
+                "name" to name.trim().ifBlank { "Aura User" },
+                "avatarUrl" to avatarUrl.trim(),
+                "gmail" to cleanGmail,
+                "mobile" to cleanMobile,
+                "diamonds" to diamonds,
+                "rupeesAmount" to rupees,
+                "agencyName" to agencyName.trim(),
+                "agencyUid" to agencyUid.trim(),
+                "status" to "pending",
+                "createdAtMs" to nowMs,
+                "requestedAt" to requestedAt,
+                "note" to ""
+            )
+            logWrite("submitSalaryRequest", COL_SALARY_REQUESTS)
+            fs.collection(COL_SALARY_REQUESTS).add(payload).await()
+            Result.success(rupees)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchMySalaryRequests(context: Context, uid: String): List<SalaryRequestRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return emptyList()
+        return try {
+            val byAuth = fs.collection(COL_SALARY_REQUESTS)
+                .whereEqualTo("authUid", authUid)
+                .get()
+                .await()
+            val byUid = if (uid.isNotBlank()) {
+                runCatching {
+                    fs.collection(COL_SALARY_REQUESTS).whereEqualTo("uid", uid).get().await().documents
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            (byAuth.documents + byUid)
+                .distinctBy { it.id }
+                .map { d ->
+                    SalaryRequestRecord(
+                        id = d.id,
+                        uid = d.getString("uid").orEmpty(),
+                        name = d.getString("name").orEmpty(),
+                        gmail = d.getString("gmail").orEmpty(),
+                        mobile = d.getString("mobile").orEmpty(),
+                        diamonds = (d.getLong("diamonds") ?: 0L).toInt(),
+                        rupeesAmount = (d.get("rupeesAmount") as? Number)?.toDouble() ?: 0.0,
+                        status = d.getString("status").orEmpty().ifBlank { "pending" }.lowercase(),
+                        requestedAt = d.getString("requestedAt").orEmpty(),
+                        note = d.getString("note").orEmpty()
+                    )
+                }
+                .sortedByDescending { it.id }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun submitAdminReport(
+        context: Context,
+        reportedUid: String,
+        reportedName: String,
+        reportedPhotoUrl: String,
+        reporterUid: String,
+        reporterName: String,
+        type: String,
+        reason: String,
+        proofUrl: String = "",
+        roomUid: String = "",
+        roomName: String = ""
+    ): Result<Unit> {
+        val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
+        val nowMs = System.currentTimeMillis()
+        val createdAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+        return try {
+            val payload = mapOf(
+                "reportedUid" to reportedUid,
+                "reportedName" to reportedName.trim().ifBlank { "User" },
+                "reportedPhotoUrl" to reportedPhotoUrl.trim(),
+                "reporterUid" to reporterUid,
+                "reporterName" to reporterName.trim().ifBlank { "User" },
+                "reporterAuthUid" to authUid,
+                "type" to type,
+                "reason" to reason.trim(),
+                "proofUrl" to proofUrl.trim(),
+                "roomUid" to roomUid.trim(),
+                "roomName" to roomName.trim(),
+                "status" to "pending",
+                "createdAtMs" to nowMs,
+                "createdAt" to createdAt
+            )
+            logWrite("submitAdminReport", COL_REPORTS)
+            fs.collection(COL_REPORTS).add(payload).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchMySellerProfile(
+        context: Context,
+        numericUid: String
+    ): Pair<SellerProfileRecord?, List<SellerHistoryRecord>> {
+        val fs = getFirestore(context) ?: return null to emptyList()
+        val authUid = currentAuthUid()
+        if (authUid.isBlank() || numericUid.isBlank()) return null to emptyList()
+        return try {
+            val sellerDoc = fs.collection(COL_SELLERS).document(numericUid).get().await()
+            if (!sellerDoc.exists()) return null to emptyList()
+            val seller = SellerProfileRecord(
+                uid = sellerDoc.getString("uid").orEmpty().ifBlank { sellerDoc.id },
+                authUid = sellerDoc.getString("authUid").orEmpty(),
+                name = sellerDoc.getString("name").orEmpty(),
+                sellerType = sellerDoc.getString("sellerType").orEmpty().ifBlank { "coin_seller" },
+                coinBalance = sellerDoc.getLong("coinBalance") ?: 0L,
+                totalSold = sellerDoc.getLong("totalSold") ?: 0L,
+                totalReceivedFromAdmin = sellerDoc.getLong("totalReceivedFromAdmin") ?: 0L,
+                isBlocked = sellerDoc.getBoolean("isBlocked") ?: false
+            )
+            val histSnap = runCatching {
+                fs.collection(COL_SELLERS).document(seller.uid).collection(SUB_HISTORY).get().await()
+            }.getOrNull()
+            val history = histSnap?.documents.orEmpty().map { h ->
+                SellerHistoryRecord(
+                    id = h.id,
+                    type = h.getString("type").orEmpty(),
+                    targetUid = h.getString("targetUid").orEmpty(),
+                    amount = h.getLong("amount") ?: 0L,
+                    sign = h.getString("sign").orEmpty(),
+                    createdAt = h.getString("createdAt").orEmpty(),
+                    note = h.getString("note").orEmpty()
+                )
+            }.sortedByDescending { it.id }
+            seller to history
+        } catch (_: Exception) {
+            null to emptyList()
+        }
+    }
+
+    suspend fun sellCoinsViaAdminWorker(
+        buyerUid: String,
+        amount: Long,
+        note: String = ""
+    ): Result<Pair<Long, Long>> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val currentUser = FirebaseAuth.getInstance().currentUser
+            ?: return@withContext Result.failure(IllegalStateException("Not signed in"))
+        try {
+            val token = currentUser.getIdToken(false).await().token.orEmpty()
+            if (token.isBlank()) return@withContext Result.failure(IllegalStateException("Failed to read auth token"))
+            val bodyJson = JSONObject().apply {
+                put("buyerUid", buyerUid.trim())
+                put("amount", amount)
+                put("note", note.trim())
+            }
+            val request = Request.Builder()
+                .url(ADMIN_WORKER_SELL_URL)
+                .addHeader("Authorization", "Bearer $token")
+                .post(bodyJson.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            adminHttpClient.newCall(request).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                val parsed = runCatching { JSONObject(raw) }.getOrNull()
+                if (!resp.isSuccessful || parsed?.optBoolean("ok") != true) {
+                    val err = parsed?.optString("error")?.ifBlank { null }
+                        ?: "Coin sale failed (${resp.code})"
+                    return@withContext Result.failure(IllegalStateException(err))
+                }
+                val newBal = parsed.optLong("newSellerBalance", 0L)
+                val buyerBal = parsed.optLong("newBuyerCoins", 0L)
+                Result.success(newBal to buyerBal)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 }

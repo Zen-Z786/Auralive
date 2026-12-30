@@ -68,11 +68,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.auralive.app.data.AdminNoticeRecord
 import com.auralive.app.data.BannerItem
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
@@ -105,6 +108,9 @@ fun HomeScreen(
     myRoom: LiveRoom?,
     gridState: LazyGridState,
     unreadMessagesCount: Int,
+    banners: List<BannerItem> = emptyList(),
+    homeNotices: List<AdminNoticeRecord> = emptyList(),
+    onBannerClick: (BannerItem) -> Unit = {},
     onRefreshRooms: () -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
     onOpenSearch: () -> Unit,
@@ -126,7 +132,7 @@ fun HomeScreen(
             .filter { room ->
                 val sameCountry = myCountry.isBlank() || room.country.isBlank() ||
                     room.country.equals(myCountry, ignoreCase = true)
-                sameCountry && !room.isPrivateRoom && (
+                !room.isBlocked && sameCountry && !room.isPrivateRoom && (
                     selectedCategory == "All" ||
                         room.category.equals(selectedCategory, ignoreCase = true)
                     )
@@ -166,10 +172,15 @@ fun HomeScreen(
                     hasMyRoom = myRoom != null,
                     onSearchClick = onOpenSearch,
                     onNotificationClick = {
+                        val latestNotice = homeNotices.firstOrNull()
                         Toast.makeText(
                             context,
-                            runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है"),
-                            Toast.LENGTH_SHORT
+                            if (latestNotice != null) {
+                                "${latestNotice.title.ifBlank { "Notice" }}: ${latestNotice.message}"
+                            } else {
+                                runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है")
+                            },
+                            Toast.LENGTH_LONG
                         ).show()
                     },
                     onRoomButtonClick = onOpenCreateOrMyRoom
@@ -201,7 +212,16 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            HomeBannerCarousel(banners = RoomCatalog.homeBanners)
+                            HomeBannerCarousel(
+                                banners = banners.ifEmpty { RoomCatalog.homeBanners },
+                                onBannerClick = onBannerClick
+                            )
+                        }
+
+                        if (homeNotices.isNotEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                HomeNoticeStrip(notice = homeNotices.first())
+                            }
                         }
 
                         item(span = { GridItemSpan(maxLineSpan) }) {
@@ -371,11 +391,49 @@ private fun HomeTopBar(
 }
 
 @Composable
-private fun HomeBannerCarousel(banners: List<BannerItem>) {
+private fun HomeNoticeStrip(notice: AdminNoticeRecord) {
+    val colors = AuraTheme.colors
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.accentPurple.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.35f))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.NotificationsNone,
+                contentDescription = null,
+                tint = colors.accentPink,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (notice.title.isNotBlank()) "${notice.title}: ${notice.message}" else notice.message,
+                color = colors.textPrimary,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeBannerCarousel(
+    banners: List<BannerItem>,
+    onBannerClick: (BannerItem) -> Unit = {}
+) {
     val colors = AuraTheme.colors
     val pagerState = rememberPagerState(pageCount = { banners.size })
 
     LaunchedEffect(pagerState, banners.size) {
+        if (banners.size <= 1) return@LaunchedEffect
         while (true) {
             delay(4000)
             val nextPage = (pagerState.currentPage + 1) % banners.size
@@ -405,51 +463,86 @@ private fun HomeBannerCarousel(banners: List<BannerItem>) {
                     )
                     .clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(banner.gradientColors))
-                    .padding(horizontal = 18.dp, vertical = 16.dp)
+                    .clickable(enabled = banner.clickAction != "none" || banner.imageUrl.isNotBlank()) {
+                        onBannerClick(banner)
+                    }
             ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp),
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = colors.onGradient.copy(alpha = 0.22f)
+                if (banner.imageUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = banner.imageUrl,
+                        contentDescription = banner.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (banner.title.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color.Transparent, Color(0xB3000000))
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             Text(
-                                text = banner.badge,
-                                color = colors.onGradient,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                text = banner.title,
+                                color = Color.White,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = appStr(banner.title, banner.hiTitle),
-                            color = colors.onGradient,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = appStr(banner.subtitle, banner.hiSubtitle),
-                            color = colors.onGradient.copy(alpha = 0.88f),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 12.dp),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = colors.onGradient.copy(alpha = 0.22f)
+                            ) {
+                                Text(
+                                    text = banner.badge,
+                                    color = colors.onGradient,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = appStr(banner.title, banner.hiTitle),
+                                color = colors.onGradient,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = appStr(banner.subtitle, banner.hiSubtitle),
+                                color = colors.onGradient.copy(alpha = 0.88f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                    BannerMicWaveGraphic(tintColor = colors.onGradient)
+                        BannerMicWaveGraphic(tintColor = colors.onGradient)
+                    }
                 }
             }
         }

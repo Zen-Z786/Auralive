@@ -247,6 +247,7 @@ object DiscoverCatalog {
         val myUid = currentProfile.uid.ifBlank { "1001" }
         val myCountry = currentProfile.country.trim()
         val dedupedRemote = remoteUsers
+            .filter { !it.hiddenFromRanking }
             .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .groupBy { it.uid.ifBlank { it.userId } }
             .values
@@ -379,6 +380,7 @@ object DiscoverCatalog {
     ): LeaderboardResult {
         val myCountry = currentProfile.country.trim()
         val sorted = activeRooms
+            .filter { !it.isBlocked && !it.hiddenFromRanking }
             .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .map { room ->
                 val periodHeat = when (period) {

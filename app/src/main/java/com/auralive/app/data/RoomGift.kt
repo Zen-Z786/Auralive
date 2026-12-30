@@ -19,7 +19,11 @@ data class RoomGift(
     val mediaType: GiftMediaType,
     val mediaUrl: String? = null,
     val accentColors: List<Long> = listOf(0xFF9333EA, 0xFFEC4899),
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val priceType: String = "diamonds",
+    val giftType: String = "normal",
+    val isFullScreen: Boolean = false,
+    val previewUrl: String? = null
 )
 
 object RoomGiftCatalog {
@@ -119,11 +123,14 @@ object RoomGiftCatalog {
     @Volatile
     private var dynamicGifts: List<RoomGift> = emptyList()
 
+    @Volatile
+    private var adminGifts: List<RoomGift> = emptyList()
+
     var catalogRevision by mutableIntStateOf(0)
         private set
 
     val allGifts: List<RoomGift>
-        get() = (builtInGifts + dynamicGifts).distinctBy { it.id }
+        get() = (builtInGifts + dynamicGifts + adminGifts).distinctBy { it.id }
 
     val gifts: List<RoomGift>
         get() = allGifts.filter { !it.isHidden }
@@ -165,6 +172,47 @@ object RoomGiftCatalog {
                         listOf(0xFF9333EA, 0xFFEC4899)
                     },
                     isHidden = item.isHidden
+                )
+            }
+        catalogRevision++
+    }
+
+    fun mergeAdminGifts(items: List<AdminShopItemRecord>) {
+        adminGifts = items
+            .filter { it.isActive && it.category.equals("gift", ignoreCase = true) && it.fileUrl.isNotBlank() }
+            .map { item ->
+                val cleanUrl = item.fileUrl.trim().substringBefore('?').substringBefore('#').lowercase()
+                val fmt = item.animationFormat.trim().lowercase()
+                val type = when {
+                    fmt == "svga" || cleanUrl.endsWith(".svga") -> GiftMediaType.SVGA
+                    fmt == "mp4" || fmt == "video" ||
+                        cleanUrl.endsWith(".mp4") || cleanUrl.endsWith(".webm") ||
+                        cleanUrl.endsWith(".mov") || cleanUrl.endsWith(".m4v") -> GiftMediaType.MP4
+                    else -> GiftMediaType.IMAGE
+                }
+                val isHiddenItem = !item.visibleInShop
+                val giftTier = item.giftType.trim().lowercase()
+                RoomGift(
+                    id = "admin_${item.id}",
+                    name = item.name,
+                    priceDiamonds = item.price.coerceAtLeast(1),
+                    emoji = when (giftTier) {
+                        "palace" -> "🏰"
+                        "premium" -> "👑"
+                        else -> if (isHiddenItem) "👑" else "🎁"
+                    },
+                    mediaType = type,
+                    mediaUrl = item.fileUrl.trim(),
+                    accentColors = when (giftTier) {
+                        "palace" -> listOf(0xFFFACC15, 0xFFEF4444)
+                        "premium" -> listOf(0xFF9333EA, 0xFFF59E0B)
+                        else -> listOf(0xFF9333EA, 0xFFEC4899)
+                    },
+                    isHidden = isHiddenItem,
+                    priceType = item.priceType.ifBlank { "diamonds" },
+                    giftType = giftTier.ifBlank { "normal" },
+                    isFullScreen = item.fullScreen,
+                    previewUrl = item.previewUrl.ifBlank { null }
                 )
             }
         catalogRevision++

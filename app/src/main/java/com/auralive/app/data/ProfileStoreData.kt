@@ -73,7 +73,9 @@ data class ShopItem(
     val emoji: String,
     val colorHexList: List<Long>,
     val frameAssetName: String? = null,
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val previewImageUrl: String? = null,
+    val validityDays: Int = 0
 )
 
 object ProfileStoreData {
@@ -409,6 +411,16 @@ object ProfileStoreData {
     private var dynamicNonFrameItems: List<ShopItem> = emptyList()
 
     @Volatile
+    private var adminFrames: List<FrameItem> = emptyList()
+
+    @Volatile
+    private var adminNonFrameItems: List<ShopItem> = emptyList()
+
+    @Volatile
+    var adminWallpapers: List<RoomWallpaper> = emptyList()
+        private set
+
+    @Volatile
     var isRemoteCatalogLoaded: Boolean = false
         private set
 
@@ -416,7 +428,7 @@ object ProfileStoreData {
         private set
 
     val frames: List<FrameItem>
-        get() = (builtInFrames + dynamicFrames).distinctBy { it.id }
+        get() = (builtInFrames + dynamicFrames + adminFrames).distinctBy { it.id }
 
     val shopItems: List<ShopItem>
         get() = frames.map { frame ->
@@ -429,9 +441,10 @@ object ProfileStoreData {
                 emoji = "✨",
                 colorHexList = frame.colorHexList,
                 frameAssetName = frame.svgaUrl,
-                isHidden = frame.isHidden
+                isHidden = frame.isHidden,
+                previewImageUrl = frame.previewImageUrl
             )
-        } + (builtInNonFrameItems + dynamicNonFrameItems).distinctBy { it.id }
+        } + (builtInNonFrameItems + dynamicNonFrameItems + adminNonFrameItems).distinctBy { it.id }
 
     suspend fun ensureRemoteCatalogLoaded(forceRefresh: Boolean = false): Boolean {
         if (isRemoteCatalogLoaded && !forceRefresh) return true
@@ -491,6 +504,91 @@ object ProfileStoreData {
         dynamicFrames = nextFrames
         dynamicNonFrameItems = nextNonFrameItems
         isRemoteCatalogLoaded = true
+        if (changed) {
+            catalogRevision++
+        }
+    }
+
+    fun mergeAdminShopItems(items: List<AdminShopItemRecord>) {
+        val active = items.filter { it.isActive && it.fileUrl.isNotBlank() }
+        val nextAdminFrames = active
+            .filter { it.category.equals("frame", ignoreCase = true) }
+            .map { item ->
+                val rawLevel = item.frameLevel.trim().lowercase()
+                val parsedVip = rawLevel.removePrefix("vip").trim().toIntOrNull()?.coerceIn(1, 7) ?: 0
+                val isHiddenItem = !item.visibleInShop
+                FrameItem(
+                    id = "admin_${item.id}",
+                    name = item.name,
+                    svgaUrl = item.fileUrl.trim(),
+                    previewImageUrl = item.previewUrl.trim().ifBlank { item.fileUrl.trim() },
+                    vipLevel = parsedVip,
+                    priceDiamonds = item.price.coerceAtLeast(1),
+                    isHidden = isHiddenItem,
+                    colorHexList = if (isHiddenItem || rawLevel == "exclusive") {
+                        listOf(0xFFF59E0B, 0xFFEC4899)
+                    } else {
+                        listOf(0xFF9333EA, 0xFFEC4899)
+                    }
+                )
+            }
+
+        val nextAdminNonFrames = active.mapNotNull { item ->
+            val cat = when (item.category.trim().lowercase()) {
+                "entry", "entry_animation" -> ShopCategory.ENTRY
+                "chat_bubble" -> ShopCategory.CHAT_BUBBLE
+                "special_uid" -> ShopCategory.SPECIAL_UID
+                "gift_patti" -> ShopCategory.GIFT_PATTI
+                "vip", "prop" -> ShopCategory.PROP
+                else -> return@mapNotNull null
+            }
+            val (emoji, colors) = when (cat) {
+                ShopCategory.ENTRY -> "✨" to listOf(0xFF6366F1, 0xFFEC4899)
+                ShopCategory.CHAT_BUBBLE -> "💬" to listOf(0xFF6D28D9, 0xFFA855F7)
+                ShopCategory.SPECIAL_UID -> "👑" to listOf(0xFFF59E0B, 0xFFEF4444)
+                ShopCategory.GIFT_PATTI -> "🎀" to listOf(0xFFD97706, 0xFFFACC15)
+                else -> "💎" to listOf(0xFFF59E0B, 0xFF9333EA)
+            }
+            ShopItem(
+                id = "admin_${item.id}",
+                name = item.name,
+                category = cat,
+                priceDiamonds = item.price.coerceAtLeast(1),
+                previewLabel = if (item.validityDays > 0) "${item.validityDays} Days" else "Permanent",
+                emoji = emoji,
+                colorHexList = colors,
+                frameAssetName = item.fileUrl.trim(),
+                isHidden = !item.visibleInShop,
+                previewImageUrl = item.previewUrl.trim().ifBlank { null },
+                validityDays = item.validityDays.coerceAtLeast(0)
+            )
+        }
+
+        val nextAdminWallpapers = active
+            .filter { it.category.equals("wallpaper", ignoreCase = true) && it.visibleInShop }
+            .map { item ->
+                val cleanUrl = item.fileUrl.trim()
+                val isVid = CloudflareR2Uploader.isVideoWallpaperUrl(cleanUrl) ||
+                    item.animationFormat.equals("mp4", true) ||
+                    item.animationFormat.equals("video", true)
+                RoomWallpaper(
+                    key = "admin_${item.id}",
+                    name = item.name,
+                    url = cleanUrl,
+                    size = 0L,
+                    isVideo = isVid,
+                    isPaid = item.price > 0,
+                    priceDiamonds = item.price.coerceAtLeast(0),
+                    itemId = "admin_wp_${item.id}"
+                )
+            }
+
+        val changed = nextAdminFrames != adminFrames ||
+            nextAdminNonFrames != adminNonFrameItems ||
+            nextAdminWallpapers != adminWallpapers
+        adminFrames = nextAdminFrames
+        adminNonFrameItems = nextAdminNonFrames
+        adminWallpapers = nextAdminWallpapers
         if (changed) {
             catalogRevision++
         }

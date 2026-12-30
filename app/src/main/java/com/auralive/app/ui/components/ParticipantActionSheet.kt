@@ -20,15 +20,18 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.EventSeat
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,7 +71,8 @@ fun ParticipantActionSheet(
     onToggleMute: () -> Unit,
     onToggleAdmin: () -> Unit,
     onKickOut: () -> Unit,
-    onBlockUser: () -> Unit
+    onBlockUser: () -> Unit,
+    onReportUser: (type: String, reason: String) -> Unit = { _, _ -> }
 ) {
     val colors = AuraTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -81,6 +85,9 @@ fun ParticipantActionSheet(
     val isOwner = myRole == RoomRole.OWNER && !isSelf && participant.role != RoomRole.OWNER
 
     var confirmAction by remember { mutableStateOf<String?>(null) }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportType by remember { mutableStateOf("user_report") }
+    var reportReason by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -388,8 +395,101 @@ fun ParticipantActionSheet(
                         )
                     }
                 }
+
+                if (!isSelf) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    AuraGlassButton(
+                        text = appStr("Report User", "यूज़र की रिपोर्ट करें"),
+                        onClick = { showReportDialog = true },
+                        borderColor = colors.error.copy(alpha = 0.45f),
+                        contentColor = colors.error,
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Flag,
+                                contentDescription = null,
+                                tint = colors.error,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    )
+                }
             }
         }
+    }
+
+    if (showReportDialog) {
+        val types = listOf(
+            "user_report" to appStr("User", "यूज़र"),
+            "chat_abuse" to appStr("Abuse", "गाली/दुर्व्यवहार"),
+            "fake_fraud" to appStr("Fraud", "धोखाधड़ी"),
+            "other" to appStr("Other", "अन्य")
+        )
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = appStr("Report ${participant.name}", "${participant.name} की रिपोर्ट करें"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        types.take(2).forEach { (key, label) ->
+                            FilterChip(
+                                selected = reportType == key,
+                                onClick = { reportType = key },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        types.drop(2).forEach { (key, label) ->
+                            FilterChip(
+                                selected = reportType == key,
+                                onClick = { reportType = key },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportReason,
+                        onValueChange = { reportReason = it },
+                        label = { Text(appStr("Reason / Details", "कारण लिखें")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleanReason = reportReason.trim().ifBlank { "Reported from room" }
+                        showReportDialog = false
+                        reportReason = ""
+                        onReportUser(reportType, cleanReason)
+                        onDismiss()
+                    }
+                ) {
+                    Text(appStr("Submit Report", "रिपोर्ट भेजें"), color = colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }) {
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                }
+            }
+        )
     }
 
     if (confirmAction != null) {

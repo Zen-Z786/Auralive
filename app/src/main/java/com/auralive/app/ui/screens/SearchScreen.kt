@@ -157,7 +157,9 @@ fun SearchScreen(
                 (room.uid.trim() == cleanId || room.id == cleanId || room.name.contains(cleanId, ignoreCase = true))
         }
         if (matchedLocal != null) {
-            if (!matchedLocal.isLive) {
+            if (matchedLocal.isBlocked) {
+                roomErrorText = runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है")
+            } else if (!matchedLocal.isLive) {
                 roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")
             } else if (matchedLocal.isFull) {
                 roomErrorText = runtimeStr("Room is full", "रूम भरा हुआ है")
@@ -185,6 +187,9 @@ fun SearchScreen(
                         "Room not found or ID is invalid",
                         "यह रूम अभी नहीं है या ID गलत है"
                     )
+                }
+                remoteRoom.isBlocked -> {
+                    roomErrorText = runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है")
                 }
                 !remoteRoom.isLive -> {
                     roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")

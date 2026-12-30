@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.CloudflareR2Uploader
+import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.FrameItem
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomGiftCatalog
@@ -90,6 +91,11 @@ fun ShopScreen(
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
+        }
+        val adminItems = FirebaseRoomRepository.fetchAdminShopItems(context)
+        if (adminItems.isNotEmpty()) {
+            ProfileStoreData.mergeAdminShopItems(adminItems)
+            RoomGiftCatalog.mergeAdminGifts(adminItems)
         }
     }
 

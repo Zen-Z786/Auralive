@@ -2007,6 +2007,20 @@ class RoomController(
         _session.value = current.copy(seats = updatedSeats)
     }
 
+    /** Appends a local-only system notice into room chat without writing to Firestore or Signaling. */
+    fun appendLocalSystemNotice(text: String) {
+        val current = _session.value ?: return
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val notice = RoomChatMessage(
+            id = "local_sys_${System.currentTimeMillis()}_${System.nanoTime()}",
+            senderName = "Notice",
+            text = clean,
+            isSystem = true
+        )
+        _session.value = current.copy(messages = (current.messages + notice).takeLast(90))
+    }
+
     /** Public system-style notice (e.g. follow) saved to the room chat. */
     fun postSystemNotice(text: String) {
         val current = _session.value ?: return

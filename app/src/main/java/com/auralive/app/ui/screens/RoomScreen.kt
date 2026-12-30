@@ -86,6 +86,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEmotions
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lock
@@ -112,6 +113,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -304,7 +306,8 @@ fun RoomScreen(
     comboCount: Int = 0,
     comboResetToken: Long = 0L,
     onComboTap: () -> Unit = {},
-    onComboExpired: () -> Unit = {}
+    onComboExpired: () -> Unit = {},
+    onReportRoom: (type: String, reason: String) -> Unit = { _, _ -> }
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -331,6 +334,9 @@ fun RoomScreen(
     var showHeaderInfoSheet by remember { mutableStateOf(false) }
     var showMinimizeConfirm by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
+    var showReportRoomDialog by remember { mutableStateOf(false) }
+    var reportRoomType by remember { mutableStateOf("room_report") }
+    var reportRoomReason by remember { mutableStateOf("") }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var rootSizePx by remember { mutableStateOf(Size.Zero) }
     var giftButtonCenterInRoot by remember { mutableStateOf<Offset?>(null) }
@@ -470,6 +476,17 @@ fun RoomScreen(
                     )
                 )
             }
+            add(
+                RoomMenuAction(
+                    id = "report_room",
+                    label = if (currentLang == AppLanguage.HINDI) "रिपोर्ट" else "Report",
+                    icon = Icons.Rounded.Flag,
+                    onClick = {
+                        showBottomMenuSheet = false
+                        showReportRoomDialog = true
+                    }
+                )
+            )
         }
     }
 
@@ -1463,6 +1480,74 @@ fun RoomScreen(
                 onSelectWallpaper(url)
             },
             onDismiss = { showWallpaperSheet = false }
+        )
+    }
+
+    if (showReportRoomDialog) {
+        val types = listOf(
+            "room_report" to appStr("Room Report", "रूम रिपोर्ट"),
+            "chat_abuse" to appStr("Chat Abuse", "चैट दुर्व्यवहार"),
+            "fake_fraud" to appStr("Fake / Fraud", "नकली / धोखाधड़ी"),
+            "other" to appStr("Other", "अन्य")
+        )
+        AlertDialog(
+            onDismissRequest = { showReportRoomDialog = false },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(appStr("Report Room", "रूम की रिपोर्ट करें"), fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    types.forEach { (key, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (reportRoomType == key) colors.accentPink.copy(alpha = 0.16f)
+                                    else colors.statContainerBackground
+                                )
+                                .clickable { reportRoomType = key }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = reportRoomType == key,
+                                onClick = { reportRoomType = key }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(label, color = colors.textPrimary, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = reportRoomReason,
+                        onValueChange = { reportRoomReason = it },
+                        label = { Text(appStr("Reason / Details", "कारण लिखें")) },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val cleanReason = reportRoomReason.trim().ifBlank { "Reported by room participant" }
+                        showReportRoomDialog = false
+                        reportRoomReason = ""
+                        onReportRoom(reportRoomType, cleanReason)
+                    }
+                ) {
+                    Text(appStr("Submit", "भेजें"), color = colors.error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportRoomDialog = false }) {
+                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                }
+            }
         )
     }
 
@@ -2982,8 +3067,9 @@ private fun RoomWallpaperSheet(
 
     LaunchedEffect(reloadTick) {
         isLoading = true
-        wallpapers = CloudflareR2Uploader.fetchRoomWallpapers(forceRefresh = reloadTick > 0)
+        val r2List = CloudflareR2Uploader.fetchRoomWallpapers(forceRefresh = reloadTick > 0)
             .filter { CloudflareR2Uploader.isValidWallpaperAsset(it.key.ifBlank { it.url }) }
+        wallpapers = (r2List + ProfileStoreData.adminWallpapers).distinctBy { it.url.trim() }
         isLoading = false
     }
 
