@@ -680,7 +680,8 @@ fun AuraNavGraph(
             totalDiamonds = item.totalDiamonds,
             giftId = item.giftId,
             giftName = item.giftName,
-            giftCount = item.giftCount
+            giftCount = item.giftCount,
+            comboId = item.comboId
         )
         if (settled) {
             userPreferences.removePendingGiftSettlement(item.comboId)

@@ -974,7 +974,8 @@ object FirebaseRoomRepository {
         totalDiamonds: Long,
         giftId: String = "",
         giftName: String = "",
-        giftCount: Int = 1
+        giftCount: Int = 1,
+        comboId: String = ""
     ): Boolean {
         if (totalDiamonds <= 0L) return true
         val fs = getFirestore(context) ?: return false
@@ -1079,9 +1080,10 @@ object FirebaseRoomRepository {
             }
         }
 
+        val effectiveComboId = comboId.ifBlank { "combo_${authUid}_${System.currentTimeMillis()}_$giftCount" }
         val settleRes = if (totalDiamonds > 0L) {
             settleGiftCoinsAndDiamondsViaWorker(
-                comboId = comboId,
+                comboId = effectiveComboId,
                 totalCoins = totalDiamonds,
                 giftName = giftName,
                 recipientAuthUids = normalizedRecipients.map { it.netId }
