@@ -1278,16 +1278,24 @@ fun AuraNavGraph(
                 coverUrl = fbUser.coverUrl,
                 bio = fbUser.bio,
                 noblePoints = fbUser.noblePoints,
-                remoteVipLevel = fbUser.grantedVipLevel ?: 0
+                remoteVipLevel = fbUser.grantedVipLevel ?: 0,
+                equippedProfileCardId = fbUser.equippedProfileCardId
             )
             // Bought frames/entries/bubbles/pattis/wallpapers dusre phone par bhi wapas milein.
+            val activeVipLvl = maxOf(currentProfile.vipLevel, fbUser.grantedVipLevel ?: 0)
             val equippedIds = setOfNotNull(
                 fbUser.equippedFrameId,
                 fbUser.equippedEntryId,
                 fbUser.equippedBubbleId,
-                fbUser.equippedGiftPattiId
+                fbUser.equippedGiftPattiId,
+                fbUser.equippedProfileCardId?.takeIf { it.isNotBlank() }
             ).filter { it.isNotBlank() }.toSet()
-            userPreferences.mergeBackpackItems(fbUser.backpackItemIds + equippedIds)
+            userPreferences.mergeBackpackItems(
+                (fbUser.backpackItemIds + equippedIds)
+                    .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, activeVipLvl) }
+                    .toSet()
+            )
+            userPreferences.syncVipBackpackItems(activeVipLvl)
             val missingEquipped = equippedIds.filterNot { it in fbUser.backpackItemIds }.toSet()
             if (missingEquipped.isNotEmpty()) {
                 FirebaseRoomRepository.addBackpackItemsToFirestore(context, missingEquipped)
@@ -3119,6 +3127,12 @@ fun AuraNavGraph(
                                         equippedGiftPattiId = if (currentProfile.equippedGiftPattiId == item.id) null else item.id
                                     )
                                 }
+                                ShopCategory.PROFILE_CARD -> {
+                                    userPreferences.equipBackpackItem(item)
+                                    currentProfile.copy(
+                                        equippedProfileCardId = if (currentProfile.equippedProfileCardId == item.id) "" else item.id
+                                    )
+                                }
                                 ShopCategory.PROP -> {
                                     userPreferences.equipBackpackItem(item)
                                     currentProfile
@@ -3135,7 +3149,8 @@ fun AuraNavGraph(
                                 equippedBubbleId = updatedProfile.equippedBubbleId.orEmpty(),
                                 equippedGiftPattiId = updatedProfile.equippedGiftPattiId.orEmpty(),
                                 equippedEntryUrl = updatedProfile.equippedEntryUrl,
-                                equippedEntryType = updatedProfile.equippedEntryType
+                                equippedEntryType = updatedProfile.equippedEntryType,
+                                equippedProfileCardId = updatedProfile.equippedProfileCardId
                             )
                         }
                         if (item.category == ShopCategory.FRAME) {
@@ -4143,6 +4158,7 @@ fun AuraNavGraph(
                             country = currentProfile.country.ifBlank { base?.country.orEmpty() },
                             equippedFrameId = currentProfile.equippedFrameId ?: base?.equippedFrameId,
                             vipLevel = maxOf(currentProfile.vipLevel, base?.vipLevel ?: 0),
+                            equippedProfileCardId = currentProfile.equippedProfileCardId ?: base?.equippedProfileCardId,
                             level = maxOf(currentProfile.level, base?.level ?: 1),
                             wealthXp = maxOf(currentProfile.wealthXp.toLong(), base?.wealthXp ?: 0L),
                             charmTotal = base?.charmTotal ?: 0L,

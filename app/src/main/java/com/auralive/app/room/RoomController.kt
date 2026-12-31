@@ -127,7 +127,8 @@ class RoomController(
                 else -> RoomRole.MEMBER
             },
             isMicOn = false,
-            vipLevel = visibleVipLevel
+            vipLevel = visibleVipLevel,
+            cardSkinId = currentUser.equippedProfileCardId
         )
 
         val seats = (1..room.seatCount).map { num ->
@@ -1728,6 +1729,7 @@ class RoomController(
             prevMe.avatarUrl != profile.avatarUrl ||
             prevMe.frameId != profile.equippedFrameId ||
             prevMe.bubbleId != profile.equippedBubbleId ||
+            prevMe.cardSkinId != profile.equippedProfileCardId ||
             myEntryEffectId != profile.equippedEntryId ||
             myVipLevel != effectiveVip
         fun patch(p: RoomParticipant): RoomParticipant =
@@ -1740,7 +1742,8 @@ class RoomController(
                     avatarUrl = profile.avatarUrl,
                     frameId = profile.equippedFrameId,
                     bubbleId = profile.equippedBubbleId,
-                    vipLevel = effectiveVip
+                    vipLevel = effectiveVip,
+                    cardSkinId = profile.equippedProfileCardId
                 )
             } else {
                 p

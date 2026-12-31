@@ -81,16 +81,25 @@ fun BackpackScreen(
     var selectedCategory by remember { mutableStateOf(ShopCategory.FRAME) }
     val catalogRev = ProfileStoreData.catalogRevision
 
-    val ownedFrames = remember(ownedItemIds, selectedCategory, catalogRev) {
+    val effectiveOwnedIds = remember(ownedItemIds, profile.vipLevel, catalogRev) {
+        (ownedItemIds + ProfileStoreData.vipUnlockedBackpackItemIds(profile.vipLevel))
+            .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, profile.vipLevel) }
+            .toSet()
+    }
+    val visibleCategories = remember(profile.vipLevel) {
+        ShopCategory.entries.filter { it != ShopCategory.PROFILE_CARD || profile.vipLevel > 0 }
+    }
+
+    val ownedFrames = remember(effectiveOwnedIds, selectedCategory, catalogRev) {
         if (selectedCategory == ShopCategory.FRAME) {
-            ProfileStoreData.frames.filter { ownedItemIds.contains(it.id) }
+            ProfileStoreData.frames.filter { effectiveOwnedIds.contains(it.id) }
         } else {
             emptyList()
         }
     }
-    val ownedInCategory = remember(ownedItemIds, selectedCategory, catalogRev) {
+    val ownedInCategory = remember(effectiveOwnedIds, selectedCategory, catalogRev) {
         ProfileStoreData.shopItems.filter {
-            it.category == selectedCategory && ownedItemIds.contains(it.id)
+            it.category == selectedCategory && effectiveOwnedIds.contains(it.id)
         }
     }
     val isEmptyCategory = if (selectedCategory == ShopCategory.FRAME) {
@@ -134,9 +143,9 @@ fun BackpackScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Same 5 Tabs
+            // Tabs (Profile Card shown only for active VIP users)
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ShopCategory.entries) { category ->
+                items(visibleCategories) { category ->
                     val isSelected = category == selectedCategory
                     Surface(
                         modifier = Modifier
@@ -320,6 +329,7 @@ fun BackpackScreen(
                             ShopCategory.CHAT_BUBBLE -> profile.equippedBubbleId == item.id
                             ShopCategory.SPECIAL_UID -> profile.uid == item.previewLabel
                             ShopCategory.GIFT_PATTI -> profile.equippedGiftPattiId == item.id
+                            ShopCategory.PROFILE_CARD -> profile.equippedProfileCardId == item.id
                             ShopCategory.PROP -> false
                         }
                         val itemColors = item.colorHexList.map { Color(it) }

@@ -155,8 +155,14 @@ fun UserProfileScreen(
     val displayLevel = (wallData?.level ?: 1).coerceAtLeast(1)
     val displayVipLevel = wallData?.vipLevel ?: 0
     val vipCatalogRev = ProfileStoreData.catalogRevision
-    val vipProfileBgAsset = remember(displayVipLevel, vipCatalogRev) {
-        if (displayVipLevel > 0) ProfileStoreData.vipProfileBgAssetFor(displayVipLevel) else null
+    val equippedCardId = wallData?.equippedProfileCardId
+    val shouldShowProfileCard = displayVipLevel > 0 && if (isMe) {
+        !equippedCardId.isNullOrBlank()
+    } else {
+        equippedCardId != "" && (!equippedCardId.isNullOrBlank() || equippedCardId == null)
+    }
+    val vipProfileCardAsset = remember(displayVipLevel, vipCatalogRev, shouldShowProfileCard) {
+        if (shouldShowProfileCard) ProfileStoreData.vipProfileCardAssetFor(displayVipLevel) else null
     }
     val followCount = wallData?.followCount ?: user.followingCount
     val fansCount = (wallData?.fansCount ?: user.followersCount) + if (!isMe && isFollowing) 1 else 0
@@ -452,27 +458,27 @@ fun UserProfileScreen(
                 }
             }
 
-            // 2. Curved Overlapping Dark-Gold Profile Sheet (VIP Profile Background overlays from curved top down to bottom)
+            // 2. Overlapping Profile Wall Sheet (Profile Card overlays over bottom of cover & fills down to bottom)
             val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = (-24).dp),
-                shape = sheetShape,
-                color = WallOliveMid,
-                border = BorderStroke(1.dp, WallGold.copy(alpha = 0.45f))
+                    .offset(y = if (vipProfileCardAsset != null) (-36).dp else (-24).dp),
+                shape = if (vipProfileCardAsset != null) androidx.compose.ui.graphics.RectangleShape else sheetShape,
+                color = if (vipProfileCardAsset != null) Color.Transparent else WallOliveMid,
+                border = if (vipProfileCardAsset != null) null else BorderStroke(1.dp, WallGold.copy(alpha = 0.45f))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(sheetShape)
+                        .then(if (vipProfileCardAsset == null) Modifier.clip(sheetShape) else Modifier)
                         .clipToBounds()
                 ) {
-                    if (vipProfileBgAsset != null) {
+                    if (vipProfileCardAsset != null) {
                         VipAssetVisualLayer(
-                            asset = vipProfileBgAsset,
+                            asset = vipProfileCardAsset,
                             scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                            scrimAlpha = 0.40f,
+                            scrimAlpha = 0.34f,
                             modifier = Modifier.matchParentSize()
                         )
                     }
@@ -480,14 +486,14 @@ fun UserProfileScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .then(
-                                if (vipProfileBgAsset == null) {
+                                if (vipProfileCardAsset == null) {
                                     Modifier.background(
                                         Brush.verticalGradient(
                                             listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
                                         )
                                     )
                                 } else {
-                                    Modifier
+                                    Modifier.padding(top = 18.dp)
                                 }
                             )
                             .padding(horizontal = 16.dp, vertical = 16.dp),

@@ -95,8 +95,13 @@ fun ParticipantActionSheet(
 
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val catalogRev = ProfileStoreData.catalogRevision
-    val cardSkinAsset = remember(participant.vipLevel, catalogRev) {
-        if (participant.vipLevel > 0) ProfileStoreData.vipCardSkinAssetFor(participant.vipLevel) else null
+    val shouldShowProfileCard = participant.vipLevel > 0 && if (isSelf) {
+        !participant.cardSkinId.isNullOrBlank()
+    } else {
+        participant.cardSkinId != "" && (!participant.cardSkinId.isNullOrBlank() || participant.cardSkinId == null)
+    }
+    val cardSkinAsset = remember(participant.vipLevel, catalogRev, shouldShowProfileCard) {
+        if (shouldShowProfileCard) ProfileStoreData.vipProfileCardAssetFor(participant.vipLevel) else null
     }
     val frameUrl = remember(participant.frameId, catalogRev) {
         ProfileStoreData.frameAssetForId(participant.frameId)
@@ -108,32 +113,22 @@ fun ParticipantActionSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         dragHandle = null,
-        containerColor = colors.surface,
+        containerColor = if (cardSkinAsset != null) Color.Transparent else colors.surface,
         contentColor = colors.textPrimary,
-        shape = sheetShape
+        scrimColor = Color.Black.copy(alpha = if (cardSkinAsset != null) 0.35f else 0.5f),
+        shape = if (cardSkinAsset != null) androidx.compose.ui.graphics.RectangleShape else sheetShape
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(sheetShape)
+                .then(if (cardSkinAsset == null) Modifier.clip(sheetShape) else Modifier)
                 .clipToBounds()
-                .then(
-                    if (cardSkinAsset != null) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = Color(0xFFF59E0B).copy(alpha = 0.45f),
-                            shape = sheetShape
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
         ) {
             if (cardSkinAsset != null) {
                 VipAssetVisualLayer(
                     asset = cardSkinAsset,
                     scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                    scrimAlpha = 0.30f,
+                    scrimAlpha = 0.28f,
                     modifier = Modifier.matchParentSize()
                 )
             }
@@ -143,17 +138,19 @@ fun ParticipantActionSheet(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 22.dp)
-                    .padding(top = 12.dp, bottom = 24.dp),
+                    .padding(top = if (cardSkinAsset != null) 28.dp else 12.dp, bottom = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(cardTextPrimary.copy(alpha = 0.38f))
-                )
-                Spacer(modifier = Modifier.height(14.dp))
+                if (cardSkinAsset == null) {
+                    Box(
+                        modifier = Modifier
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(cardTextPrimary.copy(alpha = 0.38f))
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+                }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),

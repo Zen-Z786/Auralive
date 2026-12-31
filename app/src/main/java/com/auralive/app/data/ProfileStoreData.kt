@@ -61,6 +61,7 @@ enum class ShopCategory(val label: String) {
     CHAT_BUBBLE("Chat Bubble"),
     SPECIAL_UID("Special UID"),
     GIFT_PATTI("Gift Patti"),
+    PROFILE_CARD("Profile Card"),
     PROP("Prop")
 }
 
@@ -113,7 +114,7 @@ object ProfileStoreData {
         VipStylePrivilege("style_chat_skin", "Chat bubble", "Luxury themed room chat bubble (equipable)", 1),
         VipStylePrivilege("style_entry_effect", "Awesome entrance show", "Full-screen VIP entrance animation in rooms", 1),
         VipStylePrivilege("style_gift_tassel", "Special Gift Tassel", "Exclusive animated gift banner tassel", 1),
-        VipStylePrivilege("style_card_skin", "Distinguished Card", "Exclusive animated skin on your room profile card", 1)
+        VipStylePrivilege("style_profile_card", "Profile Card", "Exclusive animated card on your room card and profile wall", 1)
     )
 
     val vipFeaturePrivileges: List<VipFeaturePrivilege> = listOf(
@@ -468,11 +469,31 @@ object ProfileStoreData {
 
     fun mergeVipAssets(items: List<R2VipAsset>) {
         val nextVipItems = items.mapNotNull { asset ->
-            val cat = when (asset.slot) {
-                "entry" -> ShopCategory.ENTRY
-                "bubble" -> ShopCategory.CHAT_BUBBLE
+            val (cat, itemId, itemName, emoji) = when (asset.slot) {
+                "entry" -> listOf(
+                    ShopCategory.ENTRY,
+                    "vip_entry_${asset.vipLevel}",
+                    "VIP ${asset.vipLevel} Entry",
+                    "👑"
+                )
+                "bubble" -> listOf(
+                    ShopCategory.CHAT_BUBBLE,
+                    "vip_bubble_${asset.vipLevel}",
+                    "VIP ${asset.vipLevel} Chat Skin",
+                    "💬"
+                )
+                "profile_card", "card_skin", "profile_bg" -> listOf(
+                    ShopCategory.PROFILE_CARD,
+                    "vip_profile_card_${asset.vipLevel}",
+                    "VIP ${asset.vipLevel} Profile Card",
+                    "🪪"
+                )
                 else -> return@mapNotNull null
             }
+            val category = cat as ShopCategory
+            val resolvedId = itemId as String
+            val resolvedName = itemName as String
+            val resolvedEmoji = emoji as String
             val tier = vipTiers.firstOrNull { it.level == asset.vipLevel }
             val colors = if (tier != null) {
                 listOf(tier.primaryColorHex, tier.secondaryColorHex)
@@ -480,18 +501,18 @@ object ProfileStoreData {
                 listOf(0xFFF59E0B, 0xFF9333EA)
             }
             ShopItem(
-                id = "vip_${asset.slot}_${asset.vipLevel}",
-                name = "VIP ${asset.vipLevel} ${if (cat == ShopCategory.ENTRY) "Entry" else "Chat Skin"}",
-                category = cat,
+                id = resolvedId,
+                name = resolvedName,
+                category = category,
                 priceDiamonds = 0,
                 previewLabel = "VIP ${asset.vipLevel}",
-                emoji = if (cat == ShopCategory.ENTRY) "👑" else "💬",
+                emoji = resolvedEmoji,
                 colorHexList = colors,
                 frameAssetName = asset.url,
                 isHidden = true,
                 previewImageUrl = asset.url
             )
-        }
+        }.distinctBy { it.id }
         val changed = vipAssets != items || dynamicVipItems != nextVipItems
         vipAssets = items
         dynamicVipItems = nextVipItems
@@ -514,20 +535,42 @@ object ProfileStoreData {
 
     fun vipGiftTasselUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "gift_tassel")?.url
 
-    fun vipCardSkinAssetFor(vipLevel: Int): R2VipAsset? = vipAssetFor(vipLevel, "card_skin")
+    fun vipProfileCardAssetFor(vipLevel: Int): R2VipAsset? =
+        vipAssetFor(vipLevel, "profile_card")
+            ?: vipAssetFor(vipLevel, "card_skin")
+            ?: vipAssetFor(vipLevel, "profile_bg")
 
-    fun vipProfileBgAssetFor(vipLevel: Int): R2VipAsset? = vipAssetFor(vipLevel, "profile_bg")
-
-    fun vipUnlockedBackpackItemIds(upToVipLevel: Int): Set<String> {
-        if (upToVipLevel <= 0) return emptySet()
+    /** Returns ONLY the active VIP tier's exclusive items (never previous lower VIP tiers). */
+    fun vipUnlockedBackpackItemIds(activeVipLevel: Int): Set<String> {
+        val tier = vipTiers.firstOrNull { it.level == activeVipLevel } ?: return emptySet()
         val ids = mutableSetOf<String>()
-        vipTiers.filter { it.level in 1..upToVipLevel }.forEach { tier ->
-            ids.add(tier.frameItemId)
+        ids.add(tier.frameItemId)
+        if (vipAssetFor(tier.level, "entry") != null) {
+            ids.add("vip_entry_${tier.level}")
+        }
+        if (vipAssetFor(tier.level, "bubble") != null) {
+            ids.add("vip_bubble_${tier.level}")
+        } else {
             ids.add(tier.bubbleItemId)
-            if (vipAssetFor(tier.level, "entry") != null) ids.add("vip_entry_${tier.level}")
-            if (vipAssetFor(tier.level, "bubble") != null) ids.add("vip_bubble_${tier.level}")
+        }
+        if (vipProfileCardAssetFor(tier.level) != null) {
+            ids.add("vip_profile_card_${tier.level}")
         }
         return ids
+    }
+
+    /** True if [itemId] is a VIP-exclusive cosmetic belonging to a different VIP tier than [activeVipLevel]. */
+    fun isVipCosmeticForOtherTier(itemId: String, activeVipLevel: Int): Boolean {
+        val prefixes = listOf("frame_vip_", "vip_entry_", "vip_bubble_", "vip_profile_card_")
+        for (prefix in prefixes) {
+            if (itemId.startsWith(prefix)) {
+                val lvl = itemId.removePrefix(prefix).toIntOrNull()
+                if (lvl != null && lvl in 1..7) {
+                    return lvl != activeVipLevel
+                }
+            }
+        }
+        return false
     }
 
     fun mergeRemoteCatalog(result: R2CatalogResult) {

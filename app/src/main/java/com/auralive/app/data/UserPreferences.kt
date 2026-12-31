@@ -63,6 +63,7 @@ data class UserProfile(
     val equippedEntryType: String = "",
     val equippedBubbleId: String? = null,
     val equippedGiftPattiId: String? = null,
+    val equippedProfileCardId: String? = null,
     val followers: Int = 0,
     val following: Int = 0,
     val friends: Int = 0,
@@ -186,6 +187,7 @@ class UserPreferences(private val context: Context) {
         val EQUIPPED_ENTRY_TYPE = stringPreferencesKey("equipped_entry_type")
         val EQUIPPED_BUBBLE_ID = stringPreferencesKey("equipped_bubble_id")
         val EQUIPPED_PATTI_ID = stringPreferencesKey("equipped_patti_id")
+        val EQUIPPED_PROFILE_CARD_ID = stringPreferencesKey("equipped_profile_card_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
         val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
@@ -340,6 +342,7 @@ class UserPreferences(private val context: Context) {
             equippedEntryType = prefs[Keys.EQUIPPED_ENTRY_TYPE] ?: "",
             equippedBubbleId = prefs[Keys.EQUIPPED_BUBBLE_ID],
             equippedGiftPattiId = prefs[Keys.EQUIPPED_PATTI_ID],
+            equippedProfileCardId = prefs[Keys.EQUIPPED_PROFILE_CARD_ID],
             followers = prefs[Keys.FOLLOWERS] ?: 0,
             following = prefs[Keys.FOLLOWING] ?: 0,
             friends = prefs[Keys.FRIENDS] ?: 0,
@@ -383,12 +386,12 @@ class UserPreferences(private val context: Context) {
             val newlyUnlocked = if (nextVip > prevVip) nextVip else 0
 
             val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
-            val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+            val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet())
+                .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, nextVip) }
+                .toMutableSet()
             val newlyAddedItems = mutableSetOf<String>()
             unlockedTiers.forEach { tier ->
                 owned.add(tier.level.toString())
-                if (backpack.add(tier.frameItemId)) newlyAddedItems.add(tier.frameItemId)
-                if (backpack.add(tier.bubbleItemId)) newlyAddedItems.add(tier.bubbleItemId)
             }
             ProfileStoreData.vipUnlockedBackpackItemIds(nextVip).forEach { id ->
                 if (backpack.add(id)) newlyAddedItems.add(id)
@@ -402,6 +405,9 @@ class UserPreferences(private val context: Context) {
                 val topTier = ProfileStoreData.vipTiers.firstOrNull { it.level == nextVip }
                 if (topTier != null) {
                     prefs[Keys.EQUIPPED_FRAME_ID] = topTier.frameItemId
+                }
+                if (nextVip > 0 && prefs[Keys.EQUIPPED_PROFILE_CARD_ID] != "") {
+                    prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = "vip_profile_card_$nextVip"
                 }
             }
 
@@ -768,6 +774,10 @@ class UserPreferences(private val context: Context) {
                         prefs[Keys.EQUIPPED_PATTI_ID] = item.id
                     }
                 }
+                ShopCategory.PROFILE_CARD -> {
+                    val current = prefs[Keys.EQUIPPED_PROFILE_CARD_ID]
+                    prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = if (current == item.id) "" else item.id
+                }
                 ShopCategory.PROP -> Unit
             }
         }
@@ -1119,7 +1129,8 @@ class UserPreferences(private val context: Context) {
         coverUrl: String = "",
         bio: String = "",
         noblePoints: Long = 0L,
-        remoteVipLevel: Int = 0
+        remoteVipLevel: Int = 0,
+        equippedProfileCardId: String? = null
     ) {
         context.auraDataStore.edit { prefs ->
             if (uid.isNotBlank()) prefs[Keys.UID] = uid
@@ -1151,15 +1162,18 @@ class UserPreferences(private val context: Context) {
             if (effectiveVip > 0) {
                 prefs[Keys.VIP_LEVEL] = effectiveVip
                 val owned = (prefs[Keys.OWNED_VIP_LEVELS] ?: emptySet()).toMutableSet()
-                val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+                val backpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet())
+                    .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, effectiveVip) }
+                    .toMutableSet()
                 unlockedByNoble.forEach { t ->
                     owned.add(t.level.toString())
-                    backpack.add(t.frameItemId)
-                    backpack.add(t.bubbleItemId)
                 }
                 backpack.addAll(ProfileStoreData.vipUnlockedBackpackItemIds(effectiveVip))
                 prefs[Keys.OWNED_VIP_LEVELS] = owned
                 prefs[Keys.BACKPACK_ITEM_IDS] = backpack
+                if (equippedProfileCardId == null && prefs[Keys.EQUIPPED_PROFILE_CARD_ID] == null) {
+                    prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = "vip_profile_card_$effectiveVip"
+                }
             }
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
             if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
@@ -1191,6 +1205,7 @@ class UserPreferences(private val context: Context) {
             }
             if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
             if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
+            if (equippedProfileCardId != null) prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = equippedProfileCardId
         }
     }
 
@@ -1475,21 +1490,34 @@ class UserPreferences(private val context: Context) {
                     prefs[Keys.VIP_LEVEL] = nextLevel
                 }
                 val vipItems = ProfileStoreData.vipUnlockedBackpackItemIds(nextLevel)
-                if (vipItems.isNotEmpty()) {
-                    val curBackpack = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
-                    if (!vipItems.all { it in curBackpack }) {
-                        prefs[Keys.BACKPACK_ITEM_IDS] = curBackpack + vipItems
-                    }
+                val cleanedBackpack = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet())
+                    .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, nextLevel) }
+                    .toSet() + vipItems
+                if (prefs[Keys.BACKPACK_ITEM_IDS] != cleanedBackpack) {
+                    prefs[Keys.BACKPACK_ITEM_IDS] = cleanedBackpack
+                }
+                if (prefs[Keys.EQUIPPED_PROFILE_CARD_ID] != "") {
+                    prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = "vip_profile_card_$nextLevel"
                 }
             }
         }
     }
 
-    /** Adds all R2 VIP items unlocked up to [upToVipLevel] into Backpack automatically. */
-    suspend fun syncVipBackpackItems(upToVipLevel: Int) {
-        val ids = ProfileStoreData.vipUnlockedBackpackItemIds(upToVipLevel)
-        if (ids.isEmpty()) return
-        mergeBackpackItems(ids)
+    /** Adds only the active [activeVipLevel] items into Backpack and removes older VIP tier items. */
+    suspend fun syncVipBackpackItems(activeVipLevel: Int) {
+        val ids = ProfileStoreData.vipUnlockedBackpackItemIds(activeVipLevel)
+        context.auraDataStore.edit { prefs ->
+            val current = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+            val cleaned = current.filterNot {
+                ProfileStoreData.isVipCosmeticForOtherTier(it, activeVipLevel)
+            }.toSet() + ids
+            if (cleaned != current) {
+                prefs[Keys.BACKPACK_ITEM_IDS] = cleaned
+            }
+            if (activeVipLevel > 0 && prefs[Keys.EQUIPPED_PROFILE_CARD_ID] == null) {
+                prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = "vip_profile_card_$activeVipLevel"
+            }
+        }
     }
 
     suspend fun clearSession() {
@@ -1519,6 +1547,7 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
             prefs.remove(Keys.EQUIPPED_PATTI_ID)
+            prefs.remove(Keys.EQUIPPED_PROFILE_CARD_ID)
             prefs.remove(Keys.BACKPACK_ITEM_IDS)
             prefs.remove(Keys.WALLET_HISTORY_JSON)
             prefs.remove(Keys.FOLLOWERS)

@@ -197,9 +197,12 @@ fun ShopScreen(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 5 Tabs: Frame, Entry, Chat Bubble, Special UID, Prop
+            // Tabs: exclude VIP-only Profile Card from public Store
+            val storeCategories = remember {
+                ShopCategory.entries.filter { it != ShopCategory.PROFILE_CARD }
+            }
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(ShopCategory.entries) { category ->
+                items(storeCategories) { category ->
                     val isSelected = category == selectedCategory
                     Surface(
                         modifier = Modifier

@@ -24,7 +24,8 @@ data class RoomParticipant(
     val activeEmojiType: String? = null,
     val activeEmojiAt: Long = 0L,
     val lastSeenAt: Long = 0L,
-    val vipLevel: Int = 0
+    val vipLevel: Int = 0,
+    val cardSkinId: String? = null
 )
 
 data class RoomSeat(

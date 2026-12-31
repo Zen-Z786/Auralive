@@ -872,6 +872,49 @@ fun ShopItemVisualPreview(
                     }
                 }
             }
+            com.auralive.app.data.ShopCategory.PROFILE_CARD -> {
+                val asset = frameAssetName?.trim().orEmpty()
+                when {
+                    asset.endsWith(".mp4", ignoreCase = true) ||
+                        asset.endsWith(".webm", ignoreCase = true) ||
+                        asset.endsWith(".m4v", ignoreCase = true) -> {
+                        EntryVideoThumbImage(
+                            videoUrl = asset,
+                            fallbackEmoji = emoji,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
+                    asset.endsWith(".svga", ignoreCase = true) -> {
+                        SvgaStaticIcon(
+                            svgaSource = asset,
+                            fallbackEmoji = emoji,
+                            fallbackFontSize = 28.sp,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    asset.startsWith("http://", true) || asset.startsWith("https://", true) -> {
+                        AsyncImage(
+                            model = asset,
+                            contentDescription = previewLabel,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize().padding(6.dp)
+                        )
+                    }
+                    else -> {
+                        Box(
+                            modifier = Modifier
+                                .size(78.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(brush),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(text = "$emoji $previewLabel", color = colors.onGradient, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
             com.auralive.app.data.ShopCategory.PROP -> {
                 Box(
                     modifier = Modifier

@@ -215,6 +215,7 @@ fun VipScreen(
 
     val selectedTier = ProfileStoreData.vipTiers.first { it.level == selectedLevel }
     val theme = remember(selectedLevel) { visualThemeFor(selectedLevel) }
+    val isCurrentActiveVip = profile.vipLevel > 0 && profile.vipLevel == selectedTier.level
     val isOwned = profile.ownedVipLevels.contains(selectedTier.level) ||
         profile.vipLevel >= selectedTier.level ||
         profile.noblePoints >= selectedTier.requiredNoblePoints
@@ -410,7 +411,7 @@ fun VipScreen(
                             )
                         }
 
-                        if (isOwned) {
+                        if (isCurrentActiveVip) {
                             val frameEquipped = profile.equippedFrameId == selectedTier.frameItemId
                             Surface(
                                 modifier = Modifier
@@ -468,6 +469,7 @@ fun VipScreen(
     // Identification Preview & Equip Dialog (supports live MP4 alpha-mask, SVGA, PNG)
     previewStyle?.let { priv ->
         val styleUnlocked = isOwned && selectedLevel >= priv.minVipLevel
+        val canEquipThisTier = isCurrentActiveVip && selectedLevel >= priv.minVipLevel
         val isFrameCard = priv.id == "style_tiara"
         val isBubbleCard = priv.id == "style_chat_skin"
         AlertDialog(
@@ -512,7 +514,7 @@ fun VipScreen(
             },
             confirmButton = {
                 when {
-                    styleUnlocked && isFrameCard -> {
+                    canEquipThisTier && isFrameCard -> {
                         Button(
                             onClick = {
                                 onEquipFrame(selectedTier.frameItemId)
@@ -529,7 +531,7 @@ fun VipScreen(
                             )
                         }
                     }
-                    styleUnlocked && isBubbleCard -> {
+                    canEquipThisTier && isBubbleCard -> {
                         val effectiveBubbleId = remember(selectedTier.level, catalogRev) {
                             ProfileStoreData.shopItemById("vip_bubble_${selectedTier.level}")?.id
                                 ?: selectedTier.bubbleItemId
@@ -1190,11 +1192,15 @@ private fun VipIdentificationPreviewContent(
         "style_chat_skin" -> "bubble"
         "style_entry_effect" -> "entry"
         "style_gift_tassel" -> "gift_tassel"
-        "style_card_skin" -> "card_skin"
+        "style_profile_card", "style_card_skin" -> "profile_card"
         else -> ""
     }
     val remoteAsset = remember(selectedTier.level, slotKey, catalogRev) {
-        if (slotKey.isNotBlank()) ProfileStoreData.vipAssetFor(selectedTier.level, slotKey) else null
+        when (slotKey) {
+            "profile_card" -> ProfileStoreData.vipProfileCardAssetFor(selectedTier.level)
+            "" -> null
+            else -> ProfileStoreData.vipAssetFor(selectedTier.level, slotKey)
+        }
     }
 
     if (priv.id == "style_tiara") {

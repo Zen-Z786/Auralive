@@ -74,7 +74,8 @@ data class FirebaseUserProfile(
     val grantedItemIds: Set<String> = emptySet(),
     val grantedSpecialUid: String? = null,
     val grantedVipLevel: Int? = null,
-    val backpackItemIds: Set<String> = emptySet()
+    val backpackItemIds: Set<String> = emptySet(),
+    val equippedProfileCardId: String? = null
 )
 
 data class RoomPresenceParticipant(
@@ -120,6 +121,7 @@ data class UserProfileWallData(
     val country: String = "",
     val equippedFrameId: String? = null,
     val vipLevel: Int = 0,
+    val equippedProfileCardId: String? = null,
     val level: Int = 1,
     val wealthXp: Long = 0L,
     val charmTotal: Long = 0L,
@@ -642,7 +644,8 @@ object FirebaseRoomRepository {
                         equippedGiftPattiId = existingSnap.getString("equippedGiftPattiId")?.ifBlank { null },
                         grantedSpecialUid = existingSnap.getString("grantedSpecialUid")?.ifBlank { null },
                         grantedVipLevel = existingSnap.getLong("vipLevel")?.toInt(),
-                        backpackItemIds = readStringSet(existingSnap, "backpackItemIds")
+                        backpackItemIds = readStringSet(existingSnap, "backpackItemIds"),
+                        equippedProfileCardId = existingSnap.getString("equippedProfileCardId")
                     )
                 }
 
@@ -803,7 +806,8 @@ object FirebaseRoomRepository {
             equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
             grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
             grantedVipLevel = snap.getLong("vipLevel")?.toInt(),
-            backpackItemIds = readStringSet(snap, "backpackItemIds")
+            backpackItemIds = readStringSet(snap, "backpackItemIds"),
+            equippedProfileCardId = snap.getString("equippedProfileCardId")
         )
     }
 
@@ -854,7 +858,8 @@ object FirebaseRoomRepository {
         equippedBubbleId: String? = null,
         equippedGiftPattiId: String? = null,
         equippedEntryUrl: String? = null,
-        equippedEntryType: String? = null
+        equippedEntryType: String? = null,
+        equippedProfileCardId: String? = null
     ) {
         val fs = getFirestore(context) ?: return
         val authUid = currentAuthUid()
@@ -884,6 +889,9 @@ object FirebaseRoomRepository {
             if (equippedGiftPattiId != null && (cached == null || cached.equippedGiftPattiId.orEmpty() != equippedGiftPattiId)) {
                 updates["equippedGiftPattiId"] = equippedGiftPattiId
             }
+            if (equippedProfileCardId != null && (cached == null || cached.equippedProfileCardId != equippedProfileCardId)) {
+                updates["equippedProfileCardId"] = equippedProfileCardId
+            }
 
             if (updates.isNotEmpty() && lastUserProfilePayloadByUid[authUid] != updates) {
                 logWrite("saveUserProfile", "$COL_USERS/$authUid")
@@ -901,7 +909,8 @@ object FirebaseRoomRepository {
                         equippedEntryUrl = equippedEntryUrl ?: existing.equippedEntryUrl,
                         equippedEntryType = equippedEntryType ?: existing.equippedEntryType,
                         equippedBubbleId = equippedBubbleId?.ifBlank { null } ?: existing.equippedBubbleId,
-                        equippedGiftPattiId = equippedGiftPattiId?.ifBlank { null } ?: existing.equippedGiftPattiId
+                        equippedGiftPattiId = equippedGiftPattiId?.ifBlank { null } ?: existing.equippedGiftPattiId,
+                        equippedProfileCardId = equippedProfileCardId ?: existing.equippedProfileCardId
                     )
                 }
             }
@@ -1449,6 +1458,7 @@ object FirebaseRoomRepository {
             val equippedFrameId = userSnap?.getString("equippedFrameId")?.ifBlank { null }
                 ?: rankSnap?.getString("equippedFrameId")?.ifBlank { null }
             val vipLevel = (userSnap?.getLong("vipLevel") ?: 0L).toInt().coerceAtLeast(0)
+            val equippedProfileCardId = userSnap?.getString("equippedProfileCardId")
             val wealthXp = maxOf(
                 userSnap?.getLong("wealthXp") ?: 0L,
                 rankSnap?.getLong("wealthXp") ?: 0L
@@ -1505,6 +1515,7 @@ object FirebaseRoomRepository {
                 country = country,
                 equippedFrameId = equippedFrameId,
                 vipLevel = vipLevel,
+                equippedProfileCardId = equippedProfileCardId,
                 level = level,
                 wealthXp = wealthXp,
                 charmTotal = charmTotal,
