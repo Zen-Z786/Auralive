@@ -78,6 +78,7 @@ import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
+import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -193,14 +194,26 @@ fun ProfileScreen(
                             Spacer(modifier = Modifier.width(14.dp))
 
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = profile.name.ifBlank { "Aura User" },
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = colors.textPrimary,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = profile.name.ifBlank { "Aura User" },
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (profile.vipLevel > 0 && !profile.vipHideBadge) {
+                                        VipNameplateBadge(
+                                            vipLevel = profile.vipLevel,
+                                            compact = true
+                                        )
+                                    }
+                                }
 
                                 Spacer(modifier = Modifier.height(6.dp))
 

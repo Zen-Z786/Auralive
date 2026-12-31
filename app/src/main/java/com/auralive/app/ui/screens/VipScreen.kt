@@ -54,6 +54,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,9 @@ import com.auralive.app.data.UserProfile
 import com.auralive.app.data.VipStylePrivilege
 import com.auralive.app.data.VipTier
 import com.auralive.app.ui.components.AvatarWithFrame
+import com.auralive.app.ui.components.EntryVideoThumbImage
+import com.auralive.app.ui.components.SvgaStaticIcon
+import com.auralive.app.ui.components.VipNameplateBadge
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -111,13 +115,18 @@ fun VipScreen(
     var showSettingsDialog by remember { mutableStateOf(false) }
     var showHelpDialog by remember { mutableStateOf(false) }
     var previewStyle by remember { mutableStateOf<VipStylePrivilege?>(null) }
+    val catalogRev = ProfileStoreData.catalogRevision
+
+    LaunchedEffect(Unit) {
+        ProfileStoreData.ensureRemoteCatalogLoaded(forceRefresh = true)
+    }
 
     val selectedTier = ProfileStoreData.vipTiers.first { it.level == selectedLevel }
     val isOwned = profile.ownedVipLevels.contains(selectedTier.level) ||
         profile.vipLevel >= selectedTier.level ||
         profile.noblePoints >= selectedTier.requiredNoblePoints
 
-    val vipFrameItem = remember(selectedTier.frameItemId) {
+    val vipFrameItem = remember(selectedTier.frameItemId, catalogRev) {
         ProfileStoreData.frameItemById(selectedTier.frameItemId)
     }
     val vipFrameColors = remember(vipFrameItem) {
@@ -807,15 +816,19 @@ fun VipScreen(
                         }
                     }
                     styleUnlocked && isBubbleCard -> {
+                        val effectiveBubbleId = remember(selectedTier.level, catalogRev) {
+                            ProfileStoreData.shopItemById("vip_bubble_${selectedTier.level}")?.id
+                                ?: selectedTier.bubbleItemId
+                        }
                         Button(
                             onClick = {
-                                onEquipBubble(selectedTier.bubbleItemId)
+                                onEquipBubble(effectiveBubbleId)
                                 previewStyle = null
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = NobleGold, contentColor = Color(0xFF3A2406))
                         ) {
                             Text(
-                                if (profile.equippedBubbleId == selectedTier.bubbleItemId) "Remove Chat Skin" else "Equip Chat Skin",
+                                if (profile.equippedBubbleId == effectiveBubbleId) "Remove Chat Skin" else "Equip Chat Skin",
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -1255,6 +1268,32 @@ private fun StylePrivilegeCard(
 }
 
 @Composable
+private fun VipR2AssetPreview(
+    asset: com.auralive.app.data.R2VipAsset,
+    modifier: Modifier = Modifier
+) {
+    when (asset.mediaType) {
+        "svga" -> SvgaStaticIcon(
+            svgaSource = asset.url,
+            fallbackEmoji = "👑",
+            fallbackFontSize = 24.sp,
+            modifier = modifier
+        )
+        "video" -> EntryVideoThumbImage(
+            videoUrl = asset.url,
+            fallbackEmoji = "👑",
+            modifier = modifier
+        )
+        else -> AsyncImage(
+            model = asset.url,
+            contentDescription = asset.name,
+            contentScale = ContentScale.Fit,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
 private fun StylePreviewVisual(
     priv: VipStylePrivilege,
     selectedTier: VipTier,
@@ -1263,6 +1302,47 @@ private fun StylePreviewVisual(
     frameColors: List<Color>?,
     tierGradient: Brush
 ) {
+    val catalogRev = ProfileStoreData.catalogRevision
+    val slotKey = when (priv.id) {
+        "style_car" -> "car"
+        "style_identity" -> "badge"
+        "style_nameplate" -> "nameplate"
+        "style_royal_entry", "style_entry_effect" -> "entry"
+        "style_tiara" -> "frame"
+        "style_taillight" -> "taillight"
+        "style_profile_bg" -> "profile_bg"
+        "style_chat_skin" -> "bubble"
+        "style_card_skin" -> "card_skin"
+        else -> ""
+    }
+    val remoteAsset = remember(selectedTier.level, slotKey, catalogRev) {
+        if (slotKey.isNotBlank()) ProfileStoreData.vipAssetFor(selectedTier.level, slotKey) else null
+    }
+
+    if (priv.id == "style_tiara") {
+        AvatarWithFrame(
+            name = profile.name.ifBlank { "VIP" },
+            avatarIndex = profile.avatarIndex,
+            svgaSource = remoteAsset?.url ?: frameAssetName,
+            size = 66.dp,
+            frameColors = frameColors,
+            avatarUrl = profile.avatarUrl
+        )
+        return
+    }
+
+    if (remoteAsset != null) {
+        VipR2AssetPreview(
+            asset = remoteAsset,
+            modifier = if (priv.isWide) {
+                Modifier.fillMaxWidth(0.86f).height(64.dp).clip(RoundedCornerShape(10.dp))
+            } else {
+                Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))
+            }
+        )
+        return
+    }
+
     when (priv.id) {
         "style_car" -> {
             Box(

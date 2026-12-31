@@ -1171,11 +1171,27 @@ fun AuraNavGraph(
         if (cachedEmojis.isNotEmpty()) {
             RoomEmojiCatalog.mergeRemote(cachedEmojis)
         }
+        val cachedVip = CloudflareR2Uploader.readCachedVipCatalog(context)
+        if (cachedVip.isNotEmpty()) {
+            ProfileStoreData.mergeVipAssets(cachedVip)
+            userPreferences.syncVipBackpackItems(currentProfile.vipLevel)
+        }
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
         }
         RoomEmojiCatalog.mergeRemote(CloudflareR2Uploader.fetchEmojiCatalog())
+        val freshVip = CloudflareR2Uploader.fetchVipCatalog(forceRefresh = true)
+        if (freshVip.isNotEmpty()) {
+            ProfileStoreData.mergeVipAssets(freshVip)
+            userPreferences.syncVipBackpackItems(currentProfile.vipLevel)
+        }
+    }
+
+    LaunchedEffect(currentProfile.vipLevel) {
+        if (currentProfile.vipLevel > 0) {
+            userPreferences.syncVipBackpackItems(currentProfile.vipLevel)
+        }
     }
 
     LaunchedEffect(currentProfile.isLoggedIn) {

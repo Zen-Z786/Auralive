@@ -300,7 +300,7 @@ object ProfileStoreData {
             previewImageUrl = "vip1_frame.svga",
             vipLevel = 1,
             priceDiamonds = 80,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFF38BDF8, 0xFF9333EA)
         ),
         FrameItem(
@@ -310,7 +310,7 @@ object ProfileStoreData {
             previewImageUrl = "vip2_frame.svga",
             vipLevel = 2,
             priceDiamonds = 140,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFF10B981, 0xFFF59E0B)
         ),
         FrameItem(
@@ -320,7 +320,7 @@ object ProfileStoreData {
             previewImageUrl = "vip3_frame.svga",
             vipLevel = 3,
             priceDiamonds = 220,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFFFACC15, 0xFF2563EB)
         ),
         FrameItem(
@@ -330,7 +330,7 @@ object ProfileStoreData {
             previewImageUrl = "vip4_frame.svga",
             vipLevel = 4,
             priceDiamonds = 320,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFFA855F7, 0xFFF59E0B)
         ),
         FrameItem(
@@ -340,7 +340,7 @@ object ProfileStoreData {
             previewImageUrl = "vip5_frame.svga",
             vipLevel = 5,
             priceDiamonds = 480,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFFEF4444, 0xFFFACC15)
         ),
         FrameItem(
@@ -350,7 +350,7 @@ object ProfileStoreData {
             previewImageUrl = "vip6_frame.svga",
             vipLevel = 6,
             priceDiamonds = 700,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFF0EA5E9, 0xFF9333EA)
         ),
         FrameItem(
@@ -360,7 +360,7 @@ object ProfileStoreData {
             previewImageUrl = "vip7_frame.svga",
             vipLevel = 7,
             priceDiamonds = 1000,
-            isHidden = false,
+            isHidden = true,
             colorHexList = listOf(0xFFF43F5E, 0xFFFACC15)
         ),
         FrameItem(
@@ -421,6 +421,12 @@ object ProfileStoreData {
         private set
 
     @Volatile
+    private var vipAssets: List<R2VipAsset> = emptyList()
+
+    @Volatile
+    private var dynamicVipItems: List<ShopItem> = emptyList()
+
+    @Volatile
     var isRemoteCatalogLoaded: Boolean = false
         private set
 
@@ -428,7 +434,17 @@ object ProfileStoreData {
         private set
 
     val frames: List<FrameItem>
-        get() = (builtInFrames + dynamicFrames + adminFrames).distinctBy { it.id }
+        get() {
+            val baseResolved = builtInFrames.map { frame ->
+                if (frame.vipLevel in 1..7) {
+                    val r2Url = vipAssetFor(frame.vipLevel, "frame")?.url
+                    if (!r2Url.isNullOrBlank()) {
+                        frame.copy(svgaUrl = r2Url, previewImageUrl = r2Url)
+                    } else frame
+                } else frame
+            }
+            return (baseResolved + dynamicFrames + adminFrames).distinctBy { it.id }
+        }
 
     val shopItems: List<ShopItem>
         get() = frames.map { frame ->
@@ -444,14 +460,76 @@ object ProfileStoreData {
                 isHidden = frame.isHidden,
                 previewImageUrl = frame.previewImageUrl
             )
-        } + (builtInNonFrameItems + dynamicNonFrameItems + adminNonFrameItems).distinctBy { it.id }
+        } + (builtInNonFrameItems + dynamicNonFrameItems + adminNonFrameItems + dynamicVipItems).distinctBy { it.id }
 
     suspend fun ensureRemoteCatalogLoaded(forceRefresh: Boolean = false): Boolean {
+        val vipItems = CloudflareR2Uploader.fetchVipCatalog(forceRefresh = forceRefresh)
+        if (vipItems.isNotEmpty()) {
+            mergeVipAssets(vipItems)
+        }
         if (isRemoteCatalogLoaded && !forceRefresh) return true
         val catalog = CloudflareR2Uploader.fetchR2Catalog(forceRefresh = forceRefresh) ?: return isRemoteCatalogLoaded
         mergeRemoteCatalog(catalog)
         RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
         return true
+    }
+
+    fun mergeVipAssets(items: List<R2VipAsset>) {
+        val nextVipItems = items.mapNotNull { asset ->
+            val cat = when (asset.slot) {
+                "entry" -> ShopCategory.ENTRY
+                "bubble" -> ShopCategory.CHAT_BUBBLE
+                else -> return@mapNotNull null
+            }
+            val tier = vipTiers.firstOrNull { it.level == asset.vipLevel }
+            val colors = if (tier != null) {
+                listOf(tier.primaryColorHex, tier.secondaryColorHex)
+            } else {
+                listOf(0xFFF59E0B, 0xFF9333EA)
+            }
+            ShopItem(
+                id = "vip_${asset.slot}_${asset.vipLevel}",
+                name = "VIP ${asset.vipLevel} ${if (cat == ShopCategory.ENTRY) "Entry" else "Chat Skin"}",
+                category = cat,
+                priceDiamonds = 0,
+                previewLabel = "VIP ${asset.vipLevel}",
+                emoji = if (cat == ShopCategory.ENTRY) "👑" else "💬",
+                colorHexList = colors,
+                frameAssetName = asset.url,
+                isHidden = true,
+                previewImageUrl = asset.url
+            )
+        }
+        val changed = vipAssets != items || dynamicVipItems != nextVipItems
+        vipAssets = items
+        dynamicVipItems = nextVipItems
+        if (changed) {
+            catalogRevision++
+        }
+    }
+
+    fun vipAssetFor(vipLevel: Int, slot: String): R2VipAsset? {
+        if (vipLevel !in 1..7) return null
+        val cleanSlot = slot.trim().lowercase()
+        return vipAssets.firstOrNull { it.vipLevel == vipLevel && it.slot == cleanSlot }
+    }
+
+    fun vipNameplateUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "nameplate")?.url
+
+    fun vipBadgeUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "badge")?.url
+
+    fun vipEntryUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "entry")?.url
+
+    fun vipUnlockedBackpackItemIds(upToVipLevel: Int): Set<String> {
+        if (upToVipLevel <= 0) return emptySet()
+        val ids = mutableSetOf<String>()
+        vipTiers.filter { it.level in 1..upToVipLevel }.forEach { tier ->
+            ids.add(tier.frameItemId)
+            ids.add(tier.bubbleItemId)
+            if (vipAssetFor(tier.level, "entry") != null) ids.add("vip_entry_${tier.level}")
+            if (vipAssetFor(tier.level, "bubble") != null) ids.add("vip_bubble_${tier.level}")
+        }
+        return ids
     }
 
     fun mergeRemoteCatalog(result: R2CatalogResult) {
@@ -594,7 +672,7 @@ object ProfileStoreData {
         }
     }
 
-    fun shopVisibleFrames(): List<FrameItem> = frames.filter { !it.isHidden }
+    fun shopVisibleFrames(): List<FrameItem> = frames.filter { !it.isHidden && it.vipLevel <= 0 }
 
     fun shopVisibleItems(category: ShopCategory): List<ShopItem> =
         shopItems.filter { it.category == category && !it.isHidden }

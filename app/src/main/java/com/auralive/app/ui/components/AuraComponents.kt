@@ -932,3 +932,59 @@ private fun EntryVideoThumbImage(
         Text(text = fallbackEmoji, fontSize = 34.sp)
     }
 }
+
+/**
+ * Displays the user's active VIP nameplate fetched automatically from Cloudflare R2 (`vip/nameplate/`),
+ * with a clean Royal Gold fallback pill if no image/SVGA is uploaded yet for [vipLevel].
+ */
+@Composable
+fun VipNameplateBadge(
+    vipLevel: Int,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
+    if (vipLevel !in 1..7) return
+    val catalogRev = ProfileStoreData.catalogRevision
+    val nameplateUrl = remember(vipLevel, catalogRev) {
+        ProfileStoreData.vipNameplateUrlFor(vipLevel)
+            ?: ProfileStoreData.vipBadgeUrlFor(vipLevel)
+    }
+    if (!nameplateUrl.isNullOrBlank()) {
+        val h = if (compact) 16.dp else 24.dp
+        val maxW = if (compact) 56.dp else 88.dp
+        if (nameplateUrl.substringBefore('?').lowercase().endsWith(".svga")) {
+            SvgaStaticIcon(
+                svgaSource = nameplateUrl,
+                fallbackEmoji = "VIP$vipLevel",
+                fallbackFontSize = if (compact) 8.sp else 10.sp,
+                modifier = modifier.height(h).widthIn(min = h, max = maxW)
+            )
+        } else {
+            AsyncImage(
+                model = nameplateUrl,
+                contentDescription = "VIP $vipLevel Nameplate",
+                contentScale = ContentScale.Fit,
+                modifier = modifier.height(h).widthIn(min = h, max = maxW)
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier
+                .background(
+                    Brush.horizontalGradient(listOf(Color(0xFF3B1A00), Color(0xFF78350F))),
+                    RoundedCornerShape(50)
+                )
+                .border(0.8.dp, Color(0xFFFFD700), RoundedCornerShape(50))
+                .padding(horizontal = if (compact) 5.dp else 8.dp, vertical = if (compact) 1.dp else 2.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "👑 VIP$vipLevel",
+                color = Color(0xFFFFEB3B),
+                fontSize = if (compact) 8.sp else 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
+    }
+}

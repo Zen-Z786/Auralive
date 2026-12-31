@@ -91,6 +91,7 @@ import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GiftThumbIcon
+import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
@@ -490,19 +491,10 @@ fun UserProfileScreen(
                         )
                         if (displayVipLevel > 0) {
                             Spacer(modifier = Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color(0xFFF59E0B).copy(alpha = 0.22f),
-                                border = BorderStroke(0.8.dp, WallBrightGold)
-                            ) {
-                                Text(
-                                    text = "VIP$displayVipLevel",
-                                    color = WallBrightGold,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
+                            VipNameplateBadge(
+                                vipLevel = displayVipLevel,
+                                compact = false
+                            )
                         }
                         if (displayCountry.isNotBlank()) {
                             Spacer(modifier = Modifier.width(6.dp))

@@ -42,6 +42,7 @@ import coil.compose.AsyncImage
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomEntryBannerEvent
+import com.auralive.app.ui.components.VipNameplateBadge
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -173,20 +174,10 @@ fun RoomEntryBanner(
                             modifier = Modifier.weight(1f, fill = false)
                         )
                         if (event.vipLevel >= 1) {
-                            Box(
-                                modifier = Modifier
-                                    .background(Color(0xCC3B1A00), RoundedCornerShape(50))
-                                    .border(0.7.dp, Color(0xFFFFD700), RoundedCornerShape(50))
-                                    .padding(horizontal = 5.dp, vertical = 0.5.dp)
-                            ) {
-                                Text(
-                                    text = "VIP${event.vipLevel}",
-                                    color = Color(0xFFFFEB3B),
-                                    fontSize = 8.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 1
-                                )
-                            }
+                            VipNameplateBadge(
+                                vipLevel = event.vipLevel,
+                                compact = true
+                            )
                         }
                     }
 

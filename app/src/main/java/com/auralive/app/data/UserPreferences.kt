@@ -390,6 +390,9 @@ class UserPreferences(private val context: Context) {
                 if (backpack.add(tier.frameItemId)) newlyAddedItems.add(tier.frameItemId)
                 if (backpack.add(tier.bubbleItemId)) newlyAddedItems.add(tier.bubbleItemId)
             }
+            ProfileStoreData.vipUnlockedBackpackItemIds(nextVip).forEach { id ->
+                if (backpack.add(id)) newlyAddedItems.add(id)
+            }
             if (unlockedTiers.isNotEmpty()) {
                 prefs[Keys.OWNED_VIP_LEVELS] = owned
                 prefs[Keys.BACKPACK_ITEM_IDS] = backpack
@@ -1154,6 +1157,7 @@ class UserPreferences(private val context: Context) {
                     backpack.add(t.frameItemId)
                     backpack.add(t.bubbleItemId)
                 }
+                backpack.addAll(ProfileStoreData.vipUnlockedBackpackItemIds(effectiveVip))
                 prefs[Keys.OWNED_VIP_LEVELS] = owned
                 prefs[Keys.BACKPACK_ITEM_IDS] = backpack
             }
@@ -1470,8 +1474,22 @@ class UserPreferences(private val context: Context) {
                 if ((prefs[Keys.VIP_LEVEL] ?: 0) != nextLevel) {
                     prefs[Keys.VIP_LEVEL] = nextLevel
                 }
+                val vipItems = ProfileStoreData.vipUnlockedBackpackItemIds(nextLevel)
+                if (vipItems.isNotEmpty()) {
+                    val curBackpack = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+                    if (!vipItems.all { it in curBackpack }) {
+                        prefs[Keys.BACKPACK_ITEM_IDS] = curBackpack + vipItems
+                    }
+                }
             }
         }
+    }
+
+    /** Adds all R2 VIP items unlocked up to [upToVipLevel] into Backpack automatically. */
+    suspend fun syncVipBackpackItems(upToVipLevel: Int) {
+        val ids = ProfileStoreData.vipUnlockedBackpackItemIds(upToVipLevel)
+        if (ids.isEmpty()) return
+        mergeBackpackItems(ids)
     }
 
     suspend fun clearSession() {

@@ -215,6 +215,7 @@ import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
 import com.auralive.app.ui.components.SvgaFrameView
 import com.auralive.app.ui.components.SvgaStaticIcon
+import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -2527,22 +2528,33 @@ private fun RoomMicSeatItem(
 
         Spacer(modifier = Modifier.height(if (compactMode) 4.dp else 6.dp))
 
-        Text(
-            text = occupant?.name?.split(" ")?.firstOrNull() ?: "No.${seat.seatNumber}",
-            fontSize = if (compactMode) 10.sp else 12.sp,
-            color = if (occupant != null) Color.White else Color.White.copy(alpha = 0.84f),
-            fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Medium,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.85f),
-                    offset = Offset(0f, 1.5f),
-                    blurRadius = 4f
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            if (occupant != null && occupant.vipLevel > 0) {
+                VipNameplateBadge(
+                    vipLevel = occupant.vipLevel,
+                    compact = true
                 )
-            ),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
+            }
+            Text(
+                text = occupant?.name?.split(" ")?.firstOrNull() ?: "No.${seat.seatNumber}",
+                fontSize = if (compactMode) 10.sp else 12.sp,
+                color = if (occupant != null) Color.White else Color.White.copy(alpha = 0.84f),
+                fontWeight = if (occupant != null) FontWeight.Bold else FontWeight.Medium,
+                style = TextStyle(
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.85f),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 4f
+                    )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+        }
     }
 }
 
@@ -2949,42 +2961,60 @@ private fun RoomChatRow(
             }
         }
 
-        if (hasRemoteBubble) {
-            Box(
-                modifier = Modifier.widthIn(min = 104.dp, max = 296.dp)
-            ) {
-                ChatBubbleBackgroundLayer(
-                    bubbleAsset = bubbleAsset,
-                    mirrorHorizontal = false,
-                    modifier = Modifier.matchParentSize()
-                )
-                chatTextBlock(Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
-            }
-        } else {
-            val borderBrush = if (!bubbleColors.isNullOrEmpty()) {
-                Brush.horizontalGradient(bubbleColors)
+        val senderVipLevel = remember(message.vipLevel, message.senderName, participants) {
+            if (message.vipLevel > 0) {
+                message.vipLevel
             } else {
-                Brush.linearGradient(listOf(GlassBorderSubtle, GlassBorderSubtle))
+                participants.firstOrNull { it.name == message.senderName }?.vipLevel ?: 0
             }
-            Surface(
-                modifier = Modifier.widthIn(max = 296.dp),
-                shape = RoundedCornerShape(12.dp),
-                color = if (bubbleColors != null) Color.Transparent else GlassPillDark,
-                border = BorderStroke(0.8.dp, borderBrush)
-            ) {
-                Box {
-                    if (bubbleColors != null && bubbleColors.size >= 2) {
-                        Box(
-                            modifier = Modifier
-                                .matchParentSize()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        bubbleColors.map { it.copy(alpha = 0.45f) }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (senderVipLevel > 0) {
+                VipNameplateBadge(
+                    vipLevel = senderVipLevel,
+                    compact = true
+                )
+            }
+            if (hasRemoteBubble) {
+                Box(
+                    modifier = Modifier.widthIn(min = 104.dp, max = 296.dp)
+                ) {
+                    ChatBubbleBackgroundLayer(
+                        bubbleAsset = bubbleAsset,
+                        mirrorHorizontal = false,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    chatTextBlock(Modifier.padding(horizontal = 18.dp, vertical = 10.dp))
+                }
+            } else {
+                val borderBrush = if (!bubbleColors.isNullOrEmpty()) {
+                    Brush.horizontalGradient(bubbleColors)
+                } else {
+                    Brush.linearGradient(listOf(GlassBorderSubtle, GlassBorderSubtle))
+                }
+                Surface(
+                    modifier = Modifier.widthIn(max = 296.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (bubbleColors != null) Color.Transparent else GlassPillDark,
+                    border = BorderStroke(0.8.dp, borderBrush)
+                ) {
+                    Box {
+                        if (bubbleColors != null && bubbleColors.size >= 2) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            bubbleColors.map { it.copy(alpha = 0.45f) }
+                                        )
                                     )
-                                )
-                        )
+                            )
+                        }
+                        chatTextBlock(Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                     }
-                    chatTextBlock(Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                 }
             }
         }

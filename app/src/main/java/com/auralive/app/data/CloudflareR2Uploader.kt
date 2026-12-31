@@ -58,6 +58,16 @@ data class R2CatalogResult(
     val hiddenItems: List<R2CatalogItem>
 )
 
+data class R2VipAsset(
+    val id: String,
+    val key: String,
+    val name: String,
+    val slot: String,
+    val vipLevel: Int,
+    val mediaType: String,
+    val url: String
+)
+
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
@@ -183,7 +193,7 @@ object CloudflareR2Uploader {
         val forbiddenFolders = listOf(
             "chat_bubble", "chat_buble", "bubble/", "bubbles/",
             "frames/", "frame/", "entry/", "entries/",
-            "gift_patti", "patti/", "gifts/", "gift/"
+            "gift_patti", "patti/", "gifts/", "gift/", "vip/"
         )
         if (forbiddenFolders.any { clean.contains(it) }) return false
         return clean.startsWith("wallpapers/") || clean.contains("/wallpapers/")
@@ -493,5 +503,51 @@ object CloudflareR2Uploader {
             fallback = null,
             parser = ::parseR2CatalogJson
         )
+    }
+
+    private fun parseVipCatalogJson(json: JSONObject): List<R2VipAsset> {
+        val arr = json.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val url = o.optString("url").trim()
+                val slot = o.optString("slot").trim().lowercase()
+                val vipLevel = o.optInt("vipLevel", 0)
+                if (url.isBlank() || slot.isBlank() || vipLevel !in 1..7) continue
+                add(
+                    R2VipAsset(
+                        id = o.optString("id").ifBlank { "r2_vip_${vipLevel}_$slot" },
+                        key = o.optString("key"),
+                        name = o.optString("name").ifBlank { "VIP $vipLevel $slot" },
+                        slot = slot,
+                        vipLevel = vipLevel,
+                        mediaType = o.optString("mediaType", "image").lowercase(),
+                        url = url
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun readCachedVipCatalog(
+        context: Context,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<R2VipAsset> = withContext(Dispatchers.IO) {
+        initDiskCache(context)
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/vip"
+        readDiskCache(cleanEndpoint, ::parseVipCatalogJson)?.value ?: emptyList()
+    }
+
+    suspend fun fetchVipCatalog(
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): List<R2VipAsset> {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/vip"
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = emptyList<R2VipAsset>(),
+            parser = ::parseVipCatalogJson
+        ) ?: emptyList()
     }
 }

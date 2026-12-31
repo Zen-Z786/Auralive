@@ -111,6 +111,7 @@ class RoomController(
         }
 
         // Owner is auto-seated on Seat 1 with Mic OFF; everyone else enters as Audience.
+        val visibleVipLevel = if (currentUser.vipHideBadge) 0 else currentUser.vipLevel
         val meParticipant = RoomParticipant(
             userId = LOCAL_USER_ID,
             name = myName,
@@ -125,7 +126,8 @@ class RoomController(
                 savedAdmins.contains(LOCAL_USER_ID) -> RoomRole.ADMIN
                 else -> RoomRole.MEMBER
             },
-            isMicOn = false
+            isMicOn = false,
+            vipLevel = visibleVipLevel
         )
 
         val seats = (1..room.seatCount).map { num ->
@@ -172,7 +174,6 @@ class RoomController(
             ),
             entryChatMsg
         )
-        val visibleVipLevel = if (currentUser.vipHideBadge) 0 else currentUser.vipLevel
         val entryBanner = RoomEntryBannerEvent(
             id = System.nanoTime(),
             userId = LOCAL_USER_ID,
@@ -263,7 +264,8 @@ class RoomController(
             val initialEntryUrl: String? = run {
                 val fromProfile = currentUser.equippedEntryUrl.trim()
                 val fromCatalog = ProfileStoreData.entryUrlForId(currentUser.equippedEntryId).orEmpty()
-                fromProfile.ifBlank { fromCatalog }.ifBlank { null }
+                val fromVip = if (currentUser.vipLevel > 0) ProfileStoreData.vipEntryUrlFor(currentUser.vipLevel).orEmpty() else ""
+                fromProfile.ifBlank { fromCatalog }.ifBlank { fromVip }.ifBlank { null }
             }
             val pattiUrl = ProfileStoreData.shopItemById(currentUser.equippedGiftPattiId)?.frameAssetName
 
@@ -1361,6 +1363,7 @@ class RoomController(
             put("role", participant.role.name)
             put("isMicOn", participant.isMicOn && !participant.isMutedByMod)
             put("isMutedByMod", participant.isMutedByMod)
+            put("vipLevel", participant.vipLevel)
         }
         com.auralive.app.audio.AuraSignalingManager.publish("seat_state", payload, roomId)
     }
@@ -1418,6 +1421,7 @@ class RoomController(
         val sigMic = signalMicStatesByUserId[mappedId]
         val payloadMuted = payload.optBoolean("isMutedByMod", false)
         val payloadMicOn = if (payloadMuted) false else payload.optBoolean("isMicOn", false)
+        val payloadVipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7)
 
         if (action == "audience_here") {
             if (mappedId == LOCAL_USER_ID) return null
@@ -1432,7 +1436,8 @@ class RoomController(
                 frameId = frameId,
                 bubbleId = bubbleId,
                 role = parsedRole,
-                isMicOn = false
+                isMicOn = false,
+                vipLevel = payloadVipLevel
             )
             val updatedAudience = (listOf(audP) + current.audience.filterNot { it.userId == mappedId })
                 .distinctBy { it.userId }
@@ -1469,7 +1474,8 @@ class RoomController(
                 activeEmojiUrl = existingOcc?.activeEmojiUrl,
                 activeEmojiType = existingOcc?.activeEmojiType,
                 activeEmojiAt = existingOcc?.activeEmojiAt ?: 0L,
-                lastSeenAt = System.currentTimeMillis()
+                lastSeenAt = System.currentTimeMillis(),
+                vipLevel = maxOf(payloadVipLevel, existingOcc?.vipLevel ?: 0)
             )
             signalSeatOccupantsBySeat = (signalSeatOccupantsBySeat.filterValues { it.userId != mappedId }) +
                 (seatNumber to occ)
@@ -1508,7 +1514,8 @@ class RoomController(
                     frameId = frameId,
                     bubbleId = bubbleId,
                     role = parsedRole,
-                    isMicOn = false
+                    isMicOn = false,
+                    vipLevel = payloadVipLevel
                 )
             val updatedSeats = current.seats.map { seat ->
                 if (seat.occupant?.userId == mappedId || (seat.seatNumber == seatNumber && seat.occupant?.uid == uid)) {
@@ -1730,7 +1737,8 @@ class RoomController(
                     avatarIndex = profile.avatarIndex,
                     avatarUrl = profile.avatarUrl,
                     frameId = profile.equippedFrameId,
-                    bubbleId = profile.equippedBubbleId
+                    bubbleId = profile.equippedBubbleId,
+                    vipLevel = effectiveVip
                 )
             } else {
                 p
@@ -1936,7 +1944,8 @@ class RoomController(
                 avatarUrl = normalizedEvent.avatarUrl,
                 frameId = normalizedEvent.frameId,
                 role = current.roleOf(enteringId),
-                isMicOn = false
+                isMicOn = false,
+                vipLevel = normalizedEvent.vipLevel
             )
             current.audience + enteringParticipant
         } else {
@@ -2050,7 +2059,8 @@ class RoomController(
             senderName = enforcedSenderName,
             text = clean,
             isFromMe = true,
-            bubbleId = resolvedBubble
+            bubbleId = resolvedBubble,
+            vipLevel = meParticipant?.vipLevel ?: myVipLevel
         )
         _session.value = current.copy(messages = (current.messages + myMsg).takeLast(90))
         publishSignalChatMessage(current.room.id, myMsg)
@@ -2083,7 +2093,8 @@ class RoomController(
             giftFallbackEmoji = payload.optString("giftFallbackEmoji").ifBlank { null },
             giftPrefixText = payload.optString("giftPrefixText").ifBlank { null },
             giftSuffixText = payload.optString("giftSuffixText").ifBlank { null },
-            bubbleId = payload.optString("bubbleId").ifBlank { null }
+            bubbleId = payload.optString("bubbleId").ifBlank { null },
+            vipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7)
         )
         _session.value = current.copy(messages = (current.messages + msg).takeLast(90))
     }
@@ -2098,6 +2109,7 @@ class RoomController(
             put("text", message.text)
             put("isSystem", message.isSystem)
             put("bubbleId", message.bubbleId.orEmpty())
+            put("vipLevel", message.vipLevel)
             put("giftIconUrl", message.giftIconUrl.orEmpty())
             put("giftFallbackEmoji", message.giftFallbackEmoji.orEmpty())
             put("giftPrefixText", message.giftPrefixText.orEmpty())

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.auralive.app.ui.components.VipNameplateBadge
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -199,20 +200,10 @@ fun VipGiftAnnouncementOverlay(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Box(
-                            modifier = Modifier
-                                .background(VipTagGradient, RoundedCornerShape(50))
-                                .border(0.8.dp, Color(0xFFFFD700), RoundedCornerShape(50))
-                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                        ) {
-                            Text(
-                                text = "👑 VIP${banner.vipLevel}",
-                                color = Color(0xFFFFEB3B),
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                        }
+                        VipNameplateBadge(
+                            vipLevel = banner.vipLevel,
+                            compact = true
+                        )
                         Box(
                             modifier = Modifier
                                 .background(Color(0xFF0284C7), RoundedCornerShape(50))
