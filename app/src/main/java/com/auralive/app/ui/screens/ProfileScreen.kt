@@ -72,14 +72,12 @@ import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
-import com.auralive.app.ui.components.AlphaVideoScaleMode
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.components.VipAssetVisualLayer
 import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraGradientColors
@@ -120,16 +118,6 @@ fun ProfileScreen(
         equippedFrameItem?.colorHexList?.map { Color(it) }
     }
     val equippedFrameSvga = equippedFrameItem?.svgaUrl
-    val catalogRev = ProfileStoreData.catalogRevision
-    val effectiveVipLevel = if (profile.vipHideBadge) 0 else profile.vipLevel
-    val cardSkinAsset = remember(effectiveVipLevel, catalogRev) {
-        if (effectiveVipLevel > 0) ProfileStoreData.vipCardSkinAssetFor(effectiveVipLevel) else null
-    }
-    val profileBgAsset = remember(effectiveVipLevel, catalogRev) {
-        if (effectiveVipLevel > 0) ProfileStoreData.vipProfileBgAssetFor(effectiveVipLevel) else null
-    }
-    val headerPrimaryColor = if (cardSkinAsset != null) Color.White else colors.textPrimary
-    val headerSecondaryColor = if (cardSkinAsset != null) Color.White.copy(alpha = 0.85f) else colors.textSecondary
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -145,29 +133,6 @@ fun ProfileScreen(
         }
     ) { innerPadding ->
         AuraBackground {
-            if (profileBgAsset != null) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(310.dp)
-                ) {
-                    VipAssetVisualLayer(
-                        asset = profileBgAsset,
-                        scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                        scrimAlpha = 0.22f,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color.Transparent, colors.background)
-                                )
-                            )
-                    )
-                }
-            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -203,19 +168,7 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // Profile Header Card (Edit Profile at top-right corner, clickable Lv badge -> Wealth Level)
-                GlassCard(
-                    contentPadding = PaddingValues(16.dp),
-                    backgroundContent = if (cardSkinAsset != null) {
-                        {
-                            VipAssetVisualLayer(
-                                asset = cardSkinAsset,
-                                scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                                scrimAlpha = 0.30f,
-                                modifier = Modifier.matchParentSize()
-                            )
-                        }
-                    } else null
-                ) {
+                GlassCard(contentPadding = PaddingValues(16.dp)) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -248,7 +201,7 @@ fun ProfileScreen(
                                     Text(
                                         text = profile.name.ifBlank { "Aura User" },
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = headerPrimaryColor,
+                                        color = colors.textPrimary,
                                         fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -293,8 +246,8 @@ fun ProfileScreen(
                                                 .show()
                                         },
                                     shape = RoundedCornerShape(50),
-                                    color = if (cardSkinAsset != null) Color.Black.copy(alpha = 0.45f) else colors.statContainerBackground,
-                                    border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.55f))
+                                    color = colors.statContainerBackground,
+                                    border = BorderStroke(1.dp, colors.accentPurple.copy(alpha = 0.45f))
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -302,7 +255,7 @@ fun ProfileScreen(
                                     ) {
                                         Text(
                                             text = "UID: ${profile.uid}",
-                                            color = headerPrimaryColor,
+                                            color = colors.textPrimary,
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -380,7 +333,7 @@ fun ProfileScreen(
                                     Text(
                                         text = profile.bio,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = headerSecondaryColor,
+                                        color = colors.textSecondary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )

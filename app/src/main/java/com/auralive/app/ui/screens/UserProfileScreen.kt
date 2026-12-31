@@ -65,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -321,13 +322,6 @@ fun UserProfileScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
-                } else if (vipProfileBgAsset != null) {
-                    VipAssetVisualLayer(
-                        asset = vipProfileBgAsset,
-                        scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                        scrimAlpha = 0.14f,
-                        modifier = Modifier.fillMaxSize()
-                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -447,7 +441,7 @@ fun UserProfileScreen(
                             color = Color.Black.copy(alpha = 0.48f)
                         ) {
                             Text(
-                                text = if (displayCoverUrl.isNotBlank() || vipProfileBgAsset != null) "1/1" else "0/1",
+                                text = if (displayCoverUrl.isNotBlank()) "1/1" else "0/1",
                                 color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -458,26 +452,47 @@ fun UserProfileScreen(
                 }
             }
 
-            // 2. Curved Overlapping Dark-Gold Profile Sheet
+            // 2. Curved Overlapping Dark-Gold Profile Sheet (VIP Profile Background overlays from curved top down to bottom)
+            val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .offset(y = (-24).dp),
-                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+                shape = sheetShape,
                 color = WallOliveMid,
                 border = BorderStroke(1.dp, WallGold.copy(alpha = 0.45f))
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
-                            )
-                        )
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .clip(sheetShape)
+                        .clipToBounds()
                 ) {
+                    if (vipProfileBgAsset != null) {
+                        VipAssetVisualLayer(
+                            asset = vipProfileBgAsset,
+                            scaleMode = AlphaVideoScaleMode.CENTER_CROP,
+                            scrimAlpha = 0.40f,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (vipProfileBgAsset == null) {
+                                    Modifier.background(
+                                        Brush.verticalGradient(
+                                            listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
                     // Centered Avatar with Frame
                     AvatarWithFrame(
                         name = displayName,
@@ -1109,6 +1124,7 @@ fun UserProfileScreen(
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))
+                    }
                 }
             }
         }

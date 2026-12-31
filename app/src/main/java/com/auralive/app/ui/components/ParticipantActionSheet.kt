@@ -45,6 +45,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,61 +93,70 @@ fun ParticipantActionSheet(
     var reportType by remember { mutableStateOf("user_report") }
     var reportReason by remember { mutableStateOf("") }
 
+    val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val catalogRev = ProfileStoreData.catalogRevision
+    val cardSkinAsset = remember(participant.vipLevel, catalogRev) {
+        if (participant.vipLevel > 0) ProfileStoreData.vipCardSkinAssetFor(participant.vipLevel) else null
+    }
+    val frameUrl = remember(participant.frameId, catalogRev) {
+        ProfileStoreData.frameAssetForId(participant.frameId)
+    }
+    val cardTextPrimary = if (cardSkinAsset != null) Color.White else colors.textPrimary
+    val cardUidColor = if (cardSkinAsset != null) Color(0xFFFDE68A) else colors.accentPink
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        dragHandle = null,
         containerColor = colors.surface,
         contentColor = colors.textPrimary,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        shape = sheetShape
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .clip(sheetShape)
+                .clipToBounds()
+                .then(
+                    if (cardSkinAsset != null) {
+                        Modifier.border(
+                            width = 1.dp,
+                            color = Color(0xFFF59E0B).copy(alpha = 0.45f),
+                            shape = sheetShape
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
-            val catalogRev = ProfileStoreData.catalogRevision
-            val cardSkinAsset = remember(participant.vipLevel, catalogRev) {
-                if (participant.vipLevel > 0) ProfileStoreData.vipCardSkinAssetFor(participant.vipLevel) else null
+            if (cardSkinAsset != null) {
+                VipAssetVisualLayer(
+                    asset = cardSkinAsset,
+                    scaleMode = AlphaVideoScaleMode.CENTER_CROP,
+                    scrimAlpha = 0.30f,
+                    modifier = Modifier.matchParentSize()
+                )
             }
-            val frameUrl = remember(participant.frameId, catalogRev) {
-                ProfileStoreData.frameAssetForId(participant.frameId)
-            }
-            val headerShape = RoundedCornerShape(22.dp)
-            val headerTextPrimary = if (cardSkinAsset != null) Color.White else colors.textPrimary
-            val headerUidColor = if (cardSkinAsset != null) Color(0xFFFDE68A) else colors.accentPink
 
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(headerShape)
-                    .then(
-                        if (cardSkinAsset != null) {
-                            Modifier.border(
-                                width = 1.2.dp,
-                                color = Color(0xFFF59E0B).copy(alpha = 0.65f),
-                                shape = headerShape
-                            )
-                        } else {
-                            Modifier
-                        }
-                    )
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp)
+                    .padding(top = 12.dp, bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (cardSkinAsset != null) {
-                    VipAssetVisualLayer(
-                        asset = cardSkinAsset,
-                        scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                        scrimAlpha = 0.28f,
-                        modifier = Modifier.matchParentSize()
-                    )
-                }
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(cardTextPrimary.copy(alpha = 0.38f))
+                )
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = if (cardSkinAsset != null) 14.dp else 0.dp, vertical = if (cardSkinAsset != null) 14.dp else 0.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
@@ -195,7 +205,7 @@ fun ParticipantActionSheet(
                                     Spacer(modifier = Modifier.width(3.dp))
                                     Text(
                                         text = "Mention",
-                                        color = headerTextPrimary,
+                                        color = cardTextPrimary,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -211,7 +221,7 @@ fun ParticipantActionSheet(
                         Text(
                             text = participant.name,
                             style = MaterialTheme.typography.titleLarge,
-                            color = headerTextPrimary
+                            color = cardTextPrimary
                         )
                         if (participant.vipLevel > 0) {
                             VipNameplateBadge(vipLevel = participant.vipLevel, compact = true)
@@ -220,7 +230,7 @@ fun ParticipantActionSheet(
                     Text(
                         text = "UID: ${participant.uid}",
                         style = MaterialTheme.typography.bodyMedium,
-                        color = headerUidColor
+                        color = cardUidColor
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     AuraTagPill(
@@ -228,7 +238,6 @@ fun ParticipantActionSheet(
                         accentColor = if (participant.role == RoomRole.OWNER) colors.accentOrange else colors.accentPurple
                     )
                 }
-            }
 
             Spacer(modifier = Modifier.height(18.dp))
 
@@ -261,7 +270,7 @@ fun ParticipantActionSheet(
                             onDismiss()
                         },
                         borderColor = colors.accentOrange.copy(alpha = 0.55f),
-                        contentColor = colors.textPrimary,
+                        contentColor = cardTextPrimary,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.EventSeat,
@@ -280,7 +289,7 @@ fun ParticipantActionSheet(
                         onViewProfile()
                     },
                     borderColor = colors.cardBorder,
-                    contentColor = colors.textPrimary
+                    contentColor = cardTextPrimary
                 )
             } else {
                 // Profile & Message buttons (Available to everyone)
@@ -296,7 +305,7 @@ fun ParticipantActionSheet(
                         },
                         modifier = Modifier.weight(1f),
                         borderColor = colors.cardBorder,
-                        contentColor = colors.textPrimary,
+                        contentColor = cardTextPrimary,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Rounded.Person,
@@ -340,7 +349,7 @@ fun ParticipantActionSheet(
                                 },
                                 modifier = Modifier.weight(1f),
                                 borderColor = colors.cardBorder,
-                                contentColor = colors.textPrimary,
+                                contentColor = cardTextPrimary,
                                 leadingIcon = {
                                     Icon(
                                         imageVector = Icons.Rounded.EventSeat,
@@ -362,7 +371,7 @@ fun ParticipantActionSheet(
                                 },
                                 modifier = Modifier.weight(1f),
                                 borderColor = colors.cardBorder,
-                                contentColor = colors.textPrimary,
+                                contentColor = cardTextPrimary,
                                 leadingIcon = {
                                     Icon(
                                         imageVector = if (participant.isMicOn) Icons.Rounded.MicOff else Icons.Rounded.Mic,
@@ -385,7 +394,7 @@ fun ParticipantActionSheet(
                                 onDismiss()
                             },
                             borderColor = colors.accentPurple.copy(alpha = 0.5f),
-                            contentColor = colors.textPrimary,
+                            contentColor = cardTextPrimary,
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.EventSeat,
@@ -411,7 +420,7 @@ fun ParticipantActionSheet(
                                 onDismiss()
                             },
                             borderColor = colors.accentPurple.copy(alpha = 0.6f),
-                            contentColor = colors.textPrimary,
+                            contentColor = cardTextPrimary,
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.AdminPanelSettings,
@@ -479,6 +488,7 @@ fun ParticipantActionSheet(
                         }
                     )
                 }
+            }
             }
         }
     }

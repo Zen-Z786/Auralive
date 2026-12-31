@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import java.io.File
@@ -834,7 +835,7 @@ fun AlphaMaskMp4Player(
         return
     }
 
-    Box(modifier = modifier) {
+    Box(modifier = modifier.clipToBounds()) {
         var playerRef by remember(readyFile.absolutePath) { mutableStateOf<MediaPlayer?>(null) }
         var renderThreadRef by remember(readyFile.absolutePath) { mutableStateOf<AlphaGlRenderThread?>(null) }
         var audioFocusRequestRef by remember(readyFile.absolutePath) { mutableStateOf<AudioFocusRequest?>(null) }
