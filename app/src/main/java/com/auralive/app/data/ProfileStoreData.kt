@@ -108,38 +108,30 @@ object ProfileStoreData {
     const val NOBLE_POINTS_PER_DIAMOND = 1L
 
     val vipStylePrivileges: List<VipStylePrivilege> = listOf(
-        VipStylePrivilege("style_car", "Exclusive Car", "Royal luxury arrival car in room banner", 1),
-        VipStylePrivilege("style_identity", "Noble identity verification", "Glowing dragon crest verification emblem", 1),
-        VipStylePrivilege("style_nameplate", "Exclusive Nameplate", "Metallic VIP badge beside your name", 1),
-        VipStylePrivilege("style_royal_entry", "Royal entry announcement", "Ornate full-width royal room arrival strip", 1, isWide = true),
-        VipStylePrivilege("style_tiara", "Exclusive Tiara", "Animated SVGA Noble Avatar Frame (equipable)", 1),
-        VipStylePrivilege("style_taillight", "Exclusive Taillight", "Golden winged tail aura trail in rooms", 1),
-        VipStylePrivilege("style_entry_effect", "Exclusive Entry Effect", "Icy-gold winged room entry nameplate banner", 1, isWide = true),
-        VipStylePrivilege("style_profile_bg", "Profile Background", "Mystic royal cover theme on your profile", 2),
-        VipStylePrivilege("style_colorful_nick", "Exclusive Colorful Nickname", "Shimmering gold/neon display name in rooms", 3),
-        VipStylePrivilege("style_chat_skin", "Exclusive Chat Skin", "Luxury Noble dark-gold room chat bubble", 4),
-        VipStylePrivilege("style_card_skin", "Exclusive Card Skin", "Frosted royal crown border on user profile card", 5, isWide = true)
+        VipStylePrivilege("style_nameplate", "VIP title", "Exclusive VIP nameplate title beside your name", 1),
+        VipStylePrivilege("style_tiara", "Exclusive avatar frame", "Animated SVGA Noble Avatar Frame (equipable)", 1),
+        VipStylePrivilege("style_chat_skin", "Chat bubble", "Luxury themed room chat bubble (equipable)", 1),
+        VipStylePrivilege("style_entry_effect", "Awesome entrance show", "Full-screen VIP entrance animation in rooms", 1),
+        VipStylePrivilege("style_gift_tassel", "Special Gift Tassel", "Exclusive animated gift banner tassel", 1),
+        VipStylePrivilege("style_card_skin", "Distinguished Card", "Exclusive animated skin on your room profile card", 1)
     )
 
     val vipFeaturePrivileges: List<VipFeaturePrivilege> = listOf(
-        VipFeaturePrivilege("feat_daily_diamonds", "Daily Noble Allowance", "Claim free Bonus Diamonds daily in VIP Center", 1),
-        VipFeaturePrivilege("feat_priority_seat", "Priority Mic Join", "Highlighted VIP ring when taking a room seat", 1),
-        VipFeaturePrivilege("feat_badge_toggle", "Hide/Show Noble Badge", "Toggle VIP badge visibility in Hexagon Settings", 1),
-        VipFeaturePrivilege("feat_entry_banner", "VIP Room Entry Banner", "Show Noble rank tag on room entry plate", 1),
-        VipFeaturePrivilege("feat_gift_banner", "VIP Gift Broadcast Tag", "Crown VIP tag on room-wide gift announcements", 1),
-        VipFeaturePrivilege("feat_birthday_pack", "Birthday Diamond Gift", "Unlock exclusive Birthday Diamond pack", 2),
-        VipFeaturePrivilege("feat_family_boost", "Family Activity Bonus", "Highlighted Noble status in Family member list", 2),
-        VipFeaturePrivilege("feat_extra_moments", "Priority Moments Highlight", "Higher visibility on Moments & Trends", 2),
-        VipFeaturePrivilege("feat_visitor_badge", "Noble Profile Halo", "Golden Noble tier badge on your Profile Wall", 3),
-        VipFeaturePrivilege("feat_room_pin", "Room Spotlight Badge", "Elevated VIP tag on Home & Ranking cards", 3),
-        VipFeaturePrivilege("feat_priority_cs", "VIP Priority Support", "Faster response in Help & Feedback", 3),
-        VipFeaturePrivilege("feat_anti_mute", "Anti-Mute Noble Aura", "Shows Noble protection badge on mic seat", 4),
-        VipFeaturePrivilege("feat_private_room_perk", "Noble Lounge Tag", "Royal tag on owned rooms", 4),
-        VipFeaturePrivilege("feat_mystery_visit", "Stealth / Mystery Visit", "Browse rooms quietly with Noble badge hidden", 5),
-        VipFeaturePrivilege("feat_family_star_halo", "Noble Star Halo", "Special glow in Top Family Members", 5),
-        VipFeaturePrivilege("feat_kick_shield", "Kick Protection Shield", "Shows Royal Protection crest in public rooms", 6),
-        VipFeaturePrivilege("feat_sovereign_gift", "Sovereign Combo Glow", "Enhanced crown flair on combo banners", 6),
-        VipFeaturePrivilege("feat_emperor_decree", "Emperor Sovereign Aura", "Unlock all 11 Style + 18 Feature privileges", 7)
+        VipFeaturePrivilege("feat_room_priority", "Room priority display", "Priority VIP highlight & placement in live rooms", 1),
+        VipFeaturePrivilege("feat_priv_gifts", "Privileged gifts", "Access to exclusive VIP-only gifts in rooms", 2),
+        VipFeaturePrivilege("feat_mic_emoji", "Microphone emoji", "Animated VIP emojis on your mic seat", 2),
+        VipFeaturePrivilege("feat_birthday_gift", "VIP birthday gift", "Claim exclusive Birthday Diamond rewards", 3),
+        VipFeaturePrivilege("feat_free_family", "Create Family for Free", "Create your own Aura Family at zero coin fee", 3),
+        VipFeaturePrivilege("feat_discount", "Discount", "Special VIP discount on eligible Store items", 4),
+        VipFeaturePrivilege("feat_refuse_strangers", "Refuse contact from strangers", "Block unwanted private messages from strangers", 4),
+        VipFeaturePrivilege("feat_invisibility", "Mysterious invisibility", "Browse rooms quietly with Noble badge hidden", 5),
+        VipFeaturePrivilege("feat_rare_vehicle", "Rare vehicle", "Royal luxury vehicle entrance banner in rooms", 5),
+        VipFeaturePrivilege("feat_anti_block", "Anti-blocking", "Extra Noble protection against room chat blocks", 6),
+        VipFeaturePrivilege("feat_kick_defense", "Kicking defense", "Shows Royal Protection shield in public rooms", 6),
+        VipFeaturePrivilege("feat_nickname", "Nickname", "Shimmering gold/colored VIP display name in rooms", 6),
+        VipFeaturePrivilege("feat_gift_floating", "Gift Floating Screen", "Enhanced floating gift screen banner for rooms", 7),
+        VipFeaturePrivilege("feat_refuse_strangers_2", "Refuse strangers'", "Strict privacy lock against stranger invites", 7),
+        VipFeaturePrivilege("feat_announcement", "Announcement", "Full-room Royal Sovereign announcement flare", 7)
     )
 
     val vipTiers: List<VipTier> = listOf(
@@ -519,6 +511,8 @@ object ProfileStoreData {
     fun vipBadgeUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "badge")?.url
 
     fun vipEntryUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "entry")?.url
+
+    fun vipGiftTasselUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "gift_tassel")?.url
 
     fun vipCardSkinAssetFor(vipLevel: Int): R2VipAsset? = vipAssetFor(vipLevel, "card_skin")
 
