@@ -520,6 +520,10 @@ object ProfileStoreData {
 
     fun vipEntryUrlFor(vipLevel: Int): String? = vipAssetFor(vipLevel, "entry")?.url
 
+    fun vipCardSkinAssetFor(vipLevel: Int): R2VipAsset? = vipAssetFor(vipLevel, "card_skin")
+
+    fun vipProfileBgAssetFor(vipLevel: Int): R2VipAsset? = vipAssetFor(vipLevel, "profile_bg")
+
     fun vipUnlockedBackpackItemIds(upToVipLevel: Int): Set<String> {
         if (upToVipLevel <= 0) return emptySet()
         val ids = mutableSetOf<String>()

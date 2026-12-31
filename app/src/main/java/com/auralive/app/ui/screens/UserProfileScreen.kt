@@ -87,10 +87,12 @@ import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.TopGifterEntry
 import com.auralive.app.data.UserProfileWallData
 import com.auralive.app.data.appStr
+import com.auralive.app.ui.components.AlphaVideoScaleMode
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GiftThumbIcon
+import com.auralive.app.ui.components.VipAssetVisualLayer
 import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
@@ -151,6 +153,10 @@ fun UserProfileScreen(
     val displayCountry = wallData?.country.orEmpty()
     val displayLevel = (wallData?.level ?: 1).coerceAtLeast(1)
     val displayVipLevel = wallData?.vipLevel ?: 0
+    val vipCatalogRev = ProfileStoreData.catalogRevision
+    val vipProfileBgAsset = remember(displayVipLevel, vipCatalogRev) {
+        if (displayVipLevel > 0) ProfileStoreData.vipProfileBgAssetFor(displayVipLevel) else null
+    }
     val followCount = wallData?.followCount ?: user.followingCount
     val fansCount = (wallData?.fansCount ?: user.followersCount) + if (!isMe && isFollowing) 1 else 0
     val wealthCount = wallData?.wealthXp ?: 0L
@@ -315,6 +321,13 @@ fun UserProfileScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                } else if (vipProfileBgAsset != null) {
+                    VipAssetVisualLayer(
+                        asset = vipProfileBgAsset,
+                        scaleMode = AlphaVideoScaleMode.CENTER_CROP,
+                        scrimAlpha = 0.14f,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 } else {
                     Box(
                         modifier = Modifier
@@ -434,7 +447,7 @@ fun UserProfileScreen(
                             color = Color.Black.copy(alpha = 0.48f)
                         ) {
                             Text(
-                                text = if (displayCoverUrl.isNotBlank()) "1/1" else "0/1",
+                                text = if (displayCoverUrl.isNotBlank() || vipProfileBgAsset != null) "1/1" else "0/1",
                                 color = Color.White.copy(alpha = 0.88f),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,

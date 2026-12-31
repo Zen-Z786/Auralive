@@ -1,8 +1,12 @@
 package com.auralive.app.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.os.Build
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.R2VipAsset
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -140,6 +145,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 24.dp,
     contentPadding: PaddingValues = PaddingValues(20.dp),
+    backgroundContent: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -179,10 +185,15 @@ fun GlassCard(
         shape = shape,
         color = colors.cardBackground
     ) {
-        Column(
-            modifier = Modifier.padding(contentPadding),
-            content = content
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            backgroundContent?.invoke(this)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                content = content
+            )
+        }
     }
 }
 
@@ -880,6 +891,45 @@ fun ShopItemVisualPreview(
 
 private val entryThumbCache = ConcurrentHashMap<String, ImageBitmap>()
 
+private fun extractAlphaMaskedThumb(raw: Bitmap, layout: AlphaVideoLayout): Bitmap {
+    val w = raw.width
+    val h = raw.height
+    val rgb = layout.rgbRect
+    val alpha = layout.alphaRect ?: return raw
+
+    val rx = (rgb.left * w).toInt().coerceIn(0, (w - 2).coerceAtLeast(0))
+    val ry = (rgb.top * h).toInt().coerceIn(0, (h - 2).coerceAtLeast(0))
+    val rw = (rgb.width * w).toInt().coerceIn(1, w - rx)
+    val rh = (rgb.height * h).toInt().coerceIn(1, h - ry)
+
+    val ax0 = (alpha.left * w).toInt().coerceIn(0, w - 1)
+    val ay0 = (alpha.top * h).toInt().coerceIn(0, h - 1)
+    val aw = (alpha.width * w).toInt().coerceIn(1, w - ax0)
+    val ah = (alpha.height * h).toInt().coerceIn(1, h - ay0)
+
+    val srcPixels = IntArray(w * h)
+    raw.getPixels(srcPixels, 0, w, 0, 0, w, h)
+    val outPixels = IntArray(rw * rh)
+
+    for (y in 0 until rh) {
+        val srcY = ry + y
+        val aY = (ay0 + (y.toLong() * ah.toLong() / rh.toLong()).toInt()).coerceIn(0, h - 1)
+        val rgbRow = srcY * w
+        val alphaRow = aY * w
+        val outRow = y * rw
+        for (x in 0 until rw) {
+            val srcX = rx + x
+            val aX = (ax0 + (x.toLong() * aw.toLong() / rw.toLong()).toInt()).coerceIn(0, w - 1)
+            val rgbPx = srcPixels[rgbRow + srcX]
+            val alphaPx = srcPixels[alphaRow + aX]
+            val rawA = (alphaPx shr 8) and 0xFF
+            val a = (((rawA - 6).coerceAtLeast(0)) * 255 / 243).coerceIn(0, 255)
+            outPixels[outRow + x] = (a shl 24) or (rgbPx and 0x00FFFFFF)
+        }
+    }
+    return Bitmap.createBitmap(outPixels, rw, rh, Bitmap.Config.ARGB_8888)
+}
+
 @Composable
 internal fun EntryVideoThumbImage(
     videoUrl: String,
@@ -888,9 +938,10 @@ internal fun EntryVideoThumbImage(
 ) {
     val context = LocalContext.current
     val cleanUrl = videoUrl.trim()
-    var thumb by remember(cleanUrl) { mutableStateOf(entryThumbCache[cleanUrl]) }
+    val cacheKey = "v2_alpha:$cleanUrl"
+    var thumb by remember(cacheKey) { mutableStateOf(entryThumbCache[cacheKey]) }
 
-    LaunchedEffect(cleanUrl) {
+    LaunchedEffect(cacheKey) {
         if (thumb == null && cleanUrl.isNotEmpty()) {
             val loaded = withContext(Dispatchers.IO) {
                 var retriever: MediaMetadataRetriever? = null
@@ -906,9 +957,28 @@ internal fun EntryVideoThumbImage(
                             mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android) AuraLive/1.0")
                         )
                     }
-                    val bmp = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    val durMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    val targetUs = if (durMs > 600L) durMs * 450L else 1_000_000L
+                    val rawBmp = retriever.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                         ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                    bmp?.asImageBitmap()
+                        ?: return@withContext null
+
+                    val localFile = localPath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+                    val finalBmp = if (localFile != null) {
+                        val layout = AlphaVideoLayoutDetector.detect(context, localFile)
+                        if (layout.hasAlphaMask && layout.alphaRect != null) {
+                            extractAlphaMaskedThumb(rawBmp, layout).also {
+                                if (it !== rawBmp) rawBmp.recycle()
+                            }
+                        } else {
+                            rawBmp
+                        }
+                    } else {
+                        rawBmp
+                    }
+                    finalBmp.asImageBitmap()
                 } catch (_: Throwable) {
                     null
                 } finally {
@@ -919,7 +989,7 @@ internal fun EntryVideoThumbImage(
                 }
             }
             if (loaded != null) {
-                entryThumbCache[cleanUrl] = loaded
+                entryThumbCache[cacheKey] = loaded
                 thumb = loaded
             }
         }
@@ -930,7 +1000,7 @@ internal fun EntryVideoThumbImage(
         Image(
             bitmap = ready,
             contentDescription = "Entry preview",
-            contentScale = ContentScale.Crop,
+            contentScale = ContentScale.Fit,
             modifier = modifier
         )
     } else {
@@ -989,6 +1059,57 @@ fun VipNameplateBadge(
                 fontSize = if (compact) 8.sp else 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
+            )
+        }
+    }
+}
+
+/**
+ * Renders any VIP R2 visual asset (`video` alpha-mask/normal MP4, `svga`, or `image`) as an
+ * animated background layer for profile cards and profile wall covers.
+ */
+@Composable
+fun VipAssetVisualLayer(
+    asset: R2VipAsset?,
+    modifier: Modifier = Modifier,
+    scaleMode: AlphaVideoScaleMode = AlphaVideoScaleMode.CENTER_CROP,
+    withAudio: Boolean = false,
+    scrimAlpha: Float = 0.24f
+) {
+    if (asset == null || asset.url.isBlank()) return
+    Box(modifier = modifier) {
+        when (asset.mediaType) {
+            "video" -> {
+                AlphaMaskMp4Player(
+                    mp4Source = asset.url,
+                    fallbackEmoji = "",
+                    withAudio = withAudio,
+                    isLooping = true,
+                    scaleMode = scaleMode,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            "svga" -> {
+                SvgaFrameView(
+                    svgaSource = asset.url,
+                    loops = 0,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            else -> {
+                AsyncImage(
+                    model = asset.url,
+                    contentDescription = asset.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        if (scrimAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = scrimAlpha))
             )
         }
     }

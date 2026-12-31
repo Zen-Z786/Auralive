@@ -79,8 +79,11 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.VipStylePrivilege
 import com.auralive.app.data.VipTier
+import com.auralive.app.ui.components.AlphaMaskMp4Player
+import com.auralive.app.ui.components.AlphaVideoScaleMode
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.EntryVideoThumbImage
+import com.auralive.app.ui.components.SvgaFrameView
 import com.auralive.app.ui.components.SvgaStaticIcon
 import com.auralive.app.ui.components.VipNameplateBadge
 import java.text.NumberFormat
@@ -782,7 +785,8 @@ fun VipScreen(
                         profile = profile,
                         frameAssetName = vipFrameItem?.frameAssetName,
                         frameColors = vipFrameColors,
-                        tierGradient = tierGradient
+                        tierGradient = tierGradient,
+                        playLiveVideo = true
                     )
                     Text(priv.subtitle, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, textAlign = TextAlign.Center)
                     Text(
@@ -1270,20 +1274,40 @@ private fun StylePrivilegeCard(
 @Composable
 private fun VipR2AssetPreview(
     asset: com.auralive.app.data.R2VipAsset,
+    playLiveVideo: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     when (asset.mediaType) {
-        "svga" -> SvgaStaticIcon(
-            svgaSource = asset.url,
-            fallbackEmoji = "👑",
-            fallbackFontSize = 24.sp,
-            modifier = modifier
-        )
-        "video" -> EntryVideoThumbImage(
-            videoUrl = asset.url,
-            fallbackEmoji = "👑",
-            modifier = modifier
-        )
+        "svga" -> if (playLiveVideo) {
+            SvgaFrameView(
+                svgaSource = asset.url,
+                loops = 0,
+                modifier = modifier
+            )
+        } else {
+            SvgaStaticIcon(
+                svgaSource = asset.url,
+                fallbackEmoji = "👑",
+                fallbackFontSize = 24.sp,
+                modifier = modifier
+            )
+        }
+        "video" -> if (playLiveVideo) {
+            AlphaMaskMp4Player(
+                mp4Source = asset.url,
+                fallbackEmoji = "👑",
+                withAudio = true,
+                isLooping = true,
+                scaleMode = AlphaVideoScaleMode.FIT,
+                modifier = modifier
+            )
+        } else {
+            EntryVideoThumbImage(
+                videoUrl = asset.url,
+                fallbackEmoji = "👑",
+                modifier = modifier
+            )
+        }
         else -> AsyncImage(
             model = asset.url,
             contentDescription = asset.name,
@@ -1300,7 +1324,8 @@ private fun StylePreviewVisual(
     profile: UserProfile,
     frameAssetName: String?,
     frameColors: List<Color>?,
-    tierGradient: Brush
+    tierGradient: Brush,
+    playLiveVideo: Boolean = false
 ) {
     val catalogRev = ProfileStoreData.catalogRevision
     val slotKey = when (priv.id) {
@@ -1334,10 +1359,11 @@ private fun StylePreviewVisual(
     if (remoteAsset != null) {
         VipR2AssetPreview(
             asset = remoteAsset,
-            modifier = if (priv.isWide) {
-                Modifier.fillMaxWidth(0.86f).height(64.dp).clip(RoundedCornerShape(10.dp))
-            } else {
-                Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))
+            playLiveVideo = playLiveVideo,
+            modifier = when {
+                playLiveVideo -> Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(14.dp))
+                priv.isWide -> Modifier.fillMaxWidth(0.86f).height(64.dp).clip(RoundedCornerShape(10.dp))
+                else -> Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))
             }
         )
         return

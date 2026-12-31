@@ -2,6 +2,7 @@ package com.auralive.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,9 +45,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomController
 import com.auralive.app.room.RoomParticipant
@@ -104,65 +107,128 @@ fun ParticipantActionSheet(
                 .padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Box(modifier = Modifier.fillMaxWidth()) {
-                GradientRingAvatar(
-                    name = participant.name,
-                    avatarIndex = participant.avatarIndex,
-                    size = 78.dp,
-                    avatarUrl = participant.avatarUrl,
-                    modifier = Modifier.align(Alignment.Center)
-                )
+            val catalogRev = ProfileStoreData.catalogRevision
+            val cardSkinAsset = remember(participant.vipLevel, catalogRev) {
+                if (participant.vipLevel > 0) ProfileStoreData.vipCardSkinAssetFor(participant.vipLevel) else null
+            }
+            val frameUrl = remember(participant.frameId, catalogRev) {
+                ProfileStoreData.frameAssetForId(participant.frameId)
+            }
+            val headerShape = RoundedCornerShape(22.dp)
+            val headerTextPrimary = if (cardSkinAsset != null) Color.White else colors.textPrimary
+            val headerUidColor = if (cardSkinAsset != null) Color(0xFFFDE68A) else colors.accentPink
 
-                if (!isSelf) {
-                    Surface(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .clip(RoundedCornerShape(50))
-                            .clickable {
-                                onDismiss()
-                                onMentionUser()
-                            },
-                        shape = RoundedCornerShape(50),
-                        color = colors.accentPink.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.55f))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "@",
-                                color = colors.accentPink,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(headerShape)
+                    .then(
+                        if (cardSkinAsset != null) {
+                            Modifier.border(
+                                width = 1.2.dp,
+                                color = Color(0xFFF59E0B).copy(alpha = 0.65f),
+                                shape = headerShape
                             )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = "Mention",
-                                color = colors.textPrimary,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold
+                        } else {
+                            Modifier
+                        }
+                    )
+            ) {
+                if (cardSkinAsset != null) {
+                    VipAssetVisualLayer(
+                        asset = cardSkinAsset,
+                        scaleMode = AlphaVideoScaleMode.CENTER_CROP,
+                        scrimAlpha = 0.28f,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = if (cardSkinAsset != null) 14.dp else 0.dp, vertical = if (cardSkinAsset != null) 14.dp else 0.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        if (!frameUrl.isNullOrBlank()) {
+                            AvatarWithFrame(
+                                name = participant.name,
+                                avatarIndex = participant.avatarIndex,
+                                svgaSource = frameUrl,
+                                size = 84.dp,
+                                avatarUrl = participant.avatarUrl,
+                                modifier = Modifier.align(Alignment.Center)
+                            )
+                        } else {
+                            GradientRingAvatar(
+                                name = participant.name,
+                                avatarIndex = participant.avatarIndex,
+                                size = 78.dp,
+                                avatarUrl = participant.avatarUrl,
+                                modifier = Modifier.align(Alignment.Center)
                             )
                         }
+
+                        if (!isSelf) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        onDismiss()
+                                        onMentionUser()
+                                    },
+                                shape = RoundedCornerShape(50),
+                                color = if (cardSkinAsset != null) Color.Black.copy(alpha = 0.45f) else colors.accentPink.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.65f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "@",
+                                        color = colors.accentPink,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Spacer(modifier = Modifier.width(3.dp))
+                                    Text(
+                                        text = "Mention",
+                                        color = headerTextPrimary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = participant.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = headerTextPrimary
+                        )
+                        if (participant.vipLevel > 0) {
+                            VipNameplateBadge(vipLevel = participant.vipLevel, compact = true)
+                        }
+                    }
+                    Text(
+                        text = "UID: ${participant.uid}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = headerUidColor
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    AuraTagPill(
+                        text = participant.role.label,
+                        accentColor = if (participant.role == RoomRole.OWNER) colors.accentOrange else colors.accentPurple
+                    )
                 }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = participant.name,
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary
-            )
-            Text(
-                text = "UID: ${participant.uid}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.accentPink
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            AuraTagPill(
-                text = participant.role.label,
-                accentColor = if (participant.role == RoomRole.OWNER) colors.accentOrange else colors.accentPurple
-            )
 
             Spacer(modifier = Modifier.height(18.dp))
 
