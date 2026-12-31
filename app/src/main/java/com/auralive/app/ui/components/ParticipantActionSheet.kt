@@ -128,7 +128,7 @@ fun ParticipantActionSheet(
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .padding(top = 34.dp)
+                        .padding(top = 68.dp)
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
                                 listOf(
@@ -152,7 +152,7 @@ fun ParticipantActionSheet(
                     .fillMaxWidth()
                     .navigationBarsPadding()
                     .padding(horizontal = 22.dp)
-                    .padding(top = if (cardSkinAsset != null) 28.dp else 12.dp, bottom = 24.dp),
+                    .padding(top = if (cardSkinAsset != null) 46.dp else 12.dp, bottom = if (cardSkinAsset != null) 18.dp else 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (cardSkinAsset == null) {
@@ -231,7 +231,17 @@ fun ParticipantActionSheet(
                     ) {
                         Text(
                             text = participant.name,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleLarge.merge(
+                                androidx.compose.ui.text.TextStyle(
+                                    shadow = if (cardSkinAsset != null) {
+                                        androidx.compose.ui.graphics.Shadow(
+                                            color = Color.Black.copy(alpha = 0.85f),
+                                            offset = androidx.compose.ui.geometry.Offset(0f, 2f),
+                                            blurRadius = 8f
+                                        )
+                                    } else null
+                                )
+                            ),
                             color = cardTextPrimary
                         )
                         if (participant.vipLevel > 0) {
@@ -250,7 +260,7 @@ fun ParticipantActionSheet(
                     )
                 }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(if (cardSkinAsset != null) 12.dp else 18.dp))
 
             if (isSelf) {
                 if (isSeated) {

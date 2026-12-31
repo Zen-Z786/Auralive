@@ -365,15 +365,18 @@ fun UserProfileScreen(
                     }
                 }
 
-                // Bottom fade into the curved dark-olive profile sheet
+                // Bottom fade into the curved profile sheet (subtle when Profile Card is overlaid)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(90.dp)
+                        .height(if (vipProfileCardAsset != null) 34.dp else 90.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color(0xCC19170B))
+                                listOf(
+                                    Color.Transparent,
+                                    if (vipProfileCardAsset != null) Color(0x660B1020) else Color(0xCC19170B)
+                                )
                             )
                         )
                 )
@@ -458,12 +461,12 @@ fun UserProfileScreen(
                 }
             }
 
-            // 2. Overlapping Profile Wall Sheet (Profile Card overlays over bottom of cover & fills down to bottom)
+            // 2. Overlapping Profile Wall Sheet (Profile Card crown overlaps directly onto cover photo with zero dark gap)
             val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = if (vipProfileCardAsset != null) (-36).dp else (-24).dp),
+                    .offset(y = if (vipProfileCardAsset != null) (-74).dp else (-24).dp),
                 shape = if (vipProfileCardAsset != null) androidx.compose.ui.graphics.RectangleShape else sheetShape,
                 color = if (vipProfileCardAsset != null) Color.Transparent else WallOliveMid,
                 border = if (vipProfileCardAsset != null) null else BorderStroke(1.dp, WallGold.copy(alpha = 0.45f))
@@ -478,7 +481,7 @@ fun UserProfileScreen(
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .padding(top = 42.dp)
+                                .padding(top = 74.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
@@ -507,7 +510,7 @@ fun UserProfileScreen(
                                         )
                                     )
                                 } else {
-                                    Modifier.padding(top = 18.dp)
+                                    Modifier.padding(top = 48.dp)
                                 }
                             )
                             .padding(horizontal = 16.dp, vertical = 16.dp),

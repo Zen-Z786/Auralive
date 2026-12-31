@@ -2532,12 +2532,6 @@ private fun RoomMicSeatItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            if (occupant != null && occupant.vipLevel > 0) {
-                VipNameplateBadge(
-                    vipLevel = occupant.vipLevel,
-                    compact = true
-                )
-            }
             Text(
                 text = occupant?.name?.split(" ")?.firstOrNull() ?: "No.${seat.seatNumber}",
                 fontSize = if (compactMode) 10.sp else 12.sp,
