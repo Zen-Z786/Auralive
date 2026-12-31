@@ -93,7 +93,7 @@ fun RoomEntryFullscreenOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.22f)),
+            .background(Color.Transparent),
         contentAlignment = Alignment.Center
     ) {
         key(event.id) {
@@ -114,10 +114,12 @@ fun RoomEntryFullscreenOverlay(
                 }
                 val videoSource = localEntryPath
                 if (videoSource != null) {
-                    // Same player as video wallpaper, with audio enabled & non-looping for entry.
-                    com.auralive.app.ui.screens.RoomVideoWallpaperBackdrop(
-                        videoUrl = videoSource,
+                    // Transparent alpha-mask GL player (automatically handles side-by-side masks & normal MP4s).
+                    AlphaMaskMp4Player(
+                        mp4Source = videoSource,
                         withAudio = true,
+                        isLooping = false,
+                        scaleMode = AlphaVideoScaleMode.FIT,
                         onFinished = {
                             Log.d(TAG, "Entry playback completed: $entryUrl")
                             finishOnce()

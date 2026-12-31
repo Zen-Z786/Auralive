@@ -448,10 +448,13 @@ fun GiftStageCenterPlayer(
                 }
 
                 GiftMediaType.MP4 -> {
-                    // Heavy MP4 gifts play full screen until video finishes
-                    Mp4GiftTexturePlayer(
+                    // Heavy MP4 gifts play full screen transparently (supports alpha-mask & normal MP4s)
+                    AlphaMaskMp4Player(
                         mp4Source = gift.mediaUrl,
                         fallbackEmoji = gift.emoji,
+                        withAudio = true,
+                        isLooping = false,
+                        scaleMode = AlphaVideoScaleMode.FIT,
                         onFinished = { mp4PlaybackFinished = true },
                         onError = { reason -> mp4ErrorReason = reason },
                         modifier = Modifier.fillMaxSize()

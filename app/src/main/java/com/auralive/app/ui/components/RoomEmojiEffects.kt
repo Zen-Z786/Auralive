@@ -139,9 +139,12 @@ fun EmojiProfileOverlay(
         key(emojiUrl, triggerAt) {
             when (resolvedType) {
                 EmojiMediaType.WEBM, EmojiMediaType.MP4 -> {
-                    Mp4GiftTexturePlayer(
+                    AlphaMaskMp4Player(
                         mp4Source = source,
                         fallbackEmoji = "",
+                        withAudio = true,
+                        isLooping = false,
+                        scaleMode = AlphaVideoScaleMode.FIT,
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape),

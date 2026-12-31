@@ -675,9 +675,12 @@ fun ShopItemVisualPreview(
                     ) {
                         if (playingEntry) {
                             if (isMp4) {
-                                Mp4GiftTexturePlayer(
+                                AlphaMaskMp4Player(
                                     mp4Source = resolvedLocalPath ?: asset,
                                     fallbackEmoji = emoji,
+                                    withAudio = true,
+                                    isLooping = false,
+                                    scaleMode = AlphaVideoScaleMode.FIT,
                                     modifier = Modifier.fillMaxSize(),
                                     onFinished = { playingEntry = false }
                                 )
