@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Block
@@ -121,14 +124,20 @@ fun ParticipantActionSheet(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (cardSkinAsset == null) Modifier.clip(sheetShape) else Modifier)
+                .then(
+                    if (cardSkinAsset == null) {
+                        Modifier.clip(sheetShape)
+                    } else {
+                        Modifier.heightIn(min = 540.dp)
+                    }
+                )
                 .clipToBounds()
         ) {
             if (cardSkinAsset != null) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .padding(top = 68.dp)
+                        .padding(top = 84.dp)
                         .background(
                             androidx.compose.ui.graphics.Brush.verticalGradient(
                                 listOf(
@@ -150,9 +159,13 @@ fun ParticipantActionSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp)
-                    .padding(top = if (cardSkinAsset != null) 46.dp else 12.dp, bottom = if (cardSkinAsset != null) 18.dp else 24.dp),
+                    .padding(horizontal = if (cardSkinAsset != null) 26.dp else 22.dp)
+                    .padding(
+                        top = if (cardSkinAsset != null) 128.dp else 12.dp,
+                        bottom = 24.dp
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (cardSkinAsset == null) {
@@ -176,7 +189,7 @@ fun ParticipantActionSheet(
                                 name = participant.name,
                                 avatarIndex = participant.avatarIndex,
                                 svgaSource = frameUrl,
-                                size = 84.dp,
+                                size = if (cardSkinAsset != null) 92.dp else 84.dp,
                                 avatarUrl = participant.avatarUrl,
                                 modifier = Modifier.align(Alignment.Center)
                             )

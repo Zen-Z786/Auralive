@@ -308,9 +308,11 @@ fun UserProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
-                    )
+                    if (vipProfileCardAsset != null) {
+                        Brush.verticalGradient(listOf(Color(0xFF0E1629), Color(0xFF070B14)))
+                    } else {
+                        Brush.verticalGradient(listOf(WallOliveTop, WallOliveMid, WallOliveBottom))
+                    }
                 )
                 .padding(bottom = innerPadding.calculateBottomPadding())
                 .verticalScroll(rememberScrollState())
@@ -319,7 +321,7 @@ fun UserProfileScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(250.dp)
+                    .height(if (vipProfileCardAsset != null) 296.dp else 250.dp)
             ) {
                 if (displayCoverUrl.isNotBlank()) {
                     AsyncImage(
@@ -461,12 +463,12 @@ fun UserProfileScreen(
                 }
             }
 
-            // 2. Overlapping Profile Wall Sheet (Profile Card crown overlaps directly onto cover photo with zero dark gap)
+            // 2. Overlapping Profile Wall Sheet (wing border aligns at banner bottom; avatar sits cleanly below wings)
             val sheetShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .offset(y = if (vipProfileCardAsset != null) (-74).dp else (-24).dp),
+                    .offset(y = if (vipProfileCardAsset != null) (-84).dp else (-24).dp),
                 shape = if (vipProfileCardAsset != null) androidx.compose.ui.graphics.RectangleShape else sheetShape,
                 color = if (vipProfileCardAsset != null) Color.Transparent else WallOliveMid,
                 border = if (vipProfileCardAsset != null) null else BorderStroke(1.dp, WallGold.copy(alpha = 0.45f))
@@ -481,7 +483,7 @@ fun UserProfileScreen(
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .padding(top = 74.dp)
+                                .padding(top = 84.dp)
                                 .background(
                                     Brush.verticalGradient(
                                         listOf(
@@ -504,16 +506,17 @@ fun UserProfileScreen(
                             .fillMaxWidth()
                             .then(
                                 if (vipProfileCardAsset == null) {
-                                    Modifier.background(
-                                        Brush.verticalGradient(
-                                            listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
+                                    Modifier
+                                        .background(
+                                            Brush.verticalGradient(
+                                                listOf(WallOliveTop, WallOliveMid, WallOliveBottom)
+                                            )
                                         )
-                                    )
+                                        .padding(horizontal = 16.dp, vertical = 16.dp)
                                 } else {
-                                    Modifier.padding(top = 48.dp)
+                                    Modifier.padding(start = 16.dp, end = 16.dp, top = 124.dp, bottom = 16.dp)
                                 }
-                            )
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                            ),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                     // Centered Avatar with Frame
@@ -521,7 +524,7 @@ fun UserProfileScreen(
                         name = displayName,
                         avatarIndex = user.avatarIndex,
                         svgaSource = displayFrameSvga,
-                        size = 86.dp,
+                        size = if (vipProfileCardAsset != null) 92.dp else 86.dp,
                         avatarUrl = displayAvatarUrl
                     )
 
