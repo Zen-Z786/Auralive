@@ -125,10 +125,24 @@ fun ParticipantActionSheet(
                 .clipToBounds()
         ) {
             if (cardSkinAsset != null) {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(top = 34.dp)
+                        .background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    Color(0xEE0B1020),
+                                    Color(0xFF070B14)
+                                )
+                            )
+                        )
+                )
                 VipAssetVisualLayer(
                     asset = cardSkinAsset,
-                    scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                    scrimAlpha = 0.28f,
+                    scaleMode = AlphaVideoScaleMode.FILL_WIDTH_TOP,
+                    scrimAlpha = 0f,
                     modifier = Modifier.matchParentSize()
                 )
             }

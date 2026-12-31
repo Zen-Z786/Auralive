@@ -4399,8 +4399,16 @@ fun AuraNavGraph(
     val activeSession = activeRoomSession
     val participantSheetTarget = selectedParticipant
     if (activeSession != null && participantSheetTarget != null) {
-        val freshTarget = activeSession.findParticipant(participantSheetTarget.userId)
+        val baseTarget = activeSession.findParticipant(participantSheetTarget.userId)
             ?: participantSheetTarget
+        val freshTarget = if (baseTarget.userId == RoomController.LOCAL_USER_ID) {
+            baseTarget.copy(
+                vipLevel = if (currentProfile.vipHideBadge) 0 else currentProfile.vipLevel,
+                cardSkinId = currentProfile.equippedProfileCardId
+            )
+        } else {
+            baseTarget
+        }
         val isSeated = activeSession.seats.any { it.occupant?.userId == freshTarget.userId }
         val emptySeats = activeSession.seats.filter { it.occupant == null }
 

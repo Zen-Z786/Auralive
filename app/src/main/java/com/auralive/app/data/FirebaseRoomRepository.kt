@@ -2589,6 +2589,7 @@ object FirebaseRoomRepository {
                     "bubbleId" to participant.bubbleId.orEmpty(),
                     "entryEffectId" to entryEffectId.orEmpty(),
                     "vipLevel" to vipLevel,
+                    "cardSkinId" to participant.cardSkinId.orEmpty(),
                     "role" to participant.role.name,
                     "joinedAt" to System.currentTimeMillis(),
                     "lastSeenAt" to System.currentTimeMillis()
@@ -2765,7 +2766,7 @@ object FirebaseRoomRepository {
             networkUserId, occupant.uid, occupant.name, occupant.username,
             occupant.avatarUrl, occupant.avatarIndex, occupant.frameId.orEmpty(),
             occupant.bubbleId.orEmpty(), occupant.role.name, occupant.isMicOn,
-            occupant.isMutedByMod
+            occupant.isMutedByMod, occupant.vipLevel, occupant.cardSkinId.orEmpty()
         ).hashCode()
         if (lastSeatWriteByKey[seatKey] == payloadHash) return
         val seatRef = fs.collection(COL_ROOMS).document(roomId)
@@ -2784,6 +2785,8 @@ object FirebaseRoomRepository {
                     "occupantFrameId" to occupant.frameId.orEmpty(),
                     "occupantBubbleId" to occupant.bubbleId.orEmpty(),
                     "occupantRole" to occupant.role.name,
+                    "occupantVipLevel" to occupant.vipLevel,
+                    "occupantCardSkinId" to occupant.cardSkinId.orEmpty(),
                     "isMicOn" to occupant.isMicOn,
                     "isMutedByMod" to occupant.isMutedByMod,
                     "activeEmojiUrl" to occupant.activeEmojiUrl,
@@ -3196,7 +3199,9 @@ object FirebaseRoomRepository {
                             frameId = d.getString("frameId")?.ifBlank { null },
                             bubbleId = d.getString("bubbleId")?.ifBlank { null },
                             role = role,
-                            isMicOn = false
+                            isMicOn = false,
+                            vipLevel = (d.getLong("vipLevel") ?: 0L).toInt(),
+                            cardSkinId = d.getString("cardSkinId")
                         )
                         RoomPresenceParticipant(
                             participant = p,
@@ -3241,7 +3246,9 @@ object FirebaseRoomRepository {
                                 activeEmojiUrl = d.getString("activeEmojiUrl")?.ifBlank { null },
                                 activeEmojiType = d.getString("activeEmojiType")?.ifBlank { null },
                                 activeEmojiAt = d.getLong("activeEmojiAt") ?: 0L,
-                                lastSeenAt = d.getLong("lastSeenAt") ?: 0L
+                                lastSeenAt = d.getLong("lastSeenAt") ?: 0L,
+                                vipLevel = (d.getLong("occupantVipLevel") ?: 0L).toInt(),
+                                cardSkinId = d.getString("occupantCardSkinId")
                             )
                         }
                     }

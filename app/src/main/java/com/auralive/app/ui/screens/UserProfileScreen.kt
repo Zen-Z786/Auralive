@@ -475,10 +475,24 @@ fun UserProfileScreen(
                         .clipToBounds()
                 ) {
                     if (vipProfileCardAsset != null) {
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .padding(top = 42.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color(0xFF0E1629),
+                                            Color(0xFF070B14)
+                                        )
+                                    )
+                                )
+                        )
                         VipAssetVisualLayer(
                             asset = vipProfileCardAsset,
-                            scaleMode = AlphaVideoScaleMode.CENTER_CROP,
-                            scrimAlpha = 0.34f,
+                            scaleMode = AlphaVideoScaleMode.FILL_WIDTH_TOP,
+                            scrimAlpha = 0f,
                             modifier = Modifier.matchParentSize()
                         )
                     }

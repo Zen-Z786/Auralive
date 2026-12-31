@@ -70,6 +70,7 @@ class RoomController(
     private var myPhotoUrl: String = ""
     private var myEntryEffectId: String? = null
     private var myVipLevel: Int = 0
+    private var myCardSkinId: String? = null
     private var enteredRoomAtMs: Long = 0L
     private var lastLocalSeatEditAtMs: Long = 0L
     private var knownRemotePresenceIds: Set<String>? = null
@@ -226,6 +227,7 @@ class RoomController(
         myPhotoUrl = currentUser.avatarUrl
         myEntryEffectId = currentUser.equippedEntryId
         myVipLevel = visibleVipLevel
+        myCardSkinId = currentUser.equippedProfileCardId
         enteredRoomAtMs = System.currentTimeMillis()
         lastLocalSeatEditAtMs = 0L
         knownRemotePresenceIds = null
@@ -1367,6 +1369,7 @@ class RoomController(
             put("isMicOn", participant.isMicOn && !participant.isMutedByMod)
             put("isMutedByMod", participant.isMutedByMod)
             put("vipLevel", participant.vipLevel)
+            put("cardSkinId", participant.cardSkinId.orEmpty())
         }
         com.auralive.app.audio.AuraSignalingManager.publish("seat_state", payload, roomId)
     }
@@ -1425,6 +1428,7 @@ class RoomController(
         val payloadMuted = payload.optBoolean("isMutedByMod", false)
         val payloadMicOn = if (payloadMuted) false else payload.optBoolean("isMicOn", false)
         val payloadVipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7)
+        val payloadCardSkinId = if (payload.has("cardSkinId")) payload.optString("cardSkinId", "") else null
 
         if (action == "audience_here") {
             if (mappedId == LOCAL_USER_ID) return null
@@ -1440,7 +1444,8 @@ class RoomController(
                 bubbleId = bubbleId,
                 role = parsedRole,
                 isMicOn = false,
-                vipLevel = payloadVipLevel
+                vipLevel = payloadVipLevel,
+                cardSkinId = payloadCardSkinId
             )
             val updatedAudience = (listOf(audP) + current.audience.filterNot { it.userId == mappedId })
                 .distinctBy { it.userId }
@@ -1478,7 +1483,8 @@ class RoomController(
                 activeEmojiType = existingOcc?.activeEmojiType,
                 activeEmojiAt = existingOcc?.activeEmojiAt ?: 0L,
                 lastSeenAt = System.currentTimeMillis(),
-                vipLevel = maxOf(payloadVipLevel, existingOcc?.vipLevel ?: 0)
+                vipLevel = maxOf(payloadVipLevel, existingOcc?.vipLevel ?: 0),
+                cardSkinId = payloadCardSkinId ?: existingOcc?.cardSkinId
             )
             signalSeatOccupantsBySeat = (signalSeatOccupantsBySeat.filterValues { it.userId != mappedId }) +
                 (seatNumber to occ)
@@ -1518,7 +1524,8 @@ class RoomController(
                     bubbleId = bubbleId,
                     role = parsedRole,
                     isMicOn = false,
-                    vipLevel = payloadVipLevel
+                    vipLevel = payloadVipLevel,
+                    cardSkinId = payloadCardSkinId
                 )
             val updatedSeats = current.seats.map { seat ->
                 if (seat.occupant?.userId == mappedId || (seat.seatNumber == seatNumber && seat.occupant?.uid == uid)) {
@@ -1770,6 +1777,7 @@ class RoomController(
         val effectiveVipNow = if (profile.vipHideBadge) 0 else profile.vipLevel
         myEntryEffectId = profile.equippedEntryId
         myVipLevel = effectiveVipNow
+        myCardSkinId = profile.equippedProfileCardId
         if (profileChanged && appContext != null && myNetworkId.isNotBlank()) {
             val meNow = updatedState.findParticipant(LOCAL_USER_ID)
             val mySeat = updatedState.seats.firstOrNull { it.occupant?.userId == LOCAL_USER_ID }
@@ -2322,7 +2330,25 @@ class RoomController(
                 val sigState = signalMicStatesByUserId[mapped]
                 val muted = sigState?.second ?: remoteOcc.isMutedByMod
                 val micOn = if (muted) false else (sigState?.first ?: remoteOcc.isMicOn)
-                remoteOcc.copy(userId = mapped, role = role, isMicOn = micOn, isMutedByMod = muted)
+                val existingSeatOcc = current.findParticipant(mapped)
+                val resolvedVip = if (mapped == LOCAL_USER_ID) {
+                    myVipLevel
+                } else {
+                    maxOf(remoteOcc.vipLevel, sigSeatOcc?.vipLevel ?: 0, existingSeatOcc?.vipLevel ?: 0)
+                }
+                val resolvedCardSkin = if (mapped == LOCAL_USER_ID) {
+                    myCardSkinId ?: remoteOcc.cardSkinId
+                } else {
+                    remoteOcc.cardSkinId ?: sigSeatOcc?.cardSkinId ?: existingSeatOcc?.cardSkinId
+                }
+                remoteOcc.copy(
+                    userId = mapped,
+                    role = role,
+                    isMicOn = micOn,
+                    isMutedByMod = muted,
+                    vipLevel = resolvedVip,
+                    cardSkinId = resolvedCardSkin
+                )
             } else if (sigSeatOcc != null) {
                 val sigState = signalMicStatesByUserId[sigSeatOcc.userId]
                 val muted = sigState?.second ?: sigSeatOcc.isMutedByMod
@@ -2344,7 +2370,15 @@ class RoomController(
         val remotePresenceMapped = snapshot.presence.map { entry ->
             val mappedId = mapId(entry.participant.userId)
             val resolvedRole = resolvedRoleFor(mappedId, entry.participant.role, mappedAdmins)
-            entry.participant.copy(userId = mappedId, role = resolvedRole, isMicOn = false)
+            val resolvedVip = if (mappedId == LOCAL_USER_ID) myVipLevel else maxOf(entry.vipLevel, entry.participant.vipLevel)
+            val resolvedCard = if (mappedId == LOCAL_USER_ID) myCardSkinId ?: entry.participant.cardSkinId else entry.participant.cardSkinId
+            entry.participant.copy(
+                userId = mappedId,
+                role = resolvedRole,
+                isMicOn = false,
+                vipLevel = resolvedVip,
+                cardSkinId = resolvedCard
+            )
         }.distinctBy { it.userId }
 
         val mergedAudience = buildList {

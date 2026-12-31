@@ -56,7 +56,8 @@ import org.json.JSONObject
 
 enum class AlphaVideoScaleMode {
     FIT,
-    CENTER_CROP
+    CENTER_CROP,
+    FILL_WIDTH_TOP
 }
 
 internal data class NormalizedVideoRect(
@@ -1294,10 +1295,14 @@ private class AlphaGlRenderThread(
 
         val viewAspect = w.toFloat() / h.toFloat()
         val videoAspect = layout.displayAspectRatio.coerceIn(0.1f, 10f)
-        val sx: Float
-        val sy: Float
+        val topY: Float
+        val botY: Float
+        val leftX: Float
+        val rightX: Float
         when (scaleMode) {
             AlphaVideoScaleMode.FIT -> {
+                val sx: Float
+                val sy: Float
                 if (videoAspect > viewAspect) {
                     sx = 1f
                     sy = viewAspect / videoAspect
@@ -1305,8 +1310,11 @@ private class AlphaGlRenderThread(
                     sx = videoAspect / viewAspect
                     sy = 1f
                 }
+                leftX = -sx; rightX = sx; topY = sy; botY = -sy
             }
             AlphaVideoScaleMode.CENTER_CROP -> {
+                val sx: Float
+                val sy: Float
                 if (videoAspect > viewAspect) {
                     sx = videoAspect / viewAspect
                     sy = 1f
@@ -1314,14 +1322,22 @@ private class AlphaGlRenderThread(
                     sx = 1f
                     sy = viewAspect / videoAspect
                 }
+                leftX = -sx; rightX = sx; topY = sy; botY = -sy
+            }
+            AlphaVideoScaleMode.FILL_WIDTH_TOP -> {
+                val syHeight = (viewAspect / videoAspect) * 2f
+                leftX = -1f
+                rightX = 1f
+                topY = 1f
+                botY = 1f - syHeight
             }
         }
 
         // Triangle strip: Top-Left, Bottom-Left, Top-Right, Bottom-Right (with top-down UV 0..1)
-        vertexData[0] = -sx; vertexData[1] = sy;  vertexData[2] = 0f; vertexData[3] = 0f
-        vertexData[4] = -sx; vertexData[5] = -sy; vertexData[6] = 0f; vertexData[7] = 1f
-        vertexData[8] = sx;  vertexData[9] = sy;  vertexData[10] = 1f; vertexData[11] = 0f
-        vertexData[12] = sx; vertexData[13] = -sy; vertexData[14] = 1f; vertexData[15] = 1f
+        vertexData[0] = leftX;  vertexData[1] = topY;  vertexData[2] = 0f; vertexData[3] = 0f
+        vertexData[4] = leftX;  vertexData[5] = botY;  vertexData[6] = 0f; vertexData[7] = 1f
+        vertexData[8] = rightX; vertexData[9] = topY;  vertexData[10] = 1f; vertexData[11] = 0f
+        vertexData[12] = rightX; vertexData[13] = botY; vertexData[14] = 1f; vertexData[15] = 1f
         vertexBuffer.clear()
         vertexBuffer.put(vertexData).position(0)
 
