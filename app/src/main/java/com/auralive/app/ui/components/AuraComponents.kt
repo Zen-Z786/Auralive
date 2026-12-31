@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.auralive.app.data.ProfileStoreData
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -876,7 +878,7 @@ fun ShopItemVisualPreview(
 private val entryThumbCache = ConcurrentHashMap<String, ImageBitmap>()
 
 @Composable
-private fun EntryVideoThumbImage(
+internal fun EntryVideoThumbImage(
     videoUrl: String,
     fallbackEmoji: String,
     modifier: Modifier = Modifier

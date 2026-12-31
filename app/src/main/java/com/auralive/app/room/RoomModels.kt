@@ -61,7 +61,8 @@ data class RoomEntryEvent(
     val entryUrl: String? = null,
     val entryMediaType: String? = null,
     val level: Int = 1,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val vipLevel: Int = 0
 )
 
 data class RoomGiftBannerEvent(

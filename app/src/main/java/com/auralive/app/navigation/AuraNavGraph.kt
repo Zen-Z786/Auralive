@@ -520,7 +520,8 @@ fun AuraNavGraph(
                         entryUrl = rawEntryUrl,
                         entryMediaType = normalizedType,
                         level = p.optInt("level", 1),
-                        createdAt = System.currentTimeMillis()
+                        createdAt = System.currentTimeMillis(),
+                        vipLevel = p.optInt("vipLevel", 0).coerceIn(0, 7)
                     )
                     val latest = roomController.session.value ?: return@collect
                     if (latest.room.id == session.room.id) {

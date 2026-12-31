@@ -286,7 +286,8 @@ class RoomController(
                     entryUrl = resolvedUrl,
                     entryMediaType = entryMediaType.ifBlank { null },
                     level = currentUser.level,
-                    createdAt = nowMs
+                    createdAt = nowMs,
+                    vipLevel = visibleVipLevel
                 )
                 android.util.Log.d(
                     "AuraEntryEvent",
@@ -345,6 +346,7 @@ class RoomController(
                     put("entryUrl", finalEvent.entryUrl.orEmpty())
                     put("entryType", finalEvent.entryMediaType.orEmpty())
                     put("giftPattiUrl", finalEvent.giftPattiUrl.orEmpty())
+                    put("vipLevel", finalEvent.vipLevel)
                     put("level", finalEvent.level)
                     put("entryChatText", entryChatText)
                 }
