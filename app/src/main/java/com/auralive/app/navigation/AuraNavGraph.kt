@@ -1190,7 +1190,8 @@ fun AuraNavGraph(
                     context = context,
                     myUid = currentProfile.uid,
                     myCountry = currentProfile.country,
-                    isAgencyMember = agencyState.isAgencyOwner || agencyState.joinedAgencyCode.isNotBlank()
+                    isAgencyMember = agencyState.joinedAgencyCode.isNotBlank() ||
+                        agencyState.joinedAgencyName.isNotBlank()
                 )
                 officialMessages = msgs
                 officialFetchedSessionKey = sessionKey
