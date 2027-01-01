@@ -171,7 +171,15 @@ data class AdminBannerRecord(
     val clickAction: String = "none",
     val clickValue: String = "",
     val orderNumber: Int = 0,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val durationType: String = "unlimited",
+    val startDate: String = "",
+    val startTime: String = "",
+    val endDate: String = "",
+    val endTime: String = "",
+    val durationDays: Int = 0,
+    val startAtMs: Long = 0L,
+    val endAtMs: Long = 0L
 )
 
 data class AdminNoticeRecord(
@@ -3577,15 +3585,59 @@ object FirebaseRoomRepository {
         handle?.registrations?.forEach { runCatching { it.remove() } }
     }
 
+    private fun parseAdminDateTimeMs(dateStr: String, timeStr: String, defaultTime: String): Long {
+        val cleanDate = dateStr.trim()
+        if (cleanDate.isBlank()) return 0L
+        val cleanTime = timeStr.trim().ifBlank { defaultTime }
+        return try {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+                .parse("$cleanDate $cleanTime")?.time ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     suspend fun fetchAdminBanners(context: Context): List<AdminBannerRecord> {
         val fs = getFirestore(context) ?: return emptyList()
         if (currentAuthUid().isBlank()) return emptyList()
         return try {
+            val nowMs = System.currentTimeMillis()
             val snap = fs.collection(COL_BANNERS).get().await()
             snap.documents.mapNotNull { d ->
                 val isActive = d.getBoolean("isActive") ?: true
                 val photoUrl = d.getString("photoUrl").orEmpty().trim()
                 if (!isActive || photoUrl.isBlank()) return@mapNotNull null
+
+                val durationType = d.getString("durationType").orEmpty().trim().lowercase()
+                    .ifBlank { "unlimited" }
+                val startDate = d.getString("startDate").orEmpty().trim()
+                val startTime = d.getString("startTime").orEmpty().trim()
+                val endDate = d.getString("endDate").orEmpty().trim()
+                val endTime = d.getString("endTime").orEmpty().trim()
+                val durationDays = (d.getLong("durationDays") ?: 0L).toInt()
+                val rawStartAtMs = d.getLong("startAtMs") ?: 0L
+                val rawEndAtMs = d.getLong("endAtMs") ?: 0L
+
+                if (durationType == "limited") {
+                    val effectiveStartMs = if (rawStartAtMs > 0L) {
+                        rawStartAtMs
+                    } else {
+                        parseAdminDateTimeMs(startDate, startTime, "00:00")
+                    }
+                    val effectiveEndMs = when {
+                        rawEndAtMs > 0L -> rawEndAtMs
+                        endDate.isNotBlank() -> {
+                            val baseEnd = parseAdminDateTimeMs(endDate, endTime, "23:59")
+                            if (baseEnd > 0L && endTime.isBlank()) baseEnd + 59_999L else baseEnd
+                        }
+                        effectiveStartMs > 0L && durationDays > 0 ->
+                            effectiveStartMs + durationDays.toLong() * 86_400_000L
+                        else -> 0L
+                    }
+                    if (effectiveStartMs > 0L && nowMs < effectiveStartMs) return@mapNotNull null
+                    if (effectiveEndMs > 0L && nowMs > effectiveEndMs) return@mapNotNull null
+                }
+
                 AdminBannerRecord(
                     id = d.id,
                     title = d.getString("title").orEmpty(),
@@ -3593,7 +3645,15 @@ object FirebaseRoomRepository {
                     clickAction = d.getString("clickAction").orEmpty().ifBlank { "none" },
                     clickValue = d.getString("clickValue").orEmpty().trim(),
                     orderNumber = (d.getLong("orderNumber") ?: 999L).toInt(),
-                    isActive = true
+                    isActive = true,
+                    durationType = durationType,
+                    startDate = startDate,
+                    startTime = startTime,
+                    endDate = endDate,
+                    endTime = endTime,
+                    durationDays = durationDays,
+                    startAtMs = rawStartAtMs,
+                    endAtMs = rawEndAtMs
                 )
             }.sortedBy { it.orderNumber }
         } catch (_: Exception) {

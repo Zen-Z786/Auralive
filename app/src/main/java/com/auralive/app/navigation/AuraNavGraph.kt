@@ -1337,19 +1337,17 @@ fun AuraNavGraph(
                 RoomGiftCatalog.mergeAdminGifts(adminShop)
             }
             val remoteBanners = FirebaseRoomRepository.fetchAdminBanners(context)
-            if (remoteBanners.isNotEmpty()) {
-                adminBanners = remoteBanners.mapIndexed { idx, b ->
-                    BannerItem(
-                        id = 1000 + idx,
-                        title = b.title,
-                        subtitle = "",
-                        badge = "",
-                        gradientColors = listOf(Color(0xFF9333EA), Color(0xFFEC4899)),
-                        imageUrl = b.photoUrl,
-                        clickAction = b.clickAction,
-                        clickValue = b.clickValue
-                    )
-                }
+            adminBanners = remoteBanners.mapIndexed { idx, b ->
+                BannerItem(
+                    id = 1000 + idx,
+                    title = b.title,
+                    subtitle = "",
+                    badge = "",
+                    gradientColors = listOf(Color(0xFF9333EA), Color(0xFFEC4899)),
+                    imageUrl = b.photoUrl,
+                    clickAction = b.clickAction,
+                    clickValue = b.clickValue
+                )
             }
             val remoteNotices = FirebaseRoomRepository.fetchAdminNotices(context)
             val myCountry = fbUser.country.ifBlank { currentProfile.country }.trim()

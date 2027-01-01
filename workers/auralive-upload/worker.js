@@ -695,6 +695,50 @@ async function handleListAppIcons(env, url) {
   });
 }
 
+async function handleListBanners(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const top = await env.MEDIA_BUCKET.list({ delimiter: "/", limit: 1000 });
+  const targetFolders = new Set(["banner", "banners"]);
+  const matchedPrefixes = (top.delimitedPrefixes || []).filter((prefix) =>
+    targetFolders.has(prefix.replace(/\/+$/, "").trim().toLowerCase())
+  );
+  const prefixes = matchedPrefixes.length > 0 ? matchedPrefixes : ["banner/"];
+  const objects = [];
+  for (const prefix of prefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  const items = [];
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
+    }
+    const lower = key.toLowerCase();
+    if (!/\.(webp|png|jpe?g|avif|gif)$/i.test(lower)) continue;
+    const cleanTitle = baseName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || "Banner";
+    items.push({
+      id: `r2_banner_${baseName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+      key,
+      name: cleanTitle,
+      mediaType: "image",
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
+  }
+  items.sort((a, b) => (b.uploaded || "").localeCompare(a.uploaded || ""));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "banner/",
+    count: items.length,
+    items
+  });
+}
+
 async function handleServeMedia(request, env, rawKey) {
   if (!env.MEDIA_BUCKET) {
     return new Response("MEDIA_BUCKET not bound", { status: 500, headers: corsHeaders() });
@@ -1060,6 +1104,10 @@ export default {
       return handleListAppIcons(env, url);
     }
 
+    if ((url.pathname === "/banners" || url.pathname === "/banner") && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListBanners(env, url);
+    }
+
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return jsonResponse({
         ok: true,
@@ -1073,6 +1121,7 @@ export default {
           vip: "GET /vip (lists vip/nameplate, vip/frame, vip/bubble, vip/entry, vip/gift_tassel, vip/profile_card, vip/car)",
           level: "GET /level (lists level/level_icon and level/entry_show assets)",
           appIcons: "GET /app-icons (lists app_icon/* dynamic UI icons)",
+          banners: "GET /banners (lists banner/* promotional banner images)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           rtmToken: "GET|POST /rtm-token?userId=<uid> (Agora Signaling RTM 2.x login token)",
           media: "GET /media/<key>",
