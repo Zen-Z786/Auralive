@@ -495,6 +495,20 @@ service cloud.firestore {
 
     // Admin Panel Managed Collections (written via aura-admin Service Account):
 
+    match /appSettings/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /officialMessages/{msgId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    match /adminLogs/{logId} {
+      allow read, write: if false;
+    }
+
     match /banners/{bannerId} {
       allow read: if isSignedIn();
       allow write: if false;
