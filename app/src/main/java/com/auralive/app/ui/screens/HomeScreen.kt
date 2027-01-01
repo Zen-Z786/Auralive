@@ -90,6 +90,7 @@ import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.BottomNavTab
+import com.auralive.app.ui.components.DynamicAppIcon
 import com.auralive.app.ui.components.LiveRoomCard
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -320,8 +321,10 @@ private fun HomeTopBar(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (hasMyRoom) Icons.Rounded.MeetingRoom else Icons.Rounded.Add,
+                    DynamicAppIcon(
+                        slotKey = if (hasMyRoom) "home_my_room" else "home_create_room",
+                        aliases = listOf("home_my_room", "my_room"),
+                        fallbackVector = if (hasMyRoom) Icons.Rounded.MeetingRoom else Icons.Rounded.Add,
                         contentDescription = if (hasMyRoom) {
                             appStr("My Room", "मेरा रूम")
                         } else {
@@ -356,8 +359,10 @@ private fun HomeTopBar(
                 border = BorderStroke(1.dp, colors.cardBorder)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
+                    DynamicAppIcon(
+                        slotKey = "home_search",
+                        aliases = listOf("search"),
+                        fallbackVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
@@ -377,8 +382,10 @@ private fun HomeTopBar(
                 border = BorderStroke(1.dp, colors.cardBorder)
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.NotificationsNone,
+                    DynamicAppIcon(
+                        slotKey = "home_notifications",
+                        aliases = listOf("notifications", "bell"),
+                        fallbackVector = Icons.Rounded.NotificationsNone,
                         contentDescription = "Notifications",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp)
@@ -604,8 +611,9 @@ private fun BannerMicWaveGraphic(tintColor: Color) {
                 .background(tintColor.copy(alpha = 0.24f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Mic,
+            DynamicAppIcon(
+                slotKey = "home_room_mic",
+                fallbackVector = Icons.Rounded.Mic,
                 contentDescription = null,
                 tint = tintColor,
                 modifier = Modifier.size(24.dp)

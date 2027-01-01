@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import com.auralive.app.data.AppIconManager
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.R2LevelAsset
 import com.auralive.app.data.R2VipAsset
@@ -38,6 +39,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +65,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.airbnb.lottie.compose.LottieAnimation
+import com.airbnb.lottie.compose.LottieCompositionSpec
+import com.airbnb.lottie.compose.LottieConstants
+import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -1276,5 +1284,86 @@ fun VipAssetVisualLayer(
                     .background(Color.Black.copy(alpha = scrimAlpha))
             )
         }
+    }
+}
+
+/**
+ * Renders a dynamically installed app icon from Cloudflare `app_icon/` cached privately in
+ * internal storage via [AppIconManager], falling back seamlessly to [fallbackVector].
+ */
+@Composable
+fun DynamicAppIcon(
+    slotKey: String,
+    fallbackVector: ImageVector,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    aliases: List<String> = emptyList(),
+    tint: Color = LocalContentColor.current
+) {
+    val rev = AppIconManager.iconRevision
+    val cached = remember(slotKey, aliases, rev) {
+        AppIconManager.resolve(slotKey, aliases)
+    }
+    if (cached != null) {
+        val context = LocalContext.current
+        when (cached.mediaType) {
+            "svga" -> {
+                SvgaFrameView(
+                    svgaSource = cached.file.absolutePath,
+                    loops = 0,
+                    modifier = modifier
+                )
+            }
+            "lottie" -> {
+                val composition by rememberLottieComposition(
+                    LottieCompositionSpec.File(cached.file.absolutePath)
+                )
+                if (composition != null) {
+                    LottieAnimation(
+                        composition = composition,
+                        iterations = LottieConstants.IterateForever,
+                        modifier = modifier
+                    )
+                } else {
+                    Icon(
+                        imageVector = fallbackVector,
+                        contentDescription = contentDescription,
+                        tint = tint,
+                        modifier = modifier
+                    )
+                }
+            }
+            else -> {
+                val request = remember(cached.file.absolutePath, cached.mediaType, cached.size) {
+                    ImageRequest.Builder(context)
+                        .data(cached.file)
+                        .apply {
+                            if (cached.mediaType == "svg") {
+                                decoderFactory(SvgDecoder.Factory())
+                            } else {
+                                decoderFactory(
+                                    if (Build.VERSION.SDK_INT >= 28) ImageDecoderDecoder.Factory()
+                                    else GifDecoder.Factory()
+                                )
+                            }
+                        }
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = request,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Fit,
+                    modifier = modifier
+                )
+            }
+        }
+    } else {
+        Icon(
+            imageVector = fallbackVector,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = modifier
+        )
     }
 }

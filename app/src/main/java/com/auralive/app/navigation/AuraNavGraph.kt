@@ -1163,6 +1163,8 @@ fun AuraNavGraph(
     }
 
     LaunchedEffect(Unit) {
+        com.auralive.app.data.AppIconManager.initFromDisk(context)
+        launch { com.auralive.app.data.AppIconManager.syncInBackground(context) }
         CloudflareR2Uploader.initDiskCache(context)
         CloudflareR2Uploader.readCachedR2Catalog(context)?.let { cachedCatalog ->
             ProfileStoreData.mergeRemoteCatalog(cachedCatalog)

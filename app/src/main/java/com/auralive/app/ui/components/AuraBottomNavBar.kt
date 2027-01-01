@@ -109,18 +109,24 @@ fun AuraBottomNavBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 BottomNavItem(
+                    slotKey = if (selectedTab == BottomNavTab.HOME) "nav_home_active" else "nav_home",
+                    aliases = listOf("nav_home", "home_tab"),
                     icon = Icons.Rounded.Home,
                     label = appStr("Home", "होम"),
                     selected = selectedTab == BottomNavTab.HOME,
                     onClick = onHomeClick
                 )
                 BottomNavItem(
+                    slotKey = if (selectedTab == BottomNavTab.DISCOVER) "nav_discover_active" else "nav_discover",
+                    aliases = listOf("nav_discover", "discover_tab"),
                     icon = Icons.Rounded.Explore,
                     label = appStr("Discover", "डिस्कवर"),
                     selected = selectedTab == BottomNavTab.DISCOVER,
                     onClick = onDiscoverClick
                 )
                 BottomNavItem(
+                    slotKey = if (selectedTab == BottomNavTab.MESSAGES) "nav_messages_active" else "nav_messages",
+                    aliases = listOf("nav_messages", "messages_tab"),
                     icon = Icons.Rounded.ChatBubbleOutline,
                     label = appStr("Messages", "मैसेज"),
                     selected = selectedTab == BottomNavTab.MESSAGES,
@@ -128,6 +134,8 @@ fun AuraBottomNavBar(
                     onClick = onMessagesClick
                 )
                 BottomNavItem(
+                    slotKey = if (selectedTab == BottomNavTab.PROFILE) "nav_profile_active" else "nav_profile",
+                    aliases = listOf("nav_profile", "profile_tab"),
                     icon = Icons.Rounded.Person,
                     label = appStr("Profile", "प्रोफ़ाइल"),
                     selected = selectedTab == BottomNavTab.PROFILE,
@@ -140,6 +148,8 @@ fun AuraBottomNavBar(
 
 @Composable
 private fun BottomNavItem(
+    slotKey: String,
+    aliases: List<String>,
     icon: ImageVector,
     label: String,
     selected: Boolean,
@@ -155,8 +165,10 @@ private fun BottomNavItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
-            Icon(
-                imageVector = icon,
+            DynamicAppIcon(
+                slotKey = slotKey,
+                aliases = aliases,
+                fallbackVector = icon,
                 contentDescription = label,
                 tint = if (selected) colors.accentPink else colors.textMuted,
                 modifier = Modifier

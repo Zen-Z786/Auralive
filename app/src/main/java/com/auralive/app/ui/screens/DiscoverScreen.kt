@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import coil.compose.AsyncImage
 import com.auralive.app.data.CloudflareR2Uploader
+import com.auralive.app.ui.components.DynamicAppIcon
 import java.io.File
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
@@ -346,8 +347,10 @@ fun DiscoverScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.padding(bottom = 8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.EmojiEvents,
+                                        DynamicAppIcon(
+                                            slotKey = "discover_ranking",
+                                            aliases = listOf("ranking", "trophy"),
+                                            fallbackVector = Icons.Rounded.EmojiEvents,
                                             contentDescription = null,
                                             tint = colors.accentGold,
                                             modifier = Modifier.size(17.dp)
@@ -385,8 +388,10 @@ fun DiscoverScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PhotoLibrary,
+                                        DynamicAppIcon(
+                                            slotKey = "discover_moments",
+                                            aliases = listOf("moments"),
+                                            fallbackVector = Icons.Rounded.PhotoLibrary,
                                             contentDescription = null,
                                             tint = colors.accentPink,
                                             modifier = Modifier.size(17.dp)
@@ -485,8 +490,10 @@ fun DiscoverScreen(
                         .clickable { showCreateSheet = true },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
+                    DynamicAppIcon(
+                        slotKey = "discover_create_post",
+                        aliases = listOf("add_post", "post_moment"),
+                        fallbackVector = Icons.Rounded.Add,
                         contentDescription = appStr("Post Moment", "मोमेंट पोस्ट करें"),
                         tint = colors.onGradient,
                         modifier = Modifier.size(30.dp)
@@ -1025,24 +1032,32 @@ private fun MomentCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MomentActionButton(
+                    slotKey = if (post.isLikedByMe) "discover_like_active" else "discover_like",
+                    aliases = listOf("discover_like", "like"),
                     icon = if (post.isLikedByMe) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     countText = post.likesCount.toString(),
                     tint = if (post.isLikedByMe) colors.error else colors.textSecondary,
                     onClick = onLikeClick
                 )
                 MomentActionButton(
+                    slotKey = "discover_comment",
+                    aliases = listOf("comment"),
                     icon = Icons.Rounded.ChatBubbleOutline,
                     countText = post.comments.size.toString(),
                     tint = colors.textSecondary,
                     onClick = onCommentClick
                 )
                 MomentActionButton(
+                    slotKey = "discover_gift",
+                    aliases = listOf("gift"),
                     icon = Icons.Rounded.CardGiftcard,
                     countText = post.giftCount.toString(),
                     tint = colors.accentPink,
                     onClick = onGiftClick
                 )
                 MomentActionButton(
+                    slotKey = "discover_share",
+                    aliases = listOf("share"),
                     icon = Icons.Rounded.Share,
                     countText = post.shareCount.toString(),
                     tint = colors.textSecondary,
@@ -1147,6 +1162,8 @@ private fun MomentPhotoView(
 
 @Composable
 private fun MomentActionButton(
+    slotKey: String,
+    aliases: List<String>,
     icon: ImageVector,
     countText: String,
     tint: Color,
@@ -1159,8 +1176,10 @@ private fun MomentActionButton(
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
+        DynamicAppIcon(
+            slotKey = slotKey,
+            aliases = aliases,
+            fallbackVector = icon,
             contentDescription = null,
             tint = tint,
             modifier = Modifier.size(20.dp)

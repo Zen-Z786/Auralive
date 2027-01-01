@@ -619,6 +619,82 @@ async function handleListLevelAssets(env, url) {
   });
 }
 
+function normalizeAppIconSlotKey(key) {
+  const parts = String(key || "").split("/").filter(Boolean);
+  if (parts.length < 2) return "";
+  const relParts = parts.slice(1);
+  const lastIdx = relParts.length - 1;
+  relParts[lastIdx] = relParts[lastIdx].replace(/\.[^.]+$/, "");
+  const cleanSegs = relParts
+    .map((p) => p.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""))
+    .filter(Boolean);
+  if (cleanSegs.length === 0) return "";
+  let joined = cleanSegs.join("_");
+  if (cleanSegs.length >= 2 && cleanSegs[1].startsWith(`${cleanSegs[0]}_`)) {
+    joined = cleanSegs.slice(1).join("_");
+  }
+  return joined.replace(/_+/g, "_");
+}
+
+function inferAppIconMediaType(key) {
+  const lower = String(key || "").toLowerCase();
+  if (lower.endsWith(".svga")) return "svga";
+  if (lower.endsWith(".svg")) return "svg";
+  if (lower.endsWith(".json")) return "lottie";
+  if (/\.(webp|png|jpe?g|avif|gif)$/.test(lower)) return "image";
+  return "";
+}
+
+async function handleListAppIcons(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const top = await env.MEDIA_BUCKET.list({ delimiter: "/", limit: 1000 });
+  const targetFolders = new Set(["app_icon", "app_icons", "app icon", "app icons", "appicon", "appicons"]);
+  const matchedPrefixes = (top.delimitedPrefixes || []).filter((prefix) =>
+    targetFolders.has(prefix.replace(/\/+$/, "").trim().toLowerCase())
+  );
+  const prefixes = matchedPrefixes.length > 0 ? matchedPrefixes : ["app_icon/"];
+  const objects = [];
+  for (const prefix of prefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  const items = [];
+  const seenSlots = new Set();
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
+    }
+    const mediaType = inferAppIconMediaType(key);
+    if (!mediaType) continue;
+    const slotKey = normalizeAppIconSlotKey(key);
+    if (!slotKey || seenSlots.has(slotKey)) continue;
+    seenSlots.add(slotKey);
+    const cleanTitle = baseName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || slotKey;
+    items.push({
+      id: `app_icon_${slotKey}`,
+      key,
+      slotKey,
+      name: cleanTitle,
+      mediaType,
+      size: obj.size || 0,
+      etag: obj.httpEtag || "",
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
+  }
+  items.sort((a, b) => a.slotKey.localeCompare(b.slotKey));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "app_icon/",
+    count: items.length,
+    items
+  });
+}
+
 async function handleServeMedia(request, env, rawKey) {
   if (!env.MEDIA_BUCKET) {
     return new Response("MEDIA_BUCKET not bound", { status: 500, headers: corsHeaders() });
@@ -980,6 +1056,10 @@ export default {
       return handleListLevelAssets(env, url);
     }
 
+    if ((url.pathname === "/app-icons" || url.pathname === "/app_icons" || url.pathname === "/icons") && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListAppIcons(env, url);
+    }
+
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return jsonResponse({
         ok: true,
@@ -992,6 +1072,7 @@ export default {
           catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
           vip: "GET /vip (lists vip/nameplate, vip/frame, vip/bubble, vip/entry, vip/gift_tassel, vip/profile_card, vip/car)",
           level: "GET /level (lists level/level_icon and level/entry_show assets)",
+          appIcons: "GET /app-icons (lists app_icon/* dynamic UI icons)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           rtmToken: "GET|POST /rtm-token?userId=<uid> (Agora Signaling RTM 2.x login token)",
           media: "GET /media/<key>",

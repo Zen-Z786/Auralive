@@ -202,6 +202,7 @@ import com.auralive.app.ui.components.AuraSvgaParser
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.ChatBubbleBackgroundLayer
 import com.auralive.app.ui.components.EmojiProfileOverlay
+import com.auralive.app.ui.components.DynamicAppIcon
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.RoomEntryFullscreenOverlay
 import com.auralive.app.ui.components.GiftFlyOverlay
@@ -673,10 +674,25 @@ fun RoomScreen(
                                 .clickable { showMinimizeConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            MinimizeArrowsIcon(
-                                tint = Color.White,
-                                modifier = Modifier.size(16.dp)
-                            )
+                            val minRev = com.auralive.app.data.AppIconManager.iconRevision
+                            val minCached = remember(minRev) {
+                                com.auralive.app.data.AppIconManager.resolve("room_minimize", listOf("minimize"))
+                            }
+                            if (minCached != null) {
+                                DynamicAppIcon(
+                                    slotKey = "room_minimize",
+                                    aliases = listOf("minimize"),
+                                    fallbackVector = Icons.Rounded.Close,
+                                    contentDescription = "Minimize Room",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            } else {
+                                MinimizeArrowsIcon(
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                         }
 
                         Box(
@@ -688,8 +704,10 @@ fun RoomScreen(
                                 .clickable { showExitConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
+                            DynamicAppIcon(
+                                slotKey = "room_close",
+                                aliases = listOf("exit_room", "close"),
+                                fallbackVector = Icons.Rounded.Close,
                                 contentDescription = "Exit Room",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
@@ -743,8 +761,10 @@ fun RoomScreen(
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MusicNote,
+                            DynamicAppIcon(
+                                slotKey = "room_music",
+                                aliases = listOf("music"),
+                                fallbackVector = Icons.Rounded.MusicNote,
                                 contentDescription = "Music Window",
                                 tint = if (hasActiveMusic && isPlayingNow) {
                                     SeatGoldSofa
@@ -787,8 +807,10 @@ fun RoomScreen(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Groups,
+                            DynamicAppIcon(
+                                slotKey = "room_users",
+                                aliases = listOf("audience", "listeners"),
+                                fallbackVector = Icons.Rounded.Groups,
                                 contentDescription = "Room Users",
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp)
@@ -1157,8 +1179,10 @@ fun RoomScreen(
                                 .padding(horizontal = 9.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                            DynamicAppIcon(
+                                slotKey = "room_chat",
+                                aliases = listOf("say_hi"),
+                                fallbackVector = Icons.Rounded.ChatBubbleOutline,
                                 contentDescription = "Chat",
                                 tint = Color.White.copy(alpha = 0.72f),
                                 modifier = Modifier.size(11.dp)
@@ -1182,6 +1206,8 @@ fun RoomScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RoomControlIconButton(
+                            slotKey = if (isMyMicOn) "room_mic_on" else "room_mic_off",
+                            aliases = listOf("mic"),
                             icon = if (isMyMicOn) Icons.Rounded.Mic else Icons.Rounded.MicOff,
                             label = "Mic",
                             isActive = isMyMicOn,
@@ -1189,6 +1215,8 @@ fun RoomScreen(
                             onClick = onToggleMic
                         )
                         RoomControlIconButton(
+                            slotKey = if (isSpeakerOn) "room_speaker_on" else "room_speaker_off",
+                            aliases = listOf("speaker"),
                             icon = if (isSpeakerOn) Icons.Rounded.VolumeUp else Icons.Rounded.VolumeOff,
                             label = "Speaker",
                             isActive = isSpeakerOn,
@@ -1199,6 +1227,8 @@ fun RoomScreen(
                             "सिर्फ सीट पर बैठे यूज़र ही इमोजी चला सकते हैं"
                         )
                         RoomControlIconButton(
+                            slotKey = "room_emoji",
+                            aliases = listOf("emoji"),
                             icon = Icons.Rounded.EmojiEmotions,
                             label = "Emoji",
                             isActive = showEmojiSheet,
@@ -1224,6 +1254,8 @@ fun RoomScreen(
                             }
                         ) {
                             RoomControlIconButton(
+                                slotKey = "room_gift",
+                                aliases = listOf("gift"),
                                 icon = Icons.Rounded.CardGiftcard,
                                 label = "Gift",
                                 isActive = false,
@@ -1431,6 +1463,13 @@ fun RoomScreen(
                                 .padding(vertical = 8.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
+                            val menuIconRev = com.auralive.app.data.AppIconManager.iconRevision
+                            val menuDynamicIcon = remember(action.id, menuIconRev) {
+                                com.auralive.app.data.AppIconManager.resolve(
+                                    "room_${action.id}",
+                                    listOf(action.id)
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
@@ -1438,7 +1477,16 @@ fun RoomScreen(
                                     .border(1.dp, colors.cardBorder, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                if (action.iconRes != null) {
+                                if (menuDynamicIcon != null) {
+                                    DynamicAppIcon(
+                                        slotKey = "room_${action.id}",
+                                        aliases = listOf(action.id),
+                                        fallbackVector = action.icon ?: Icons.Rounded.Settings,
+                                        contentDescription = action.label,
+                                        tint = colors.accentPink,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                } else if (action.iconRes != null) {
                                     Icon(
                                         painter = painterResource(id = action.iconRes),
                                         contentDescription = action.label,
@@ -2516,8 +2564,10 @@ private fun RoomMicSeatItem(
                                 )
                             )
                     )
-                    Icon(
-                        imageVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
+                    DynamicAppIcon(
+                        slotKey = if (seat.isLocked) "room_seat_locked" else "room_seat_empty",
+                        aliases = if (seat.isLocked) listOf("seat_locked") else listOf("seat_empty", "seat"),
+                        fallbackVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
                         contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
                         tint = if (seat.isLocked) Color.White.copy(alpha = 0.50f) else SeatGoldSofa,
                         modifier = Modifier.size(if (compactMode) 19.dp else 24.dp)
@@ -2816,15 +2866,30 @@ private fun RoomGridMenuButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        // 4 small squares: 2 on top, 2 on bottom
-        Canvas(modifier = Modifier.size(16.dp)) {
-            val boxSize = size.width * 0.40f
-            val gap = size.width * 0.20f
-            val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
-            drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), radius)
-            drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), radius)
-            drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), radius)
-            drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), radius)
+        val menuBtnRev = com.auralive.app.data.AppIconManager.iconRevision
+        val menuBtnCached = remember(menuBtnRev) {
+            com.auralive.app.data.AppIconManager.resolve("room_menu", listOf("room_more", "menu_grid"))
+        }
+        if (menuBtnCached != null) {
+            DynamicAppIcon(
+                slotKey = "room_menu",
+                aliases = listOf("room_more", "menu_grid"),
+                fallbackVector = Icons.Rounded.Settings,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(18.dp)
+            )
+        } else {
+            // 4 small squares: 2 on top, 2 on bottom
+            Canvas(modifier = Modifier.size(16.dp)) {
+                val boxSize = size.width * 0.40f
+                val gap = size.width * 0.20f
+                val radius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                drawRoundRect(tint, Offset(0f, 0f), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(boxSize + gap, 0f), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(0f, boxSize + gap), Size(boxSize, boxSize), radius)
+                drawRoundRect(tint, Offset(boxSize + gap, boxSize + gap), Size(boxSize, boxSize), radius)
+            }
         }
     }
 }
@@ -3015,6 +3080,8 @@ private fun RoomChatRow(
 
 @Composable
 private fun RoomControlIconButton(
+    slotKey: String,
+    aliases: List<String> = emptyList(),
     icon: ImageVector,
     label: String,
     isActive: Boolean = false,
@@ -3058,8 +3125,10 @@ private fun RoomControlIconButton(
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
+        DynamicAppIcon(
+            slotKey = slotKey,
+            aliases = aliases,
+            fallbackVector = icon,
             contentDescription = label,
             tint = tint,
             modifier = Modifier.size(18.dp)

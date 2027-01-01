@@ -73,6 +73,7 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.DynamicAppIcon
 import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
@@ -282,8 +283,10 @@ fun ProfileScreen(
                                 .background(colors.statContainerBackground, CircleShape)
                                 .border(1.dp, colors.cardBorder, CircleShape)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Edit,
+                            DynamicAppIcon(
+                                slotKey = "profile_edit",
+                                aliases = listOf("edit_profile"),
+                                fallbackVector = Icons.Rounded.Edit,
                                 contentDescription = "Edit Profile",
                                 tint = colors.accentPink,
                                 modifier = Modifier.size(17.dp)
@@ -336,24 +339,32 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ProfileShortcutItem(
+                            slotKey = "profile_shop",
+                            aliases = listOf("shop"),
                             icon = Icons.Rounded.ShoppingBag,
                             label = appStr("Shop", "शॉप"),
                             accentColor = Color(0xFF22C55E),
                             onClick = onOpenShop
                         )
                         ProfileShortcutItem(
+                            slotKey = "profile_backpack",
+                            aliases = listOf("backpack", "bag"),
                             icon = Icons.Rounded.Backpack,
                             label = appStr("Backpack", "बैकपैक"),
                             accentColor = AuraPurple,
                             onClick = onOpenBackpack
                         )
                         ProfileShortcutItem(
+                            slotKey = "profile_data_center",
+                            aliases = listOf("data_center", "analytics"),
                             icon = Icons.Rounded.Insights,
                             label = appStr("Data Center", "डेटा सेंटर"),
                             accentColor = AuraCyan,
                             onClick = onOpenDataCenter
                         )
                         ProfileShortcutItem(
+                            slotKey = "profile_family",
+                            aliases = listOf("family"),
                             icon = Icons.Rounded.Groups,
                             label = appStr("Family", "फैमिली"),
                             accentColor = AuraOrange,
@@ -368,6 +379,8 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ProfileShortcutItem(
+                            slotKey = "profile_settings",
+                            aliases = listOf("settings"),
                             icon = Icons.Rounded.Settings,
                             label = appStr("Settings", "सेटिंग्स"),
                             accentColor = AuraPink,
@@ -424,8 +437,10 @@ private fun CompactWalletCard(
             )
             Spacer(modifier = Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.MonetizationOn,
+                DynamicAppIcon(
+                    slotKey = "profile_wallet",
+                    aliases = listOf("wallet", "coin"),
+                    fallbackVector = Icons.Rounded.MonetizationOn,
                     contentDescription = "Coins",
                     tint = Color(0xFFF59E0B),
                     modifier = Modifier.size(18.dp)
@@ -499,8 +514,10 @@ private fun CompactVipCard(
                     .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WorkspacePremium,
+                DynamicAppIcon(
+                    slotKey = "profile_vip",
+                    aliases = listOf("vip"),
+                    fallbackVector = Icons.Rounded.WorkspacePremium,
                     contentDescription = "VIP",
                     tint = colors.onGradient,
                     modifier = Modifier.size(19.dp)
@@ -512,6 +529,8 @@ private fun CompactVipCard(
 
 @Composable
 private fun ProfileShortcutItem(
+    slotKey: String,
+    aliases: List<String>,
     icon: ImageVector,
     label: String,
     accentColor: Color,
@@ -540,8 +559,10 @@ private fun ProfileShortcutItem(
                 ),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
+            DynamicAppIcon(
+                slotKey = slotKey,
+                aliases = aliases,
+                fallbackVector = icon,
                 contentDescription = label,
                 tint = accentColor,
                 modifier = Modifier.size(24.dp)

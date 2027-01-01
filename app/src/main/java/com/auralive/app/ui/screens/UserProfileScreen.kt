@@ -92,6 +92,7 @@ import com.auralive.app.ui.components.AlphaVideoScaleMode
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AvatarWithFrame
+import com.auralive.app.ui.components.DynamicAppIcon
 import com.auralive.app.ui.components.GiftThumbIcon
 import com.auralive.app.ui.components.VipAssetVisualLayer
 import com.auralive.app.ui.components.VipNameplateBadge
@@ -263,8 +264,10 @@ fun UserProfileScreen(
                                 borderColor = WallGold.copy(alpha = 0.5f),
                                 contentColor = Color.White,
                                 leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                    DynamicAppIcon(
+                                        slotKey = "wall_followed",
+                                        aliases = listOf("wall_follow", "follow"),
+                                        fallbackVector = Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = WallBrightGold,
                                         modifier = Modifier.size(18.dp)
@@ -277,8 +280,10 @@ fun UserProfileScreen(
                                 onClick = onToggleFollow,
                                 modifier = Modifier.weight(1f),
                                 leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.PersonAddAlt1,
+                                    DynamicAppIcon(
+                                        slotKey = "wall_follow",
+                                        aliases = listOf("follow"),
+                                        fallbackVector = Icons.Rounded.PersonAddAlt1,
                                         contentDescription = null,
                                         tint = colors.onGradient,
                                         modifier = Modifier.size(18.dp)
@@ -292,8 +297,10 @@ fun UserProfileScreen(
                             onClick = onMessageClick,
                             modifier = Modifier.weight(1f),
                             leadingIcon = {
-                                Icon(
-                                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                                DynamicAppIcon(
+                                    slotKey = "wall_message",
+                                    aliases = listOf("message"),
+                                    fallbackVector = Icons.Rounded.ChatBubbleOutline,
                                     contentDescription = null,
                                     tint = colors.onGradient,
                                     modifier = Modifier.size(18.dp)
@@ -400,10 +407,13 @@ fun UserProfileScreen(
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.45f))
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        DynamicAppIcon(
+                            slotKey = "wall_back",
+                            aliases = listOf("back"),
+                            fallbackVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
-                            tint = Color.White
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -431,8 +441,10 @@ fun UserProfileScreen(
                                             modifier = Modifier.size(14.dp)
                                         )
                                     } else {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
+                                        DynamicAppIcon(
+                                            slotKey = "wall_set_wall",
+                                            aliases = listOf("set_wall"),
+                                            fallbackVector = Icons.Rounded.Edit,
                                             contentDescription = "Set Wall",
                                             tint = WallBrightGold,
                                             modifier = Modifier.size(14.dp)
