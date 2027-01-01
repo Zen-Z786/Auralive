@@ -79,7 +79,7 @@ import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.BottomNavTab
 import com.auralive.app.ui.components.GlassCard
-import com.auralive.app.ui.components.VipNameplateBadge
+import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraGradientColors
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -205,33 +205,11 @@ fun ProfileScreen(
                                         color = colors.textPrimary,
                                         fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (profile.vipLevel > 0 && !profile.vipHideBadge) {
-                                        VipNameplateBadge(
-                                            vipLevel = profile.vipLevel,
-                                            compact = true
-                                        )
-                                    }
                                 }
 
                                 Spacer(modifier = Modifier.height(6.dp))
-
-                                val currentTier = ProfileStoreData.wealthLevels.lastOrNull { it.level <= profile.level }
-                                    ?: ProfileStoreData.wealthLevels.first()
-                                val nextTier = ProfileStoreData.wealthLevels.firstOrNull { it.level > profile.level }
-                                val progressFraction = if (nextTier != null) {
-                                    val span = (nextTier.requiredXp - currentTier.requiredXp).coerceAtLeast(1L)
-                                    ((profile.wealthXp - currentTier.requiredXp).toFloat() / span.toFloat()).coerceIn(0.08f, 1f)
-                                } else {
-                                    1f
-                                }
-                                val progressText = if (nextTier != null) {
-                                    "${profile.wealthXp}/${nextTier.requiredXp}"
-                                } else {
-                                    "MAX"
-                                }
 
                                 Surface(
                                     modifier = Modifier
@@ -274,49 +252,14 @@ fun ProfileScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // Clickable 34dp Wealth Level Pill Badge (R2 Level Icon + Progress on 1 line)
-                                Row(
+                                // Clean clickable Wealth Level badge only (no pink/purple pill background)
+                                WealthLevelIconBadge(
+                                    level = profile.level,
+                                    compact = false,
                                     modifier = Modifier
-                                        .height(34.dp)
                                         .clip(RoundedCornerShape(50))
-                                        .background(
-                                            brush = Brush.horizontalGradient(listOf(AuraPurple, AuraPink)),
-                                            shape = RoundedCornerShape(50)
-                                        )
                                         .clickable(onClick = onOpenWealthLevel)
-                                        .padding(horizontal = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    WealthLevelIconBadge(
-                                        level = profile.level,
-                                        compact = true
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .width(34.dp)
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(50))
-                                            .background(colors.onGradient.copy(alpha = 0.28f))
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth(progressFraction)
-                                                .height(5.dp)
-                                                .clip(RoundedCornerShape(50))
-                                                .background(colors.onGradient)
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text(
-                                        text = progressText,
-                                        color = colors.onGradient.copy(alpha = 0.94f),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                                )
 
                                 if (profile.bio.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(8.dp))

@@ -215,7 +215,6 @@ import com.auralive.app.ui.components.RoomEntryBanner
 import com.auralive.app.ui.components.SeatGiftArrivalBurst
 import com.auralive.app.ui.components.SvgaFrameView
 import com.auralive.app.ui.components.SvgaStaticIcon
-import com.auralive.app.ui.components.VipNameplateBadge
 import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraHorizontalBrush
@@ -2956,13 +2955,6 @@ private fun RoomChatRow(
             }
         }
 
-        val senderVipLevel = remember(message.vipLevel, message.senderName, participants) {
-            if (message.vipLevel > 0) {
-                message.vipLevel
-            } else {
-                participants.firstOrNull { it.name == message.senderName }?.vipLevel ?: 0
-            }
-        }
         val senderWealthLevel = remember(message.wealthLevel, message.senderName, participants) {
             if (message.wealthLevel > 0) {
                 message.wealthLevel
@@ -2978,12 +2970,6 @@ private fun RoomChatRow(
                 level = senderWealthLevel,
                 compact = true
             )
-            if (senderVipLevel > 0) {
-                VipNameplateBadge(
-                    vipLevel = senderVipLevel,
-                    compact = true
-                )
-            }
             if (hasRemoteBubble) {
                 Box(
                     modifier = Modifier.widthIn(min = 104.dp, max = 296.dp)
