@@ -84,6 +84,7 @@ import com.auralive.app.audio.RoomMusicPlayer
 import com.auralive.app.data.AgencyState
 import com.auralive.app.data.AdminNoticeRecord
 import com.auralive.app.data.BannerItem
+import com.auralive.app.data.OfficialMessageRecord
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.data.AppSettings
 import com.auralive.app.data.AppSettingsState
@@ -149,6 +150,7 @@ import com.auralive.app.ui.screens.HomeScreen
 import com.auralive.app.ui.screens.LoginScreen
 import com.auralive.app.ui.screens.MessagesScreen
 import com.auralive.app.ui.screens.MyRoomsScreen
+import com.auralive.app.ui.screens.OfficialMessagesScreen
 import com.auralive.app.ui.screens.NotificationsSettingsScreen
 import com.auralive.app.ui.screens.PrivacySettingsScreen
 import com.auralive.app.ui.screens.ProfileScreen
@@ -218,6 +220,7 @@ sealed class Screen(val route: String) {
         fun createRoute(rankingId: String): String = "ranking/$rankingId"
     }
     data object Messages : Screen("messages")
+    data object OfficialMessages : Screen("official_messages")
     data object Profile : Screen("profile")
     data object Settings : Screen("settings")
     data object AccountSecurity : Screen("account_security")
@@ -1159,8 +1162,42 @@ fun AuraNavGraph(
     val latestRoute by rememberUpdatedState(currentRoute)
     val latestChatUserId by rememberUpdatedState(currentChatUserId)
 
-    val unreadChatsCount = remember(allChatThreads) {
-        allChatThreads.count { it.unreadCount > 0 }
+    var officialMessages by remember { mutableStateOf<List<OfficialMessageRecord>>(emptyList()) }
+    var officialFetchedSessionKey by remember { mutableStateOf("") }
+    var isFetchingOfficial by remember { mutableStateOf(false) }
+    val officialPrefs = remember(context) {
+        context.applicationContext.getSharedPreferences("aura_official_msg_seen", android.content.Context.MODE_PRIVATE)
+    }
+    var lastSeenOfficialMs by remember(currentProfile.uid) {
+        val key = "seen_${currentProfile.uid.ifBlank { "default" }}"
+        mutableStateOf(officialPrefs.getLong(key, 0L))
+    }
+    val officialUnreadCount = remember(officialMessages, lastSeenOfficialMs) {
+        officialMessages.count { it.createdAtMs > lastSeenOfficialMs }
+    }
+
+    val unreadChatsCount = remember(allChatThreads, officialUnreadCount) {
+        allChatThreads.count { it.unreadCount > 0 } + officialUnreadCount
+    }
+
+    fun loadOfficialMessagesOnceIfNeeded() {
+        val sessionKey = "${myAuthUid}_${currentProfile.uid}"
+        if (myAuthUid.isBlank() || isFetchingOfficial || officialFetchedSessionKey == sessionKey) return
+        isFetchingOfficial = true
+        coroutineScope.launch {
+            try {
+                val msgs = FirebaseRoomRepository.fetchOfficialMessages(
+                    context = context,
+                    myUid = currentProfile.uid,
+                    myCountry = currentProfile.country,
+                    isAgencyMember = agencyState.isAgencyOwner || agencyState.joinedAgencyCode.isNotBlank()
+                )
+                officialMessages = msgs
+                officialFetchedSessionKey = sessionKey
+            } finally {
+                isFetchingOfficial = false
+            }
+        }
     }
 
     // Har nayi purchase Firestore me union hoti hai, taaki dusre phone par Backpack bhara mile.
@@ -2861,10 +2898,20 @@ fun AuraNavGraph(
             }
 
             composable(Screen.Messages.route) {
+                LaunchedEffect(myAuthUid, currentProfile.uid) {
+                    loadOfficialMessagesOnceIfNeeded()
+                }
                 MessagesScreen(
                     threads = allChatThreads,
                     listState = messagesListState,
                     unreadMessagesCount = unreadChatsCount,
+                    officialMessages = officialMessages,
+                    officialUnreadCount = officialUnreadCount,
+                    onOpenOfficialMessages = {
+                        navController.navigate(Screen.OfficialMessages.route) {
+                            launchSingleTop = true
+                        }
+                    },
                     onChatClick = { thread -> openExistingThread(thread) },
                     onDeleteChat = { userId ->
                         coroutineScope.launch {
@@ -2881,6 +2928,50 @@ fun AuraNavGraph(
                     },
                     onProfileClick = {
                         navigateTopTab(Screen.Profile.route)
+                    }
+                )
+            }
+
+            composable(Screen.OfficialMessages.route) {
+                OfficialMessagesScreen(
+                    messages = officialMessages,
+                    onBack = { navController.popBackStack() },
+                    onMarkAllRead = {
+                        val newestMs = officialMessages.maxOfOrNull { it.createdAtMs } ?: 0L
+                        if (newestMs > lastSeenOfficialMs) {
+                            lastSeenOfficialMs = newestMs
+                            val key = "seen_${currentProfile.uid.ifBlank { "default" }}"
+                            officialPrefs.edit().putLong(key, newestMs).apply()
+                        }
+                    },
+                    onActionLink = { rawLink ->
+                        val link = rawLink.trim()
+                        if (link.isBlank()) return@OfficialMessagesScreen
+                        when (link.lowercase()) {
+                            "shop" -> navController.navigate(Screen.Shop.route)
+                            "wallet" -> navController.navigate(Screen.Wallet.route)
+                            "vip" -> navController.navigate(Screen.Vip.route)
+                            "backpack" -> navController.navigate(Screen.Backpack.route)
+                            "family" -> navController.navigate(Screen.Family.route)
+                            "settings" -> navController.navigate(Screen.Settings.route)
+                            "data_center" -> navController.navigate(Screen.DataCenter.route)
+                            else -> {
+                                val normalized = if (
+                                    link.startsWith("http://", true) ||
+                                    link.startsWith("https://", true) ||
+                                    link.startsWith("market:", true)
+                                ) {
+                                    link
+                                } else {
+                                    "https://$link"
+                                }
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalized)))
+                                }.onFailure {
+                                    Toast.makeText(context, "Could not open link", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     }
                 )
             }

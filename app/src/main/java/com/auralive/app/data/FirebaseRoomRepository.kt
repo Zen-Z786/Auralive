@@ -3,6 +3,7 @@ package com.auralive.app.data
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.telephony.TelephonyManager
+import android.util.Log
 import com.auralive.app.auth.AuthManager
 import com.auralive.app.room.RoomChatMessage
 import com.auralive.app.room.RoomController
@@ -245,6 +246,20 @@ data class SellerHistoryRecord(
     val note: String = ""
 )
 
+data class OfficialMessageRecord(
+    val id: String,
+    val title: String,
+    val message: String,
+    val photoUrl: String = "",
+    val buttonText: String = "",
+    val buttonLink: String = "",
+    val sendTo: String = "all",
+    val targetUid: String = "",
+    val createdAt: String = "",
+    val createdAtMs: Long = 0L,
+    val isActive: Boolean = true
+)
+
 data class FirebaseFamilyRankRecord(
     val id: String,
     val name: String,
@@ -297,6 +312,7 @@ object FirebaseRoomRepository {
     private const val COL_NOTICES = "notices"
     private const val COL_APP_SETTINGS = "appSettings"
     private const val DOC_APP_SETTINGS_CONFIG = "config"
+    private const val COL_OFFICIAL_MESSAGES = "officialMessages"
     private const val COL_SHOP_ITEMS = "shopItems"
     private const val COL_SELLERS = "sellers"
     private const val COL_COIN_HISTORY = "coinHistory"
@@ -3957,6 +3973,75 @@ object FirebaseRoomRepository {
             seller to history
         } catch (_: Exception) {
             null to emptyList()
+        }
+    }
+
+    suspend fun fetchOfficialMessages(
+        context: Context,
+        myUid: String,
+        myCountry: String,
+        isAgencyMember: Boolean = false
+    ): List<OfficialMessageRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) {
+            Log.w("AuraOfficialMsg", "Skipping officialMessages read: user not signed in")
+            return emptyList()
+        }
+        val cleanMyUid = myUid.trim()
+        val cleanCountry = myCountry.trim()
+
+        var isSeller = false
+        var isAgency = isAgencyMember
+        if (cleanMyUid.isNotBlank()) {
+            val sellerDoc = runCatching {
+                fs.collection(COL_SELLERS).document(cleanMyUid).get().await()
+            }.getOrNull()
+            if (sellerDoc != null && sellerDoc.exists() && sellerDoc.getBoolean("isBlocked") != true) {
+                val sType = sellerDoc.getString("sellerType").orEmpty().trim().lowercase()
+                if (sType == "agency") isAgency = true else isSeller = true
+            }
+        }
+
+        return try {
+            val snap = fs.collection(COL_OFFICIAL_MESSAGES).get().await()
+            snap.documents.mapNotNull { d ->
+                val active = d.getBoolean("isActive") ?: true
+                if (!active) return@mapNotNull null
+
+                val sendTo = d.getString("sendTo").orEmpty().trim().lowercase()
+                val targetUid = d.getString("targetUid").orEmpty().trim()
+                val matchesTarget = when (sendTo) {
+                    "all" -> true
+                    "single" -> cleanMyUid.isNotBlank() && targetUid.isNotBlank() && targetUid == cleanMyUid
+                    "india", "pakistan" -> cleanCountry.equals(sendTo, ignoreCase = true)
+                    "sellers" -> isSeller
+                    "agency" -> isAgency
+                    else -> false
+                }
+                if (!matchesTarget) return@mapNotNull null
+
+                val title = d.getString("title").orEmpty().trim()
+                val message = d.getString("message").orEmpty().trim()
+                if (title.isBlank() && message.isBlank()) return@mapNotNull null
+
+                OfficialMessageRecord(
+                    id = d.id,
+                    title = title,
+                    message = message,
+                    photoUrl = d.getString("photoUrl").orEmpty().trim(),
+                    buttonText = d.getString("buttonText").orEmpty().trim(),
+                    buttonLink = d.getString("buttonLink").orEmpty().trim(),
+                    sendTo = sendTo,
+                    targetUid = targetUid,
+                    createdAt = d.getString("createdAt").orEmpty().trim(),
+                    createdAtMs = d.getLong("createdAtMs") ?: 0L,
+                    isActive = true
+                )
+            }.sortedBy { it.createdAtMs }
+        } catch (e: Exception) {
+            Log.w("AuraOfficialMsg", "Failed to read officialMessages: ${e.javaClass.simpleName}: ${e.message}")
+            emptyList()
         }
     }
 

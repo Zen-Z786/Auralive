@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.ChatThread
+import com.auralive.app.data.OfficialMessageRecord
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
@@ -76,6 +78,9 @@ fun MessagesScreen(
     threads: List<ChatThread>,
     listState: LazyListState,
     unreadMessagesCount: Int,
+    officialMessages: List<OfficialMessageRecord> = emptyList(),
+    officialUnreadCount: Int = 0,
+    onOpenOfficialMessages: () -> Unit = {},
     onChatClick: (ChatThread) -> Unit,
     onDeleteChat: (String) -> Unit,
     onHomeClick: () -> Unit,
@@ -87,6 +92,16 @@ fun MessagesScreen(
     var threadPendingDelete by remember { mutableStateOf<ChatThread?>(null) }
 
     val query = searchQuery.trim().lowercase()
+    val showOfficialRow = remember(query, officialMessages) {
+        if (query.isEmpty()) {
+            true
+        } else {
+            "aura live official".contains(query) ||
+                officialMessages.any {
+                    it.title.lowercase().contains(query) || it.message.lowercase().contains(query)
+                }
+        }
+    }
     val filteredThreads = remember(threads, query) {
         if (query.isEmpty()) {
             threads
@@ -189,10 +204,7 @@ fun MessagesScreen(
                     )
                 }
 
-                if (threads.isEmpty()) {
-                    // Clean empty space when no real chats exist
-                    Spacer(modifier = Modifier.fillMaxSize())
-                } else if (filteredThreads.isEmpty()) {
+                if (!showOfficialRow && filteredThreads.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -217,6 +229,15 @@ fun MessagesScreen(
                         ),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (showOfficialRow) {
+                            item(key = "aura_live_official") {
+                                OfficialInboxThreadCard(
+                                    latestMessage = officialMessages.lastOrNull(),
+                                    unreadCount = officialUnreadCount,
+                                    onClick = onOpenOfficialMessages
+                                )
+                            }
+                        }
                         items(filteredThreads, key = { it.userId }) { thread ->
                             ChatThreadCard(
                                 thread = thread,
@@ -391,6 +412,123 @@ private fun ChatThreadCard(
                         Text(
                             text = thread.unreadCount.toString(),
                             color = colors.onGradient,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficialInboxThreadCard(
+    latestMessage: OfficialMessageRecord?,
+    unreadCount: Int,
+    onClick: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val shape = RoundedCornerShape(18.dp)
+    val goldAccent = Color(0xFFFACC15)
+    val previewText = latestMessage?.title?.ifBlank { latestMessage.message }
+        ?: "Official messages & updates"
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(goldAccent.copy(alpha = 0.7f), AuraPurple.copy(alpha = 0.4f))),
+                shape
+            )
+            .combinedClickable(onClick = onClick),
+        shape = shape,
+        color = colors.cardBackground
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFFFDE047), Color(0xFFD97706))
+                        )
+                    )
+                    .border(1.5.dp, Color(0xFFFEF08A), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "A",
+                    color = Color(0xFF281203),
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 24.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        text = "Aura Live Official",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Icon(
+                        imageVector = Icons.Rounded.Verified,
+                        contentDescription = "Official",
+                        tint = goldAccent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = previewText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (unreadCount > 0) colors.textPrimary else colors.textSecondary,
+                    fontWeight = if (unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.width(10.dp))
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = latestMessage?.createdAt.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (unreadCount > 0) Color(0xFFEF4444) else colors.textMuted,
+                    maxLines = 1
+                )
+                if (unreadCount > 0) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(Color(0xFFEF4444), RoundedCornerShape(50))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = unreadCount.toString(),
+                            color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
