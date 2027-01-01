@@ -73,6 +73,7 @@ import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.components.GlassCard
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraPink
@@ -842,27 +843,10 @@ private fun RoomRankThumb(
 
 @Composable
 private fun LevelTinyBadge(level: Int) {
-    val colors = AuraTheme.colors
-    Row(
-        modifier = Modifier
-            .background(AuraPrimaryBrush, RoundedCornerShape(50))
-            .padding(horizontal = 7.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.WorkspacePremium,
-            contentDescription = null,
-            tint = colors.onGradient,
-            modifier = Modifier.size(11.dp)
-        )
-        Spacer(modifier = Modifier.width(2.dp))
-        Text(
-            text = "Lv.$level",
-            color = colors.onGradient,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.ExtraBold
-        )
-    }
+    WealthLevelIconBadge(
+        level = level,
+        compact = true
+    )
 }
 
 private fun formatRankScore(score: Long): String {

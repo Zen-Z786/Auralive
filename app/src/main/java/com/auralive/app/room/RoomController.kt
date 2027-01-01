@@ -70,7 +70,21 @@ class RoomController(
     private var myPhotoUrl: String = ""
     private var myEntryEffectId: String? = null
     private var myVipLevel: Int = 0
+    private var myWealthLevel: Int = 0
     private var myCardSkinId: String? = null
+    private val entryBannerLastShownAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val entryBannerCooldownMs = 10L * 60L * 1000L
+
+    private fun shouldShowEntryBanner(roomId: String, userKey: String): Boolean {
+        val cleanKey = "${roomId.trim()}_${userKey.trim().ifBlank { "anon" }}"
+        val now = System.currentTimeMillis()
+        val prev = entryBannerLastShownAt[cleanKey]
+        if (prev != null && (now - prev) < entryBannerCooldownMs) {
+            return false
+        }
+        entryBannerLastShownAt[cleanKey] = now
+        return true
+    }
     private var enteredRoomAtMs: Long = 0L
     private var lastLocalSeatEditAtMs: Long = 0L
     private var knownRemotePresenceIds: Set<String>? = null
@@ -113,6 +127,7 @@ class RoomController(
 
         // Owner is auto-seated on Seat 1 with Mic OFF; everyone else enters as Audience.
         val visibleVipLevel = if (currentUser.vipHideBadge) 0 else currentUser.vipLevel
+        val resolvedWealthLevel = currentUser.level.coerceIn(0, 200)
         val meParticipant = RoomParticipant(
             userId = LOCAL_USER_ID,
             name = myName,
@@ -129,7 +144,8 @@ class RoomController(
             },
             isMicOn = false,
             vipLevel = visibleVipLevel,
-            cardSkinId = currentUser.equippedProfileCardId
+            cardSkinId = currentUser.equippedProfileCardId,
+            wealthLevel = resolvedWealthLevel
         )
 
         val seats = (1..room.seatCount).map { num ->
@@ -176,16 +192,20 @@ class RoomController(
             ),
             entryChatMsg
         )
-        val entryBanner = RoomEntryBannerEvent(
-            id = System.nanoTime(),
-            userId = LOCAL_USER_ID,
-            userName = myName,
-            avatarIndex = currentUser.avatarIndex,
-            avatarUrl = currentUser.avatarUrl,
-            frameId = currentUser.equippedFrameId,
-            entryEffectId = currentUser.equippedEntryId,
-            vipLevel = visibleVipLevel
-        )
+        val showLocalBanner = shouldShowEntryBanner(room.id, authUid.ifBlank { myUid })
+        val entryBanner = if (showLocalBanner) {
+            RoomEntryBannerEvent(
+                id = System.nanoTime(),
+                userId = LOCAL_USER_ID,
+                userName = myName,
+                avatarIndex = currentUser.avatarIndex,
+                avatarUrl = currentUser.avatarUrl,
+                frameId = currentUser.equippedFrameId,
+                entryEffectId = currentUser.equippedEntryId,
+                vipLevel = visibleVipLevel,
+                wealthLevel = resolvedWealthLevel
+            )
+        } else null
 
         val initialJoinedMembers = buildSet {
             if (isLocalOwner) add(LOCAL_USER_ID)
@@ -213,7 +233,7 @@ class RoomController(
             blockedUsers = savedBlocked,
             joinedMemberIds = initialJoinedMembers,
             savedMembers = mergedSavedMembers,
-            entryBannerQueue = listOf(entryBanner),
+            entryBannerQueue = listOfNotNull(entryBanner),
             isMinimized = false
         )
 
@@ -227,6 +247,7 @@ class RoomController(
         myPhotoUrl = currentUser.avatarUrl
         myEntryEffectId = currentUser.equippedEntryId
         myVipLevel = visibleVipLevel
+        myWealthLevel = resolvedWealthLevel
         myCardSkinId = currentUser.equippedProfileCardId
         enteredRoomAtMs = System.currentTimeMillis()
         lastLocalSeatEditAtMs = 0L
@@ -1369,6 +1390,7 @@ class RoomController(
             put("isMicOn", participant.isMicOn && !participant.isMutedByMod)
             put("isMutedByMod", participant.isMutedByMod)
             put("vipLevel", participant.vipLevel)
+            put("wealthLevel", participant.wealthLevel)
             put("cardSkinId", participant.cardSkinId.orEmpty())
         }
         com.auralive.app.audio.AuraSignalingManager.publish("seat_state", payload, roomId)
@@ -1428,6 +1450,7 @@ class RoomController(
         val payloadMuted = payload.optBoolean("isMutedByMod", false)
         val payloadMicOn = if (payloadMuted) false else payload.optBoolean("isMicOn", false)
         val payloadVipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7)
+        val payloadWealthLevel = payload.optInt("wealthLevel", 0).coerceIn(0, 200)
         val payloadCardSkinId = if (payload.has("cardSkinId")) payload.optString("cardSkinId", "") else null
 
         if (action == "audience_here") {
@@ -1445,7 +1468,8 @@ class RoomController(
                 role = parsedRole,
                 isMicOn = false,
                 vipLevel = payloadVipLevel,
-                cardSkinId = payloadCardSkinId
+                cardSkinId = payloadCardSkinId,
+                wealthLevel = payloadWealthLevel
             )
             val updatedAudience = (listOf(audP) + current.audience.filterNot { it.userId == mappedId })
                 .distinctBy { it.userId }
@@ -1484,7 +1508,8 @@ class RoomController(
                 activeEmojiAt = existingOcc?.activeEmojiAt ?: 0L,
                 lastSeenAt = System.currentTimeMillis(),
                 vipLevel = maxOf(payloadVipLevel, existingOcc?.vipLevel ?: 0),
-                cardSkinId = payloadCardSkinId ?: existingOcc?.cardSkinId
+                cardSkinId = payloadCardSkinId ?: existingOcc?.cardSkinId,
+                wealthLevel = maxOf(payloadWealthLevel, existingOcc?.wealthLevel ?: 0)
             )
             signalSeatOccupantsBySeat = (signalSeatOccupantsBySeat.filterValues { it.userId != mappedId }) +
                 (seatNumber to occ)
@@ -1525,7 +1550,8 @@ class RoomController(
                     role = parsedRole,
                     isMicOn = false,
                     vipLevel = payloadVipLevel,
-                    cardSkinId = payloadCardSkinId
+                    cardSkinId = payloadCardSkinId,
+                    wealthLevel = payloadWealthLevel
                 )
             val updatedSeats = current.seats.map { seat ->
                 if (seat.occupant?.userId == mappedId || (seat.seatNumber == seatNumber && seat.occupant?.uid == uid)) {
@@ -1728,6 +1754,7 @@ class RoomController(
         val cleanName = profile.name.ifBlank { runtimeStr("You", "आप") }
         val prevMe = current.findParticipant(LOCAL_USER_ID)
         val effectiveVip = if (profile.vipHideBadge) 0 else profile.vipLevel
+        val resolvedWealthLevel = profile.level.coerceIn(0, 200)
         val profileChanged = prevMe == null ||
             prevMe.name != cleanName ||
             (profile.username.isNotBlank() && prevMe.username != profile.username) ||
@@ -1738,7 +1765,8 @@ class RoomController(
             prevMe.bubbleId != profile.equippedBubbleId ||
             prevMe.cardSkinId != profile.equippedProfileCardId ||
             myEntryEffectId != profile.equippedEntryId ||
-            myVipLevel != effectiveVip
+            myVipLevel != effectiveVip ||
+            myWealthLevel != resolvedWealthLevel
         fun patch(p: RoomParticipant): RoomParticipant =
             if (p.userId == LOCAL_USER_ID) {
                 p.copy(
@@ -1750,7 +1778,8 @@ class RoomController(
                     frameId = profile.equippedFrameId,
                     bubbleId = profile.equippedBubbleId,
                     vipLevel = effectiveVip,
-                    cardSkinId = profile.equippedProfileCardId
+                    cardSkinId = profile.equippedProfileCardId,
+                    wealthLevel = resolvedWealthLevel
                 )
             } else {
                 p
@@ -1777,6 +1806,7 @@ class RoomController(
         val effectiveVipNow = if (profile.vipHideBadge) 0 else profile.vipLevel
         myEntryEffectId = profile.equippedEntryId
         myVipLevel = effectiveVipNow
+        myWealthLevel = resolvedWealthLevel
         myCardSkinId = profile.equippedProfileCardId
         if (profileChanged && appContext != null && myNetworkId.isNotBlank()) {
             val meNow = updatedState.findParticipant(LOCAL_USER_ID)
@@ -1958,7 +1988,8 @@ class RoomController(
                 frameId = normalizedEvent.frameId,
                 role = current.roleOf(enteringId),
                 isMicOn = false,
-                vipLevel = normalizedEvent.vipLevel
+                vipLevel = normalizedEvent.vipLevel,
+                wealthLevel = normalizedEvent.level.coerceIn(0, 200)
             )
             current.audience + enteringParticipant
         } else {
@@ -1983,8 +2014,24 @@ class RoomController(
         } else {
             current.messages
         }
+        val signalBanner = if (enteringId != LOCAL_USER_ID &&
+            shouldShowEntryBanner(current.room.id, normalizedEvent.numericUid.ifBlank { enteringId })
+        ) {
+            RoomEntryBannerEvent(
+                id = System.nanoTime(),
+                userId = enteringId,
+                userName = normalizedEvent.userName,
+                avatarIndex = normalizedEvent.avatarIndex,
+                avatarUrl = normalizedEvent.avatarUrl,
+                frameId = normalizedEvent.frameId,
+                entryEffectId = null,
+                vipLevel = normalizedEvent.vipLevel,
+                wealthLevel = normalizedEvent.level.coerceIn(0, 200)
+            )
+        } else null
         _session.value = current.copy(
             entryEvents = current.entryEvents + normalizedEvent,
+            entryBannerQueue = if (signalBanner != null) current.entryBannerQueue + signalBanner else current.entryBannerQueue,
             audience = updatedAudience,
             messages = updatedMessages,
             room = current.room.copy(
@@ -2073,7 +2120,8 @@ class RoomController(
             text = clean,
             isFromMe = true,
             bubbleId = resolvedBubble,
-            vipLevel = meParticipant?.vipLevel ?: myVipLevel
+            vipLevel = meParticipant?.vipLevel ?: myVipLevel,
+            wealthLevel = meParticipant?.wealthLevel ?: myWealthLevel
         )
         _session.value = current.copy(messages = (current.messages + myMsg).takeLast(90))
         publishSignalChatMessage(current.room.id, myMsg)
@@ -2107,7 +2155,8 @@ class RoomController(
             giftPrefixText = payload.optString("giftPrefixText").ifBlank { null },
             giftSuffixText = payload.optString("giftSuffixText").ifBlank { null },
             bubbleId = payload.optString("bubbleId").ifBlank { null },
-            vipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7)
+            vipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7),
+            wealthLevel = payload.optInt("wealthLevel", 0).coerceIn(0, 200)
         )
         _session.value = current.copy(messages = (current.messages + msg).takeLast(90))
     }
@@ -2123,6 +2172,7 @@ class RoomController(
             put("isSystem", message.isSystem)
             put("bubbleId", message.bubbleId.orEmpty())
             put("vipLevel", message.vipLevel)
+            put("wealthLevel", message.wealthLevel)
             put("giftIconUrl", message.giftIconUrl.orEmpty())
             put("giftFallbackEmoji", message.giftFallbackEmoji.orEmpty())
             put("giftPrefixText", message.giftPrefixText.orEmpty())
@@ -2185,16 +2235,20 @@ class RoomController(
                 "$cleanName रूम में आए"
             )
         }
-        val banner = RoomEntryBannerEvent(
-            id = System.nanoTime(),
-            userId = participant.userId,
-            userName = cleanName,
-            avatarIndex = participant.avatarIndex,
-            avatarUrl = participant.avatarUrl,
-            frameId = participant.frameId,
-            entryEffectId = entryEffectId,
-            vipLevel = vipLevel
-        )
+        val showBanner = shouldShowEntryBanner(current.room.id, participant.uid.ifBlank { participant.userId })
+        val banner = if (showBanner) {
+            RoomEntryBannerEvent(
+                id = System.nanoTime(),
+                userId = participant.userId,
+                userName = cleanName,
+                avatarIndex = participant.avatarIndex,
+                avatarUrl = participant.avatarUrl,
+                frameId = participant.frameId,
+                entryEffectId = entryEffectId,
+                vipLevel = vipLevel,
+                wealthLevel = participant.wealthLevel
+            )
+        } else null
         _session.value = current.copy(
             messages = current.messages + RoomChatMessage(
                 id = "sys_entry_${participant.userId}_${System.nanoTime()}",
@@ -2202,7 +2256,7 @@ class RoomController(
                 text = entryMsgText,
                 isSystem = true
             ),
-            entryBannerQueue = current.entryBannerQueue + banner
+            entryBannerQueue = if (banner != null) current.entryBannerQueue + banner else current.entryBannerQueue
         )
     }
 
@@ -2347,7 +2401,8 @@ class RoomController(
                     isMicOn = micOn,
                     isMutedByMod = muted,
                     vipLevel = resolvedVip,
-                    cardSkinId = resolvedCardSkin
+                    cardSkinId = resolvedCardSkin,
+                    wealthLevel = if (mapped == LOCAL_USER_ID) myWealthLevel else maxOf(remoteOcc.wealthLevel, sigSeatOcc?.wealthLevel ?: 0, existingSeatOcc?.wealthLevel ?: 0)
                 )
             } else if (sigSeatOcc != null) {
                 val sigState = signalMicStatesByUserId[sigSeatOcc.userId]
@@ -2377,7 +2432,8 @@ class RoomController(
                 role = resolvedRole,
                 isMicOn = false,
                 vipLevel = resolvedVip,
-                cardSkinId = resolvedCard
+                cardSkinId = resolvedCard,
+                wealthLevel = if (mappedId == LOCAL_USER_ID) myWealthLevel else maxOf(entry.wealthLevel, entry.participant.wealthLevel)
             )
         }.distinctBy { it.userId }
 
@@ -2399,7 +2455,10 @@ class RoomController(
             emptyList()
         } else {
             remoteOnlyEntries
-                .filter { !prevKnown.contains(it.participant.userId) }
+                .filter {
+                    !prevKnown.contains(it.participant.userId) &&
+                        shouldShowEntryBanner(current.room.id, it.participant.uid.ifBlank { it.participant.userId })
+                }
                 .map { entry ->
                     RoomEntryBannerEvent(
                         id = System.nanoTime(),
@@ -2409,7 +2468,8 @@ class RoomController(
                         avatarUrl = entry.participant.avatarUrl,
                         frameId = entry.participant.frameId,
                         entryEffectId = entry.entryEffectId,
-                        vipLevel = entry.vipLevel
+                        vipLevel = entry.vipLevel,
+                        wealthLevel = maxOf(entry.wealthLevel, entry.participant.wealthLevel)
                     )
                 }
         }

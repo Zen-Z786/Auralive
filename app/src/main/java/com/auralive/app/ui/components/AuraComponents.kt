@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.data.R2LevelAsset
 import com.auralive.app.data.R2VipAsset
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -1049,6 +1050,125 @@ internal fun EntryVideoThumbImage(
         )
     } else {
         Text(text = fallbackEmoji, fontSize = 34.sp)
+    }
+}
+
+/** Tier color palette matching Wealth Level 0..200 progression. */
+fun wealthTierColors(level: Int): List<Color> = when (level.coerceIn(0, 200)) {
+    0 -> listOf(Color(0xFF64748B), Color(0xFF334155), Color(0xFFCBD5E1))
+    in 1..9 -> listOf(Color(0xFF92701E), Color(0xFF4E3809), Color(0xFFFDE68A))
+    in 10..19 -> listOf(Color(0xFF8E4022), Color(0xFF4A1D0E), Color(0xFFFDBA74))
+    in 20..29 -> listOf(Color(0xFF234E8C), Color(0xFF102850), Color(0xFF93C5FD))
+    in 30..39 -> listOf(Color(0xFF0E7490), Color(0xFF083344), Color(0xFF67E8F9))
+    in 40..59 -> listOf(Color(0xFF0D9488), Color(0xFF115E59), Color(0xFF5EEAD4))
+    in 60..79 -> listOf(Color(0xFF059669), Color(0xFF064E3B), Color(0xFF6EE7B7))
+    in 80..99 -> listOf(Color(0xFF65A30D), Color(0xFF365314), Color(0xFFBEF264))
+    in 100..119 -> listOf(Color(0xFFD97706), Color(0xFF78350F), Color(0xFFFDE047))
+    in 120..139 -> listOf(Color(0xFFDC2626), Color(0xFF7F1D1D), Color(0xFFFCA5A5))
+    in 140..159 -> listOf(Color(0xFF9333EA), Color(0xFF581C87), Color(0xFFD8B4FE))
+    in 160..179 -> listOf(Color(0xFF16A34A), Color(0xFF14532D), Color(0xFF86EFAC))
+    in 180..199 -> listOf(Color(0xFF2563EB), Color(0xFF1E3A8A), Color(0xFF93C5FD))
+    else -> listOf(Color(0xFFE11D48), Color(0xFF881337), Color(0xFFFFD700))
+}
+
+/**
+ * Displays the user's Wealth Level badge fetched from Cloudflare R2 (`level/level_icon/`)
+ * with a matching tier-colored emblem fallback when no remote file is uploaded for [level].
+ */
+@Composable
+fun WealthLevelIconBadge(
+    level: Int,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    showNumber: Boolean = true,
+    assetOverride: R2LevelAsset? = null
+) {
+    val cleanLevel = level.coerceIn(0, 200)
+    val catalogRev = ProfileStoreData.catalogRevision
+    val levelAsset = assetOverride ?: remember(cleanLevel, catalogRev) {
+        ProfileStoreData.levelIconAssetFor(cleanLevel)
+    }
+    val h = if (compact) 18.dp else 24.dp
+    val w = if (compact) 46.dp else 62.dp
+
+    if (levelAsset != null && levelAsset.url.isNotBlank()) {
+        Box(
+            modifier = modifier.height(h).widthIn(min = w, max = if (compact) 58.dp else 78.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            val cleanUrl = levelAsset.url.substringBefore('?').lowercase()
+            if (cleanUrl.endsWith(".svga")) {
+                SvgaStaticIcon(
+                    svgaSource = levelAsset.url,
+                    fallbackEmoji = "$cleanLevel",
+                    fallbackFontSize = if (compact) 9.sp else 11.sp,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                AsyncImage(
+                    model = levelAsset.url,
+                    contentDescription = "Lv.$cleanLevel Icon",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            if (showNumber) {
+                Text(
+                    text = "$cleanLevel",
+                    color = Color.White,
+                    fontSize = if (compact) 9.sp else 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    style = androidx.compose.ui.text.TextStyle(
+                        shadow = androidx.compose.ui.graphics.Shadow(
+                            color = Color.Black.copy(alpha = 0.85f),
+                            offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                            blurRadius = 3f
+                        )
+                    ),
+                    modifier = Modifier.padding(start = if (compact) 13.dp else 18.dp, end = 4.dp)
+                )
+            }
+        }
+    } else {
+        val tierPalette = remember(cleanLevel) { wealthTierColors(cleanLevel) }
+        val leftColor = tierPalette[0]
+        val rightColor = tierPalette[1]
+        val rimColor = tierPalette[2]
+        Row(
+            modifier = modifier
+                .height(h)
+                .background(
+                    Brush.horizontalGradient(listOf(leftColor, rightColor)),
+                    RoundedCornerShape(50)
+                )
+                .border(0.9.dp, rimColor.copy(alpha = 0.85f), RoundedCornerShape(50))
+                .padding(horizontal = if (compact) 6.dp else 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 10.dp else 13.dp)
+                    .background(rimColor.copy(alpha = 0.28f), CircleShape)
+                    .border(0.8.dp, rimColor, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "▲",
+                    color = rimColor,
+                    fontSize = if (compact) 6.sp else 7.sp,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Text(
+                text = if (showNumber) "$cleanLevel" else "Lv.$cleanLevel",
+                color = Color.White,
+                fontSize = if (compact) 9.sp else 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+        }
     }
 }
 

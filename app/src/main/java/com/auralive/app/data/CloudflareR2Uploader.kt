@@ -68,6 +68,16 @@ data class R2VipAsset(
     val url: String
 )
 
+data class R2LevelAsset(
+    val id: String,
+    val key: String,
+    val name: String,
+    val slot: String,
+    val minLevel: Int,
+    val mediaType: String,
+    val url: String
+)
+
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
@@ -548,6 +558,52 @@ object CloudflareR2Uploader {
             forceRefresh = forceRefresh,
             fallback = emptyList<R2VipAsset>(),
             parser = ::parseVipCatalogJson
+        ) ?: emptyList()
+    }
+
+    private fun parseLevelCatalogJson(json: JSONObject): List<R2LevelAsset> {
+        val arr = json.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val url = o.optString("url").trim()
+                val slot = o.optString("slot").trim().lowercase()
+                val minLevel = o.optInt("minLevel", -1)
+                if (url.isBlank() || slot.isBlank() || minLevel !in 0..200) continue
+                add(
+                    R2LevelAsset(
+                        id = o.optString("id").ifBlank { "r2_level_${slot}_$minLevel" },
+                        key = o.optString("key"),
+                        name = o.optString("name").ifBlank { "Lv.$minLevel $slot" },
+                        slot = slot,
+                        minLevel = minLevel,
+                        mediaType = o.optString("mediaType", "image").lowercase(),
+                        url = url
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun readCachedLevelCatalog(
+        context: Context,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<R2LevelAsset> = withContext(Dispatchers.IO) {
+        initDiskCache(context)
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/level"
+        readDiskCache(cleanEndpoint, ::parseLevelCatalogJson)?.value ?: emptyList()
+    }
+
+    suspend fun fetchLevelCatalog(
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): List<R2LevelAsset> {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/level"
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = emptyList<R2LevelAsset>(),
+            parser = ::parseLevelCatalogJson
         ) ?: emptyList()
     }
 }

@@ -101,8 +101,6 @@ function inferContentTypeFromKey(key) {
   if (lower.endsWith(".mov")) return "video/quicktime";
   if (lower.endsWith(".m4v")) return "video/x-m4v";
   if (lower.endsWith(".svga")) return "application/octet-stream";
-  if (lower.endsWith(".svg")) return "image/svg+xml";
-  if (lower.endsWith(".json")) return "application/json";
   if (lower.endsWith(".webp")) return "image/webp";
   if (lower.endsWith(".png")) return "image/png";
   if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
@@ -320,16 +318,15 @@ async function handleListWallpapers(env, url) {
       .replace(/[_-]+/g, " ")
       .trim() || "Wallpaper";
     const listedPrice = priceMatch ? parseInt(priceMatch[2], 10) : NaN;
-    const finalPrice = Number.isFinite(listedPrice) ? listedPrice : (isVideo ? 400 : 0);
     items.push({
       key,
       category: "wallpaper",
       folder: "wallpapers",
       name: cleanTitle,
       fileName: baseName,
-      // Price comes from the trailing number in the filename; videos default to 400 diamonds.
-      priceDiamonds: finalPrice,
-      isPaid: finalPrice > 0,
+      // Video wallpapers are paid: price comes from the trailing number in the file name, default 400.
+      priceDiamonds: isVideo ? (Number.isFinite(listedPrice) ? listedPrice : 400) : 0,
+      isPaid: isVideo,
       mediaType: isVideo ? "video" : "image",
       size: obj.size || 0,
       uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
@@ -367,10 +364,7 @@ async function handleListEmojis(env, url) {
     if (lower.endsWith(".svga")) mediaType = "svga";
     else if (lower.endsWith(".svg")) mediaType = "svg";
     else if (lower.endsWith(".json")) mediaType = "lottie";
-    else if (lower.endsWith(".webm")) mediaType = "webm";
-    else if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) mediaType = "mp4";
-    else if (lower.endsWith(".webp")) mediaType = "webp";
-    else if (lower.endsWith(".gif")) mediaType = "gif";
+    else if (lower.endsWith(".mp4") || lower.endsWith(".webm") || lower.endsWith(".m4v")) mediaType = "mp4";
     if (!mediaType) continue;
     const cleanTitle = baseName
       .replace(/\.[^.]+$/, "")
@@ -393,6 +387,235 @@ async function handleListEmojis(env, url) {
     folder: "emoji/",
     count: items.length,
     emojis: items
+  });
+}
+
+function normalizeVipSlot(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  switch (s) {
+    case "nameplate":
+    case "nameplates":
+    case "name_plate":
+    case "name_plates":
+    case "title":
+    case "vip_title":
+      return "nameplate";
+    case "entry":
+    case "entries":
+    case "entry_effect":
+    case "royal_entry":
+      return "entry";
+    case "frame":
+    case "frames":
+    case "tiara":
+    case "avatar_frame":
+      return "frame";
+    case "bubble":
+    case "bubbles":
+    case "chat_bubble":
+    case "chat_bubbles":
+    case "chat_skin":
+      return "bubble";
+    case "gift_tassel":
+    case "gift_tassels":
+    case "special_gift_tassel":
+    case "tassel":
+    case "tassels":
+      return "gift_tassel";
+    case "car":
+    case "cars":
+    case "vehicle":
+    case "rare_vehicle":
+      return "car";
+    case "profile_bg":
+    case "profile_background":
+    case "bg":
+    case "background":
+    case "card_skin":
+    case "card":
+    case "distinguished_card":
+    case "profile_card":
+    case "profile_cards":
+      return "profile_card";
+    default:
+      return "";
+  }
+}
+
+function parseVipLevelFromKey(subPath, baseName) {
+  const targets = [baseName.replace(/\.[^.]+$/, ""), subPath];
+  for (const t of targets) {
+    const m1 = String(t || "").match(/(?:vip|level|v)[\s_-]*([1-7])\b/i)
+      || String(t || "").match(/(?:^|[^0-9])([1-7])(?:$|[^0-9])/);
+    if (m1) {
+      const n = parseInt(m1[1], 10);
+      if (n >= 1 && n <= 7) return n;
+    }
+  }
+  return 0;
+}
+
+async function handleListVipAssets(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const items = [];
+  const vipPrefixes = await findTopLevelPrefixes(env, "vip");
+  const objects = [];
+  for (const prefix of vipPrefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
+    }
+    const mediaType = inferMediaKindFromKey(key);
+    if (!mediaType) continue;
+    const parts = key.split("/").filter(Boolean);
+    let slot = "";
+    for (let i = 1; i < parts.length - 1; i += 1) {
+      slot = normalizeVipSlot(parts[i]);
+      if (slot) break;
+    }
+    if (!slot) {
+      const nameNoExt = baseName.replace(/\.[^.]+$/, "").toLowerCase();
+      for (const candidate of ["nameplate", "entry", "frame", "bubble", "gift_tassel", "car", "profile_card"]) {
+        if (nameNoExt.includes(candidate)) {
+          slot = candidate;
+          break;
+        }
+      }
+    }
+    if (!slot) continue;
+    const vipLevel = parseVipLevelFromKey(parts.slice(1).join("/"), baseName);
+    if (vipLevel < 1 || vipLevel > 7) continue;
+    const cleanTitle = baseName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || `VIP ${vipLevel} ${slot}`;
+    items.push({
+      id: `r2_vip_${vipLevel}_${slot}`,
+      key,
+      name: cleanTitle,
+      slot,
+      vipLevel,
+      mediaType,
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
+  }
+  items.sort((a, b) => a.vipLevel - b.vipLevel || a.slot.localeCompare(b.slot) || (b.uploaded || "").localeCompare(a.uploaded || ""));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "vip/",
+    count: items.length,
+    items
+  });
+}
+
+function normalizeLevelSlot(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  switch (s) {
+    case "level_icon":
+    case "levelicon":
+    case "level_icons":
+    case "icon":
+    case "icons":
+    case "badge":
+    case "badges":
+      return "level_icon";
+    case "entry_show":
+    case "entryshow":
+    case "entry_shows":
+    case "entry":
+    case "entries":
+    case "show":
+    case "shows":
+      return "entry_show";
+    default:
+      return "";
+  }
+}
+
+function parseMinLevelFromKey(subPath, baseName) {
+  const targets = [baseName.replace(/\.[^.]+$/, ""), subPath];
+  for (const t of targets) {
+    const clean = String(t || "");
+    const m1 = clean.match(/(?:lv|level|lvl|v)[\s._-]*(\d{1,3})\b/i);
+    if (m1) {
+      const n = parseInt(m1[1], 10);
+      if (n >= 0 && n <= 200) return n;
+    }
+    const m2 = clean.match(/(?:^|[^0-9])(\d{1,3})[\s~_-]+\d{1,3}(?:$|[^0-9])/);
+    if (m2) {
+      const n = parseInt(m2[1], 10);
+      if (n >= 0 && n <= 200) return n;
+    }
+    const m3 = clean.match(/(?:^|[^0-9])(\d{1,3})(?:$|[^0-9])/);
+    if (m3) {
+      const n = parseInt(m3[1], 10);
+      if (n >= 0 && n <= 200) return n;
+    }
+  }
+  return -1;
+}
+
+async function handleListLevelAssets(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const items = [];
+  const levelPrefixes = await findTopLevelPrefixes(env, "level");
+  const objects = [];
+  for (const prefix of levelPrefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
+    }
+    const mediaType = inferMediaKindFromKey(key);
+    if (!mediaType) continue;
+    const parts = key.split("/").filter(Boolean);
+    let slot = "";
+    for (let i = 1; i < parts.length - 1; i += 1) {
+      slot = normalizeLevelSlot(parts[i]);
+      if (slot) break;
+    }
+    if (!slot) {
+      const nameNoExt = baseName.replace(/\.[^.]+$/, "").toLowerCase();
+      if (nameNoExt.includes("entry") || nameNoExt.includes("show")) {
+        slot = "entry_show";
+      } else if (nameNoExt.includes("icon") || nameNoExt.includes("badge") || nameNoExt.includes("lv")) {
+        slot = "level_icon";
+      }
+    }
+    if (!slot) continue;
+    const minLevel = parseMinLevelFromKey(parts.slice(1).join("/"), baseName);
+    if (minLevel < 0 || minLevel > 200) continue;
+    const cleanTitle = baseName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || `Lv.${minLevel} ${slot}`;
+    items.push({
+      id: `r2_level_${slot}_${minLevel}`,
+      key,
+      name: cleanTitle,
+      slot,
+      minLevel,
+      mediaType,
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
+  }
+  items.sort((a, b) => a.slot.localeCompare(b.slot) || a.minLevel - b.minLevel || (b.uploaded || "").localeCompare(a.uploaded || ""));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "level/",
+    count: items.length,
+    items
   });
 }
 
@@ -749,6 +972,14 @@ export default {
       return handleListCatalog(env, url);
     }
 
+    if (url.pathname === "/vip" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListVipAssets(env, url);
+    }
+
+    if (url.pathname === "/level" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListLevelAssets(env, url);
+    }
+
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return jsonResponse({
         ok: true,
@@ -759,6 +990,8 @@ export default {
           wallpapers: "GET /wallpapers (lists uploaded image & video wallpapers in auralive-media)",
           emojis: "GET /emojis (lists emoji/*.svga and emoji/*.mp4 profile emojis in auralive-media)",
           catalog: "GET /catalog (lists frames, entry, chat_bubble, special_uid, gift_patti, gifts & hidden admin items)",
+          vip: "GET /vip (lists vip/nameplate, vip/frame, vip/bubble, vip/entry, vip/gift_tassel, vip/profile_card, vip/car)",
+          level: "GET /level (lists level/level_icon and level/entry_show assets)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           rtmToken: "GET|POST /rtm-token?userId=<uid> (Agora Signaling RTM 2.x login token)",
           media: "GET /media/<key>",

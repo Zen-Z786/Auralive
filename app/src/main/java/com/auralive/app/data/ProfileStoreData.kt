@@ -7,7 +7,8 @@ import androidx.compose.runtime.setValue
 data class WealthLevelTier(
     val level: Int,
     val title: String,
-    val requiredXp: Int,
+    val requiredXp: Long,
+    val upgradeNeed: Long,
     val reward: String
 )
 
@@ -81,17 +82,116 @@ data class ShopItem(
 
 object ProfileStoreData {
 
-    val wealthLevels: List<WealthLevelTier> = listOf(
-        WealthLevelTier(1, "Newcomer", 0, "Starter Profile Badge & UID"),
-        WealthLevelTier(2, "Rising Voice", 200, "Silver Avatar Glow + 20 Bonus Diamonds"),
-        WealthLevelTier(3, "Room Regular", 500, "Custom Bio Highlight Badge"),
-        WealthLevelTier(4, "Chatter Star", 1000, "Neon Chat Tag in Rooms"),
-        WealthLevelTier(5, "Stage Singer", 1800, "Golden Mic Seat Ring"),
-        WealthLevelTier(6, "Aura Host", 2800, "Priority Room Listing Boost"),
-        WealthLevelTier(7, "Royal Speaker", 4200, "Purple Aura Entry Sparkle"),
-        WealthLevelTier(8, "Super Star", 6000, "Exclusive Wing Avatar Frame"),
-        WealthLevelTier(9, "Diamond Icon", 8500, "Royal Voice Room Crown"),
-        WealthLevelTier(10, "Aura Legend", 12000, "Supreme Legend Aura & All Perks")
+    private fun wealthUpgradeNeedForLevel(level: Int): Long = when (level) {
+        0 -> 3_000L
+        1 -> 9_600L
+        2 -> 29_400L
+        3 -> 62_400L
+        4 -> 108_600L
+        5 -> 168_000L
+        6 -> 240_600L
+        7 -> 326_400L
+        in 8..9 -> 360_000L
+        in 10..11 -> 420_000L
+        in 12..13 -> 480_000L
+        in 14..15 -> 540_000L
+        in 16..17 -> 600_000L
+        in 18..19 -> 900_000L
+        in 20..21 -> 1_200_000L
+        in 22..23 -> 1_500_000L
+        in 24..25 -> 1_800_000L
+        in 26..27 -> 2_100_000L
+        in 28..29 -> 2_400_000L
+        in 30..31 -> 3_000_000L
+        in 32..33 -> 3_600_000L
+        in 34..35 -> 4_200_000L
+        in 36..38 -> 4_800_000L
+        in 39..40 -> 6_000_000L
+        in 41..42 -> 7_200_000L
+        in 43..44 -> 8_400_000L
+        in 45..46 -> 9_600_000L
+        in 47..48 -> 10_800_000L
+        in 49..50 -> 12_000_000L
+        in 51..52 -> 13_800_000L
+        in 53..54 -> 15_600_000L
+        in 55..56 -> 18_000_000L
+        in 57..58 -> 20_400_000L
+        in 59..60 -> 22_800_000L
+        in 61..62 -> 25_200_000L
+        in 63..64 -> 27_600_000L
+        in 65..66 -> 30_000_000L
+        in 67..68 -> 33_000_000L
+        in 69..73 -> 36_000_000L
+        in 74..78 -> 42_000_000L
+        in 79..83 -> 48_000_000L
+        in 84..88 -> 54_000_000L
+        in 89..93 -> 60_000_000L
+        in 94..98 -> 66_000_000L
+        in 99..108 -> 72_000_000L
+        in 109..118 -> 78_000_000L
+        in 119..128 -> 84_000_000L
+        in 129..138 -> 90_000_000L
+        in 139..148 -> 102_000_000L
+        in 149..158 -> 120_000_000L
+        in 159..168 -> 150_000_000L
+        in 169..178 -> 198_000_000L
+        in 179..188 -> 258_000_000L
+        in 189..198 -> 330_000_000L
+        199 -> 336_000_000L
+        else -> 0L
+    }
+
+    private fun wealthTitleForLevel(level: Int): String = when (level) {
+        0 -> "Starter"
+        in 1..9 -> "Newcomer"
+        in 10..19 -> "Bronze Noble"
+        in 20..29 -> "Silver Star"
+        in 30..39 -> "Azure Knight"
+        in 40..49 -> "Sapphire Baron"
+        in 50..59 -> "Cyan Viscount"
+        in 60..69 -> "Emerald Earl"
+        in 70..79 -> "Jade Marquis"
+        in 80..89 -> "Olive Duke"
+        in 90..99 -> "Verdant Prince"
+        in 100..119 -> "Golden Sovereign"
+        in 120..139 -> "Crimson Monarch"
+        in 140..159 -> "Amethyst Emperor"
+        in 160..179 -> "Celestial Ruler"
+        in 180..199 -> "Immortal Legend"
+        else -> "Supreme Myth"
+    }
+
+    private fun wealthRewardForLevel(level: Int): String = when {
+        level == 0 -> "Reach Lv.1 (3,000 Wealth) to unlock Level Icon & Entry Show"
+        level < 30 -> "Level Icon + Entry Show (Tier ${(level / 10).coerceAtLeast(0) * 10})"
+        else -> "Level Icon + Entry Show + Exclusive Customer Service"
+    }
+
+    val wealthLevels: List<WealthLevelTier> = buildList {
+        var cumulative = 0L
+        for (lv in 0..200) {
+            val need = if (lv < 200) wealthUpgradeNeedForLevel(lv) else 0L
+            add(
+                WealthLevelTier(
+                    level = lv,
+                    title = wealthTitleForLevel(lv),
+                    requiredXp = cumulative,
+                    upgradeNeed = need,
+                    reward = wealthRewardForLevel(lv)
+                )
+            )
+            cumulative += need
+        }
+    }
+
+    fun wealthLevelForXp(xp: Long): Int {
+        val safeXp = xp.coerceAtLeast(0L)
+        return wealthLevels.lastOrNull { safeXp >= it.requiredXp }?.level ?: 0
+    }
+
+    val levelAssetTierStarts: List<Int> = listOf(
+        1, 10, 20, 30, 40, 50, 60, 70, 80, 90,
+        100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200
     )
 
     val rechargePacks: List<RechargePack> = listOf(
@@ -417,6 +517,9 @@ object ProfileStoreData {
     private var vipAssets: List<R2VipAsset> = emptyList()
 
     @Volatile
+    private var levelAssets: List<R2LevelAsset> = emptyList()
+
+    @Volatile
     private var dynamicVipItems: List<ShopItem> = emptyList()
 
     @Volatile
@@ -460,11 +563,41 @@ object ProfileStoreData {
         if (vipItems.isNotEmpty()) {
             mergeVipAssets(vipItems)
         }
+        val lvItems = CloudflareR2Uploader.fetchLevelCatalog(forceRefresh = forceRefresh)
+        if (lvItems.isNotEmpty() || forceRefresh) {
+            mergeLevelAssets(lvItems)
+        }
         if (isRemoteCatalogLoaded && !forceRefresh) return true
         val catalog = CloudflareR2Uploader.fetchR2Catalog(forceRefresh = forceRefresh) ?: return isRemoteCatalogLoaded
         mergeRemoteCatalog(catalog)
         RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
         return true
+    }
+
+    fun mergeLevelAssets(items: List<R2LevelAsset>) {
+        if (levelAssets != items) {
+            levelAssets = items
+            catalogRevision++
+        }
+    }
+
+    /** Returns the Level Icon asset from Cloudflare `level/level_icon/` matching [level] (highest unlocked <= level). */
+    fun levelIconAssetFor(level: Int): R2LevelAsset? {
+        val cleanLevel = level.coerceIn(0, 200)
+        val icons = levelAssets.filter { it.slot == "level_icon" }
+        if (icons.isEmpty()) return null
+        return icons.firstOrNull { it.minLevel == cleanLevel }
+            ?: icons.filter { it.minLevel <= cleanLevel }.maxByOrNull { it.minLevel }
+    }
+
+    /** Returns the Entry Show asset from Cloudflare `level/entry_show/` matching [level] (unlocked at Lv.1+). */
+    fun entryShowAssetFor(level: Int): R2LevelAsset? {
+        val cleanLevel = level.coerceIn(0, 200)
+        if (cleanLevel < 1) return null
+        val shows = levelAssets.filter { it.slot == "entry_show" && it.minLevel >= 1 }
+        if (shows.isEmpty()) return null
+        return shows.firstOrNull { it.minLevel == cleanLevel }
+            ?: shows.filter { it.minLevel <= cleanLevel }.maxByOrNull { it.minLevel }
     }
 
     fun mergeVipAssets(items: List<R2VipAsset>) {

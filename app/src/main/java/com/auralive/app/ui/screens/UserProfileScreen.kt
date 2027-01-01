@@ -95,6 +95,7 @@ import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.GiftThumbIcon
 import com.auralive.app.ui.components.VipAssetVisualLayer
 import com.auralive.app.ui.components.VipNameplateBadge
+import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.theme.AuraPink
 import com.auralive.app.ui.theme.AuraPurple
 import com.auralive.app.ui.theme.AuraTheme
@@ -566,30 +567,10 @@ fun UserProfileScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF334155).copy(alpha = 0.85f),
-                            border = BorderStroke(0.7.dp, Color(0xFF94A3B8).copy(alpha = 0.5f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Star,
-                                    contentDescription = null,
-                                    tint = WallBrightGold,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = "Lv.$displayLevel",
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        WealthLevelIconBadge(
+                            level = displayLevel,
+                            compact = false
+                        )
 
                         Spacer(modifier = Modifier.width(8.dp))
 

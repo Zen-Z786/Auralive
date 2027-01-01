@@ -73,6 +73,7 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.ui.components.AuraBackground
+import com.auralive.app.ui.components.WealthLevelIconBadge
 import com.auralive.app.ui.components.AuraBottomNavBar
 import com.auralive.app.ui.components.AuraLogo
 import com.auralive.app.ui.components.AvatarWithFrame
@@ -221,8 +222,8 @@ fun ProfileScreen(
                                     ?: ProfileStoreData.wealthLevels.first()
                                 val nextTier = ProfileStoreData.wealthLevels.firstOrNull { it.level > profile.level }
                                 val progressFraction = if (nextTier != null) {
-                                    val span = (nextTier.requiredXp - currentTier.requiredXp).coerceAtLeast(1)
-                                    ((profile.wealthXp - currentTier.requiredXp).toFloat() / span).coerceIn(0.08f, 1f)
+                                    val span = (nextTier.requiredXp - currentTier.requiredXp).coerceAtLeast(1L)
+                                    ((profile.wealthXp - currentTier.requiredXp).toFloat() / span.toFloat()).coerceIn(0.08f, 1f)
                                 } else {
                                     1f
                                 }
@@ -273,7 +274,7 @@ fun ProfileScreen(
 
                                 Spacer(modifier = Modifier.height(6.dp))
 
-                                // Clickable 34dp Wealth Level Pill Badge (Star + Lv.X + Progress on 1 line)
+                                // Clickable 34dp Wealth Level Pill Badge (R2 Level Icon + Progress on 1 line)
                                 Row(
                                     modifier = Modifier
                                         .height(34.dp)
@@ -283,23 +284,12 @@ fun ProfileScreen(
                                             shape = RoundedCornerShape(50)
                                         )
                                         .clickable(onClick = onOpenWealthLevel)
-                                        .padding(horizontal = 12.dp),
+                                        .padding(horizontal = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Star,
-                                        contentDescription = "Wealth Level",
-                                        tint = colors.onGradient,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
-                                    Text(
-                                        text = "Lv.${profile.level}",
-                                        color = colors.onGradient,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        maxLines = 1,
-                                        softWrap = false
+                                    WealthLevelIconBadge(
+                                        level = profile.level,
+                                        compact = true
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Box(

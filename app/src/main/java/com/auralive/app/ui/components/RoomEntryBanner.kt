@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +44,8 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.appStr
 import com.auralive.app.room.RoomEntryBannerEvent
 import com.auralive.app.ui.components.VipNameplateBadge
+import com.auralive.app.ui.components.WealthLevelIconBadge
+import com.auralive.app.ui.components.wealthTierColors
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -69,23 +72,34 @@ fun RoomEntryBanner(
     DisposableEffect(event.id) {
         onDispose { finishBannerOnce() }
     }
-    val frameAsset = remember(event.frameId) { ProfileStoreData.frameSvgaForId(event.frameId) }
+    val catalogRev = ProfileStoreData.catalogRevision
+    val frameAsset = remember(event.frameId, catalogRev) { ProfileStoreData.frameSvgaForId(event.frameId) }
     val frameColors = remember(event.frameId) {
         ProfileStoreData.frameColorsForId(event.frameId)?.map { Color(it) }
     }
-    val entryEffect = remember(event.entryEffectId) {
+    val entryEffect = remember(event.entryEffectId, catalogRev) {
         event.entryEffectId?.let { id ->
             ProfileStoreData.shopItemById(id)
         }
     }
+    val levelEntryShow = remember(event.wealthLevel, catalogRev) {
+        ProfileStoreData.entryShowAssetFor(event.wealthLevel)
+    }
 
-    val bannerColors = remember(entryEffect) {
+    val bannerColors = remember(entryEffect, event.wealthLevel) {
         val effectColors = entryEffect?.colorHexList?.map { Color(it) }
         if (effectColors != null && effectColors.size >= 2) {
             listOf(
                 effectColors[0].copy(alpha = 0.92f),
                 effectColors[1].copy(alpha = 0.86f),
                 Color(0xD91A102B)
+            )
+        } else if (event.wealthLevel >= 1) {
+            val tierPalette = wealthTierColors(event.wealthLevel)
+            listOf(
+                tierPalette[0].copy(alpha = 0.92f),
+                tierPalette[1].copy(alpha = 0.90f),
+                Color(0xD9140E24)
             )
         } else {
             listOf(
@@ -95,10 +109,13 @@ fun RoomEntryBanner(
             )
         }
     }
-    val borderBrush = remember(entryEffect) {
+    val borderBrush = remember(entryEffect, event.wealthLevel) {
         val effectColors = entryEffect?.colorHexList?.map { Color(it) }
         if (effectColors != null && effectColors.size >= 2) {
             Brush.horizontalGradient(listOf(Color(0xFFFFF3B0), effectColors[0], effectColors[1]))
+        } else if (event.wealthLevel >= 1) {
+            val tierPalette = wealthTierColors(event.wealthLevel)
+            Brush.horizontalGradient(listOf(tierPalette[2], tierPalette[0], tierPalette[2]))
         } else {
             Brush.horizontalGradient(listOf(Color(0xFFFFD700), Color(0xFFEC4899), Color(0xFF38BDF8)))
         }
@@ -134,15 +151,50 @@ fun RoomEntryBanner(
             shape = RoundedCornerShape(50),
             color = Color.Transparent,
             shadowElevation = 6.dp,
-            border = BorderStroke(1.2.dp, borderBrush)
+            border = if (levelEntryShow != null) null else BorderStroke(1.2.dp, borderBrush)
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(bannerColors))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .heightIn(min = 54.dp)
             ) {
+                if (levelEntryShow != null) {
+                    val showUrl = levelEntryShow.url.trim()
+                    when (levelEntryShow.mediaType) {
+                        "video" -> AlphaMaskMp4Player(
+                            mp4Source = showUrl,
+                            fallbackEmoji = "",
+                            withAudio = false,
+                            isLooping = true,
+                            scaleMode = AlphaVideoScaleMode.CENTER_CROP,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        "svga" -> SvgaFrameView(
+                            svgaSource = showUrl,
+                            loops = 0,
+                            modifier = Modifier.matchParentSize()
+                        )
+                        else -> AsyncImage(
+                            model = showUrl,
+                            contentDescription = levelEntryShow.name,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(Brush.horizontalGradient(bannerColors))
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                 AvatarWithFrame(
                     name = event.userName,
                     avatarIndex = event.avatarIndex,
@@ -171,8 +223,21 @@ fun RoomEntryBanner(
                             fontWeight = FontWeight.ExtraBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                            style = androidx.compose.ui.text.TextStyle(
+                                shadow = androidx.compose.ui.graphics.Shadow(
+                                    color = Color.Black.copy(alpha = 0.85f),
+                                    offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                                    blurRadius = 4f
+                                )
+                            ),
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (event.wealthLevel >= 1) {
+                            WealthLevelIconBadge(
+                                level = event.wealthLevel,
+                                compact = true
+                            )
+                        }
                         if (event.vipLevel >= 1) {
                             VipNameplateBadge(
                                 vipLevel = event.vipLevel,
@@ -190,7 +255,14 @@ fun RoomEntryBanner(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        style = androidx.compose.ui.text.TextStyle(
+                            shadow = androidx.compose.ui.graphics.Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = androidx.compose.ui.geometry.Offset(0f, 1f),
+                                blurRadius = 4f
+                            )
+                        )
                     )
                 }
 
@@ -209,13 +281,14 @@ fun RoomEntryBanner(
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.size(34.dp)
                     )
-                } else {
+                } else if (levelEntryShow == null) {
                     Text(
                         text = entryEffect?.emoji ?: "✨",
                         fontSize = 16.sp,
                         modifier = Modifier.padding(end = 4.dp)
                     )
                 }
+            }
             }
         }
     }

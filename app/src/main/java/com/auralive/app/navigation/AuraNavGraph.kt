@@ -519,7 +519,7 @@ fun AuraNavGraph(
                         giftPattiUrl = p.optString("giftPattiUrl").ifBlank { null },
                         entryUrl = rawEntryUrl,
                         entryMediaType = normalizedType,
-                        level = p.optInt("level", 1),
+                        level = p.optInt("level", 0).coerceIn(0, 200),
                         createdAt = System.currentTimeMillis(),
                         vipLevel = p.optInt("vipLevel", 0).coerceIn(0, 7)
                     )
@@ -1177,6 +1177,10 @@ fun AuraNavGraph(
             ProfileStoreData.mergeVipAssets(cachedVip)
             userPreferences.syncVipBackpackItems(currentProfile.vipLevel)
         }
+        val cachedLevel = CloudflareR2Uploader.readCachedLevelCatalog(context)
+        if (cachedLevel.isNotEmpty()) {
+            ProfileStoreData.mergeLevelAssets(cachedLevel)
+        }
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
@@ -1186,6 +1190,10 @@ fun AuraNavGraph(
         if (freshVip.isNotEmpty()) {
             ProfileStoreData.mergeVipAssets(freshVip)
             userPreferences.syncVipBackpackItems(currentProfile.vipLevel)
+        }
+        val freshLevel = CloudflareR2Uploader.fetchLevelCatalog(forceRefresh = true)
+        if (freshLevel.isNotEmpty()) {
+            ProfileStoreData.mergeLevelAssets(freshLevel)
         }
     }
 
@@ -1265,7 +1273,7 @@ fun AuraNavGraph(
                 coins = fbUser.coin,
                 diamonds = fbUser.diamond,
                 level = fbUser.level,
-                wealthXp = fbUser.wealthXp.toInt(),
+                wealthXp = fbUser.wealthXp,
                 isBanned = fbUser.isBanned,
                 myRoomId = fbUser.myRoomId,
                 equippedFrameId = fbUser.equippedFrameId,
@@ -1402,7 +1410,7 @@ fun AuraNavGraph(
                     coins = liveUser.coin,
                     diamonds = liveUser.diamond,
                     level = liveUser.level,
-                    wealthXp = liveUser.wealthXp.toInt(),
+                    wealthXp = liveUser.wealthXp,
                     isBanned = false,
                     myRoomId = liveUser.myRoomId,
                     equippedFrameId = liveUser.equippedFrameId,
@@ -1468,7 +1476,7 @@ fun AuraNavGraph(
             avatarUrl = currentProfile.avatarUrl,
             equippedFrameId = currentProfile.equippedFrameId,
             level = currentProfile.level,
-            wealthXp = currentProfile.wealthXp.toLong(),
+            wealthXp = currentProfile.wealthXp,
             followersCount = currentProfile.followers,
             country = currentProfile.country
         )
@@ -2284,7 +2292,7 @@ fun AuraNavGraph(
                                             coins = fbUser.coin,
                                             diamonds = fbUser.diamond,
                                             level = fbUser.level,
-                                            wealthXp = fbUser.wealthXp.toInt(),
+                                            wealthXp = fbUser.wealthXp,
                                             isBanned = fbUser.isBanned,
                                             myRoomId = resolvedMyRoomId
                                         )
@@ -2453,8 +2461,8 @@ fun AuraNavGraph(
                                 country = resolvedCountry,
                                 coins = if (isEdit) null else (fbUser?.coin ?: 0L),
                                 diamonds = if (isEdit) null else (fbUser?.diamond ?: 100),
-                                level = if (isEdit) null else (fbUser?.level ?: 1),
-                                wealthXp = if (isEdit) null else (fbUser?.wealthXp?.toInt() ?: 0),
+                                level = if (isEdit) null else (fbUser?.level ?: 0),
+                                wealthXp = if (isEdit) null else (fbUser?.wealthXp ?: 0L),
                                 isBanned = if (isEdit) null else (fbUser?.isBanned ?: false),
                                 myRoomId = restoredRoomId
                             )
@@ -2736,8 +2744,8 @@ fun AuraNavGraph(
                             FirebaseRoomRepository.spendDiamondsInFirestore(
                                 context = context,
                                 amount = gift.diamondsCost,
-                                newLevel = currentProfile.level,
-                                newWealthXp = currentProfile.wealthXp + gift.diamondsCost
+                                newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + gift.diamondsCost.toLong()),
+                                newWealthXp = currentProfile.wealthXp + gift.diamondsCost.toLong()
                             )
                         }
                         paid
@@ -3026,8 +3034,8 @@ fun AuraNavGraph(
                                 FirebaseRoomRepository.spendDiamondsInFirestore(
                                     context = context,
                                     amount = item.priceDiamonds,
-                                    newLevel = currentProfile.level,
-                                    newWealthXp = currentProfile.wealthXp + item.priceDiamonds
+                                    newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + item.priceDiamonds.toLong()),
+                                    newWealthXp = currentProfile.wealthXp + item.priceDiamonds.toLong()
                                 )
                                 // Save purchased item to Firestore so it restores on any device/login.
                                 FirebaseRoomRepository.addBackpackItemsToFirestore(
@@ -3043,8 +3051,8 @@ fun AuraNavGraph(
                                 FirebaseRoomRepository.spendDiamondsInFirestore(
                                     context = context,
                                     amount = frame.priceDiamonds,
-                                    newLevel = currentProfile.level,
-                                    newWealthXp = currentProfile.wealthXp + frame.priceDiamonds
+                                    newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + frame.priceDiamonds.toLong()),
+                                    newWealthXp = currentProfile.wealthXp + frame.priceDiamonds.toLong()
                                 )
                                 FirebaseRoomRepository.addBackpackItemsToFirestore(
                                     context = context,
@@ -3593,8 +3601,8 @@ fun AuraNavGraph(
                                     FirebaseRoomRepository.spendDiamondsInFirestore(
                                         context = context,
                                         amount = price,
-                                        newLevel = currentProfile.level,
-                                        newWealthXp = currentProfile.wealthXp + price
+                                        newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + price.toLong()),
+                                        newWealthXp = currentProfile.wealthXp + price.toLong()
                                     )
                                     Toast.makeText(
                                         context,
@@ -4159,8 +4167,8 @@ fun AuraNavGraph(
                             equippedFrameId = currentProfile.equippedFrameId ?: base?.equippedFrameId,
                             vipLevel = maxOf(currentProfile.vipLevel, base?.vipLevel ?: 0),
                             equippedProfileCardId = currentProfile.equippedProfileCardId ?: base?.equippedProfileCardId,
-                            level = maxOf(currentProfile.level, base?.level ?: 1),
-                            wealthXp = maxOf(currentProfile.wealthXp.toLong(), base?.wealthXp ?: 0L),
+                            level = maxOf(currentProfile.level, base?.level ?: 0),
+                            wealthXp = maxOf(currentProfile.wealthXp, base?.wealthXp ?: 0L),
                             charmTotal = base?.charmTotal ?: 0L,
                             followCount = base?.followCount ?: currentProfile.following,
                             fansCount = base?.fansCount ?: currentProfile.followers,

@@ -261,11 +261,20 @@ fun ParticipantActionSheet(
                             VipNameplateBadge(vipLevel = participant.vipLevel, compact = true)
                         }
                     }
-                    Text(
-                        text = "UID: ${participant.uid}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = cardUidColor
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WealthLevelIconBadge(
+                            level = participant.wealthLevel,
+                            compact = true
+                        )
+                        Text(
+                            text = "UID: ${participant.uid}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cardUidColor
+                        )
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     AuraTagPill(
                         text = participant.role.label,
