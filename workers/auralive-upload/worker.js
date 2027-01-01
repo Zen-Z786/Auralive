@@ -739,6 +739,107 @@ async function handleListBanners(env, url) {
   });
 }
 
+function normalizeFamilySlot(raw) {
+  const s = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+  switch (s) {
+    case "nameplate":
+    case "nameplates":
+    case "tag":
+    case "tags":
+    case "badge":
+    case "badges":
+    case "patti":
+      return "nameplate";
+    case "crest":
+    case "crests":
+    case "emblem":
+    case "frame":
+    case "frames":
+      return "crest";
+    case "level_badge":
+    case "level_badges":
+    case "level":
+    case "levels":
+    case "shield":
+      return "level_badge";
+    case "star_frame":
+    case "star_frames":
+    case "star":
+    case "stars":
+      return "star_frame";
+    default:
+      return "";
+  }
+}
+
+async function handleListFamilyAssets(env, url) {
+  if (!env.MEDIA_BUCKET) {
+    return jsonResponse({ error: "MEDIA_BUCKET R2 binding not configured (bucket: auralive-media)" }, 500);
+  }
+  const items = [];
+  const familyPrefixes = await findTopLevelPrefixes(env, "family");
+  const objects = [];
+  for (const prefix of familyPrefixes) {
+    objects.push(...await listObjectsByPrefix(env, prefix));
+  }
+  for (const obj of objects) {
+    const key = obj.key || "";
+    const baseName = key.split("/").pop() || "";
+    if (!baseName || baseName.startsWith(".") || baseName.toLowerCase() === "readme.txt" || (obj.size || 0) === 0) {
+      continue;
+    }
+    const mediaType = inferMediaKindFromKey(key);
+    if (!mediaType) continue;
+    const parts = key.split("/").filter(Boolean);
+    let slot = "";
+    for (let i = 1; i < parts.length - 1; i += 1) {
+      slot = normalizeFamilySlot(parts[i]);
+      if (slot) break;
+    }
+    const nameNoExt = baseName.replace(/\.[^.]+$/, "").toLowerCase();
+    if (!slot) {
+      if (nameNoExt.includes("crest") || nameNoExt.includes("emblem")) {
+        slot = "crest";
+      } else if (nameNoExt.includes("level") || nameNoExt.includes("shield")) {
+        slot = "level_badge";
+      } else if (nameNoExt.includes("charm") || nameNoExt.includes("wealth") || nameNoExt.includes("active") || nameNoExt.includes("star")) {
+        slot = "star_frame";
+      } else {
+        slot = "nameplate";
+      }
+    }
+    let tag = "";
+    if (slot === "star_frame") {
+      if (nameNoExt.includes("charm")) tag = "charm";
+      else if (nameNoExt.includes("wealth")) tag = "wealth";
+      else if (nameNoExt.includes("active")) tag = "active";
+    }
+    const parsedLv = parseMinLevelFromKey(parts.slice(1).join("/"), baseName);
+    const minLevel = parsedLv >= 1 ? parsedLv : 1;
+    const cleanTitle = baseName.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim() || `Family ${slot}`;
+    items.push({
+      id: `r2_family_${slot}_${tag || minLevel}_${baseName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+      key,
+      name: cleanTitle,
+      slot,
+      minLevel,
+      tag,
+      mediaType,
+      size: obj.size || 0,
+      uploaded: obj.uploaded ? obj.uploaded.toISOString() : "",
+      url: publicUrlFor(url, env, key)
+    });
+  }
+  items.sort((a, b) => a.slot.localeCompare(b.slot) || a.minLevel - b.minLevel || (b.uploaded || "").localeCompare(a.uploaded || ""));
+  return jsonResponse({
+    ok: true,
+    bucket: "auralive-media",
+    folder: "family/",
+    count: items.length,
+    items
+  });
+}
+
 async function handleServeMedia(request, env, rawKey) {
   if (!env.MEDIA_BUCKET) {
     return new Response("MEDIA_BUCKET not bound", { status: 500, headers: corsHeaders() });
@@ -1108,6 +1209,10 @@ export default {
       return handleListBanners(env, url);
     }
 
+    if ((url.pathname === "/family" || url.pathname === "/families") && (request.method === "GET" || request.method === "HEAD")) {
+      return handleListFamilyAssets(env, url);
+    }
+
     if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) {
       return jsonResponse({
         ok: true,
@@ -1122,6 +1227,7 @@ export default {
           level: "GET /level (lists level/level_icon and level/entry_show assets)",
           appIcons: "GET /app-icons (lists app_icon/* dynamic UI icons)",
           banners: "GET /banners (lists banner/* promotional banner images)",
+          family: "GET /family (lists family/nameplate, family/crest, family/level_badge, family/star_frame assets)",
           agoraToken: "GET|POST /agora-token?channel=<roomId>&uid=<numericUid> (Agora RTC AccessToken2)",
           rtmToken: "GET|POST /rtm-token?userId=<uid> (Agora Signaling RTM 2.x login token)",
           media: "GET /media/<key>",

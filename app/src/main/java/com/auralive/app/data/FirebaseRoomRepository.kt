@@ -131,6 +131,7 @@ data class UserProfileWallData(
     val familyId: String = "",
     val familyName: String = "",
     val familyLogoUrl: String = "",
+    val familyLevel: Int = 1,
     val familyMembersCount: Int = 0,
     val cpPartnerUid: String = "",
     val cpPartnerName: String = "",
@@ -1502,12 +1503,16 @@ object FirebaseRoomRepository {
             var familyName = userSnap?.getString("familyName").orEmpty()
             var familyLogoUrl = ""
             var familyMembers = 0
+            var familyLevel = 1
             if (familyId.isNotBlank()) {
                 val famDoc = runCatching { fs.collection(COL_FAMILIES).document(familyId).get().await() }.getOrNull()
                 if (famDoc != null && famDoc.exists()) {
                     familyName = famDoc.getString("name").orEmpty().ifBlank { familyName }
                     familyLogoUrl = famDoc.getString("logoUrl").orEmpty()
                     familyMembers = (famDoc.getLong("memberCount") ?: 1L).toInt().coerceAtLeast(1)
+                    val famExp = famDoc.getLong("expTotal") ?: 0L
+                    familyLevel = (famDoc.getLong("level")?.toInt()
+                        ?: FamilyConfig.computeLevelInfo(famExp).level).coerceAtLeast(1)
                 }
             }
 
@@ -1530,6 +1535,7 @@ object FirebaseRoomRepository {
                 familyId = familyId,
                 familyName = familyName,
                 familyLogoUrl = familyLogoUrl,
+                familyLevel = familyLevel,
                 familyMembersCount = familyMembers,
                 cpPartnerUid = userSnap?.getString("cpPartnerUid").orEmpty(),
                 cpPartnerName = userSnap?.getString("cpPartnerName").orEmpty(),

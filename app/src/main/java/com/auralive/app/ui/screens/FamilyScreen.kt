@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -83,8 +84,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -112,6 +116,7 @@ import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
+import com.auralive.app.ui.components.FamilyNameplateBadge
 import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraHorizontalBrush
 import com.auralive.app.ui.theme.AuraOrange
@@ -847,299 +852,468 @@ private fun FamilyHeroHeader(
     onMenuMembers: () -> Unit,
     onMenuLeave: () -> Unit
 ) {
-    Column(
+    val catalogRev = ProfileStoreData.catalogRevision
+    val crestAsset = remember(family.level, catalogRev) {
+        ProfileStoreData.familyCrestAssetFor(family.level)
+    }
+    val levelBadgeAsset = remember(family.level, catalogRev) {
+        ProfileStoreData.familyLevelBadgeAssetFor(family.level)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(FamHeaderTop, FamHeaderMid, FamHeaderBot)))
-            .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        // Warm sunburst spotlight + subtle geometric diamond beams (matching Reference Image 2)
+        Canvas(modifier = Modifier.matchParentSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFD180).copy(alpha = 0.28f),
+                        Color(0xFFEA7A3E).copy(alpha = 0.12f),
+                        Color.Transparent
+                    ),
+                    center = Offset(size.width * 0.5f, size.height * 0.28f),
+                    radius = size.width * 0.65f
+                ),
+                radius = size.width * 0.65f,
+                center = Offset(size.width * 0.5f, size.height * 0.28f)
+            )
+            val cx = size.width * 0.5f
+            val cy = size.height * 0.27f
+            val beamColor = Color(0xFFFFE0B2).copy(alpha = 0.08f)
+            drawLine(beamColor, Offset(cx, cy), Offset(0f, 0f), strokeWidth = 2f)
+            drawLine(beamColor, Offset(cx, cy), Offset(size.width, 0f), strokeWidth = 2f)
+            drawLine(beamColor, Offset(0f, cy * 0.55f), Offset(cx, 0f), strokeWidth = 1.5f)
+            drawLine(beamColor, Offset(size.width, cy * 0.55f), Offset(cx, 0f), strokeWidth = 1.5f)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "Back",
-                    tint = Color.White
-                )
-            }
-            Box {
-                IconButton(onClick = onOpenMenu) {
-                    Box {
-                        Icon(
-                            imageVector = Icons.Rounded.MoreVert,
-                            contentDescription = "Menu",
-                            tint = Color.White
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = Color.White
+                    )
+                }
+                Box {
+                    IconButton(onClick = onOpenMenu) {
+                        Box {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "Menu",
+                                tint = Color.White
+                            )
+                            if (isLeaderOrAdmin && pendingCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(9.dp)
+                                        .align(Alignment.TopEnd)
+                                        .background(Color(0xFFEF4444), CircleShape)
+                                )
+                            }
+                        }
+                    }
+                    DropdownMenu(expanded = showMenu, onDismissRequest = onDismissMenu) {
+                        DropdownMenuItem(
+                            text = { Text("Members List (${family.memberCount})") },
+                            onClick = onMenuMembers
                         )
-                        if (isLeaderOrAdmin && pendingCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .size(9.dp)
-                                    .align(Alignment.TopEnd)
-                                    .background(Color(0xFFEF4444), CircleShape)
+                        if (isLeaderOrAdmin) {
+                            DropdownMenuItem(
+                                text = { Text("Join Requests ($pendingCount)") },
+                                onClick = onMenuRequests
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Edit Family Info") },
+                                onClick = onMenuEdit
+                            )
+                        }
+                        if (isMyFamily) {
+                            DropdownMenuItem(
+                                text = { Text("Leave Family", color = Color(0xFFDC2626)) },
+                                onClick = onMenuLeave
                             )
                         }
                     }
                 }
-                DropdownMenu(expanded = showMenu, onDismissRequest = onDismissMenu) {
-                    DropdownMenuItem(
-                        text = { Text("Members List (${family.memberCount})") },
-                        onClick = onMenuMembers
-                    )
-                    if (isLeaderOrAdmin) {
-                        DropdownMenuItem(
-                            text = { Text("Join Requests ($pendingCount)") },
-                            onClick = onMenuRequests
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Edit Family Info") },
-                            onClick = onMenuEdit
-                        )
-                    }
-                    if (isMyFamily) {
-                        DropdownMenuItem(
-                            text = { Text("Leave Family", color = Color(0xFFDC2626)) },
-                            onClick = onMenuLeave
-                        )
-                    }
-                }
             }
-        }
 
-        // Golden Winged Crest + Family Logo
-        Box(
-            modifier = Modifier.size(106.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            // Outer ornate gold wings halo
+            // Ornate Golden Winged Royal Crest + Family Logo (or R2 `family/crest/`)
             Box(
-                modifier = Modifier
-                    .size(98.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFF92400E))
-                        )
-                    )
-                    .border(2.dp, Color(0xFFFEF08A), RoundedCornerShape(24.dp))
-                    .padding(5.dp),
+                modifier = Modifier.size(width = 164.dp, height = 114.dp),
                 contentAlignment = Alignment.Center
             ) {
+                if (crestAsset == null) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val w = size.width
+                        val h = size.height
+                        val cx = w / 2f
+                        val cy = h / 2f
+                        val wingGold = Brush.linearGradient(
+                            listOf(Color(0xFFFFF3B0), Color(0xFFF59E0B), Color(0xFFB45309))
+                        )
+                        // Left & Right Triple Feather Wings
+                        for (side in listOf(-1f, 1f)) {
+                            for (i in 0..2) {
+                                val yOff = (i - 1) * 14f
+                                val spread = (1f - i * 0.14f)
+                                val wingPath = Path().apply {
+                                    moveTo(cx + side * 34f, cy + yOff * 0.45f)
+                                    lineTo(cx + side * (w * 0.48f * spread), cy - 18f + yOff)
+                                    lineTo(cx + side * (w * 0.41f * spread), cy + 6f + yOff)
+                                    lineTo(cx + side * 30f, cy + 12f + yOff * 0.5f)
+                                    close()
+                                }
+                                drawPath(wingPath, brush = wingGold)
+                                drawPath(
+                                    wingPath,
+                                    color = Color(0xFFFEF08A),
+                                    style = Stroke(width = 1.4f)
+                                )
+                            }
+                        }
+                        // Top Sapphire Crown Peak
+                        val crownPath = Path().apply {
+                            moveTo(cx - 18f, cy - 36f)
+                            lineTo(cx, cy - 52f)
+                            lineTo(cx + 18f, cy - 36f)
+                            close()
+                        }
+                        drawPath(crownPath, brush = wingGold)
+                        drawCircle(
+                            color = Color(0xFF38BDF8),
+                            radius = 5.5f,
+                            center = Offset(cx, cy - 41f)
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(0xFF1C0F08))
-                        .border(1.5.dp, Color(0xFF38BDF8).copy(alpha = 0.7f), RoundedCornerShape(18.dp)),
+                        .size(84.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFFEF08A), Color(0xFFF59E0B), Color(0xFF92400E))
+                            )
+                        )
+                        .border(2.dp, Color(0xFFFFF7D6), RoundedCornerShape(20.dp))
+                        .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (family.logoUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = family.logoUrl,
-                            contentDescription = family.name,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = family.name.take(2).uppercase(),
-                            color = FamGold,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 28.sp
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = family.name,
-            color = Color.White,
-            fontWeight = FontWeight.ExtraBold,
-            fontSize = 20.sp
-        )
-        Text(
-            text = "ID:${family.numericId}",
-            color = Color.White.copy(alpha = 0.88f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium
-        )
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        // Family EXP Golden Filigree Box
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent,
-            border = BorderStroke(1.5.dp, FamGold.copy(alpha = 0.85f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color(0xFF8A340F).copy(alpha = 0.92f),
-                                Color(0xFFC24D19).copy(alpha = 0.88f),
-                                Color(0xFF7C2D12).copy(alpha = 0.92f)
-                            )
-                        )
-                    )
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF451A03))
-                                .border(1.5.dp, FamGold, CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Lv.${family.level}",
-                                color = FamGold,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Family EXP",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.clickable(onClick = onOpenRanking)
-                    ) {
-                        Text(
-                            text = "Ranking of the Month",
-                            color = Color.White.copy(alpha = 0.9f),
-                            fontSize = 12.sp
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFF451A03))
-                                .border(1.dp, FamGoldSoft, RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (family.monthlyRank > 0) "${family.monthlyRank}" else "--",
-                                color = FamGold,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Progress bar + Lv.(X+1)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = FamGold,
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) {
-                        Text(
-                            text = "EXP",
-                            color = Color(0xFF451A03),
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
-                        )
-                    }
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(16.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(Color(0xFF431407)),
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xFF140B06))
+                            .border(1.2.dp, Color(0xFF60A5FA).copy(alpha = 0.75f), RoundedCornerShape(16.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        LinearProgressIndicator(
-                            progress = { levelProgress.progressFraction },
-                            color = Color(0xFFF59E0B),
-                            trackColor = Color.Transparent,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        Text(
-                            text = "${levelProgress.expTotal}/${levelProgress.nextLevelTargetExp}",
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        if (family.logoUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = family.logoUrl,
+                                contentDescription = family.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = family.name.take(2).uppercase(),
+                                color = FamGold,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 26.sp
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Lv.${family.level + 1}",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                if (crestAsset != null && crestAsset.url.isNotBlank()) {
+                    AsyncImage(
+                        model = crestAsset.url,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
 
-                Row(
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = family.name,
+                color = Color.White,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 20.sp
+            )
+            Text(
+                text = "ID:${family.numericId}",
+                color = Color.White.copy(alpha = 0.9f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Ornate Gold-Filigree Family EXP Card (with top crown accent)
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onOpenContributors),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 8.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.8.dp, FamGold.copy(alpha = 0.9f))
                 ) {
-                    Text(
-                        text = "Experience I contributed: $myExpContributed",
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Description,
-                        contentDescription = null,
-                        tint = FamGoldSoft,
-                        modifier = Modifier.size(14.dp)
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xFF913610).copy(alpha = 0.94f),
+                                        Color(0xFFC8531E).copy(alpha = 0.9f),
+                                        Color(0xFF812E0D).copy(alpha = 0.94f)
+                                    )
+                                )
+                            )
+                            .padding(horizontal = 14.dp, vertical = 13.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                // Left Metallic Shield LV Badge (or R2 `family/level_badge/`)
+                                Box(
+                                    modifier = Modifier.size(44.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (levelBadgeAsset != null && levelBadgeAsset.url.isNotBlank()) {
+                                        AsyncImage(
+                                            model = levelBadgeAsset.url,
+                                            contentDescription = "Lv.${family.level}",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Canvas(modifier = Modifier.fillMaxSize()) {
+                                            val w = size.width
+                                            val h = size.height
+                                            val shield = Path().apply {
+                                                moveTo(w * 0.14f, h * 0.14f)
+                                                lineTo(w * 0.5f, h * 0.05f)
+                                                lineTo(w * 0.86f, h * 0.14f)
+                                                lineTo(w * 0.82f, h * 0.68f)
+                                                lineTo(w * 0.5f, h * 0.95f)
+                                                lineTo(w * 0.18f, h * 0.68f)
+                                                close()
+                                            }
+                                            drawPath(
+                                                shield,
+                                                brush = Brush.verticalGradient(
+                                                    listOf(Color(0xFF9A3412), Color(0xFF431407))
+                                                )
+                                            )
+                                            drawPath(
+                                                shield,
+                                                brush = Brush.linearGradient(
+                                                    listOf(Color(0xFFFEF08A), Color(0xFFF59E0B))
+                                                ),
+                                                style = Stroke(width = 2.4f)
+                                            )
+                                        }
+                                        Text(
+                                            text = "LV.${family.level}",
+                                            color = Color(0xFFFFF3B0),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Family EXP",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                            }
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.clickable(onClick = onOpenRanking)
+                            ) {
+                                Text(
+                                    text = "Ranking of the Month",
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    fontSize = 12.sp
+                                )
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier.size(width = 40.dp, height = 38.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Canvas(modifier = Modifier.fillMaxSize()) {
+                                        val w = size.width
+                                        val h = size.height
+                                        val shield = Path().apply {
+                                            moveTo(w * 0.1f, h * 0.14f)
+                                            lineTo(w * 0.5f, h * 0.04f)
+                                            lineTo(w * 0.9f, h * 0.14f)
+                                            lineTo(w * 0.85f, h * 0.72f)
+                                            lineTo(w * 0.5f, h * 0.96f)
+                                            lineTo(w * 0.15f, h * 0.72f)
+                                            close()
+                                        }
+                                        drawPath(shield, color = Color(0xFF451A03))
+                                        drawPath(
+                                            shield,
+                                            color = FamGoldSoft,
+                                            style = Stroke(width = 2f)
+                                        )
+                                    }
+                                    Text(
+                                        text = if (family.monthlyRank > 0) "${family.monthlyRank}" else "--",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Progress bar + Lv.(X+1)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = FamGold,
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Text(
+                                    text = "EXP",
+                                    color = Color(0xFF451A03),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(16.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color(0xFF3E1506))
+                                    .border(0.7.dp, FamGold.copy(alpha = 0.5f), RoundedCornerShape(50)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                LinearProgressIndicator(
+                                    progress = { levelProgress.progressFraction },
+                                    color = Color(0xFFF59E0B),
+                                    trackColor = Color.Transparent,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Text(
+                                    text = "${levelProgress.expTotal}/${levelProgress.nextLevelTargetExp}",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Lv.${family.level + 1}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(9.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = onOpenContributors),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Experience I contributed: $myExpContributed",
+                                color = Color.White.copy(alpha = 0.94f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Description,
+                                contentDescription = null,
+                                tint = FamGoldSoft,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = family.declaration.ifBlank { "no declaration" },
+                            color = Color.White.copy(alpha = 0.82f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = family.declaration.ifBlank { "no declaration" },
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                // Golden Top Crown Filigree Crest sitting centered on the EXP box border
+                Canvas(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .size(width = 110.dp, height = 16.dp)
+                ) {
+                    val w = size.width
+                    val h = size.height
+                    val crown = Path().apply {
+                        moveTo(0f, h)
+                        lineTo(w * 0.25f, h * 0.45f)
+                        lineTo(w * 0.38f, h * 0.72f)
+                        lineTo(w * 0.5f, 0f)
+                        lineTo(w * 0.62f, h * 0.72f)
+                        lineTo(w * 0.75f, h * 0.45f)
+                        lineTo(w, h)
+                        close()
+                    }
+                    drawPath(
+                        crown,
+                        brush = Brush.horizontalGradient(
+                            listOf(Color(0xFFB45309), Color(0xFFFEF08A), Color(0xFFB45309))
+                        )
+                    )
+                }
             }
         }
     }
@@ -1241,25 +1415,31 @@ private fun FamilyHomeTabContent(
         ) {
             FamilyStarCard(
                 label = "Charm Star",
+                starTag = "charm",
+                ringAccent = Color(0xFFFB7185),
                 member = charmStar,
                 modifier = Modifier.weight(1f),
                 onClick = { charmStar?.uid?.ifBlank { charmStar.authUid }?.let(onOpenUserProfile) }
             )
             FamilyStarCard(
                 label = "Wealth Star",
+                starTag = "wealth",
+                ringAccent = Color(0xFFA855F7),
                 member = wealthStar,
                 modifier = Modifier.weight(1f),
                 onClick = { wealthStar?.uid?.ifBlank { wealthStar.authUid }?.let(onOpenUserProfile) }
             )
             FamilyStarCard(
                 label = "Active Star",
+                starTag = "active",
+                ringAccent = Color(0xFF38BDF8),
                 member = activeStar,
                 modifier = Modifier.weight(1f),
                 onClick = { activeStar?.uid?.ifBlank { activeStar.authUid }?.let(onOpenUserProfile) }
             )
         }
 
-        // Member List Strip
+        // Member List Strip with Cloudflare R2 Family Nameplate Tag
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1273,25 +1453,12 @@ private fun FamilyHomeTabContent(
                 fontSize = 15.sp
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color(0xFF7C2D12),
-                border = BorderStroke(1.dp, FamGold.copy(alpha = 0.65f))
-            ) {
-                Text(
-                    text = "${family.name} Lv.${family.level}",
-                    color = FamGoldSoft,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                )
-            }
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                text = "${family.memberCount}/${family.maxMembers}",
-                color = Color.White.copy(alpha = 0.7f),
-                fontSize = 12.sp
+            FamilyNameplateBadge(
+                familyName = family.name,
+                familyLevel = family.level,
+                compact = true
             )
+            Spacer(modifier = Modifier.weight(1f))
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
@@ -1474,75 +1641,129 @@ private fun FamilyHomeTabContent(
 @Composable
 private fun FamilyStarCard(
     label: String,
+    starTag: String,
+    ringAccent: Color,
     member: FamilyMemberDetail?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val catalogRev = ProfileStoreData.catalogRevision
+    val customFrame = remember(starTag, catalogRev) {
+        ProfileStoreData.familyStarFrameAssetFor(starTag)
+    }
     Surface(
         modifier = modifier
-            .height(126.dp)
+            .height(118.dp)
             .clickable(enabled = member != null, onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(12.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, FamGold.copy(alpha = 0.55f))
+        border = BorderStroke(1.dp, FamGold.copy(alpha = 0.6f))
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFFA84C1C), Color(0xFF6B280D))
+                        listOf(Color(0xFFB35320), Color(0xFF7A310F))
                     )
                 )
-                .padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier.size(66.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (member != null) {
-                    GradientRingAvatar(
-                        name = member.name,
-                        avatarIndex = 0,
-                        avatarUrl = member.avatarUrl,
-                        frameAssetName = ProfileStoreData.frameAssetForId(member.frameId),
-                        size = 62.dp
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF1A0D07))
-                            .border(2.dp, FamGold, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Offline",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+            // Subtle warm lattice grid matching Reference Images 2 & 3
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val step = 16.dp.toPx()
+                val tint = Color.White.copy(alpha = 0.045f)
+                var x = -size.height
+                while (x < size.width + size.height) {
+                    drawLine(tint, Offset(x, 0f), Offset(x + size.height, size.height), strokeWidth = 1f)
+                    drawLine(tint, Offset(x + size.height, 0f), Offset(x, size.height), strokeWidth = 1f)
+                    x += step
                 }
             }
-            Text(
-                text = label,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = member?.name ?: "No data",
-                color = FamGoldSoft.copy(alpha = 0.85f),
-                fontSize = 10.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 9.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Box(
+                    modifier = Modifier.size(68.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (member != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .border(2.2.dp, FamGold, CircleShape)
+                                .border(4.dp, ringAccent.copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            GradientRingAvatar(
+                                name = member.name,
+                                avatarIndex = 0,
+                                avatarUrl = member.avatarUrl,
+                                frameAssetName = null,
+                                size = 54.dp
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF281006))
+                                .border(2.dp, ringAccent.copy(alpha = 0.85f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Star,
+                                contentDescription = null,
+                                tint = FamGold.copy(alpha = 0.65f),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    if (customFrame != null && customFrame.url.isNotBlank()) {
+                        AsyncImage(
+                            model = customFrame.url,
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        // Top miniature crown + bottom gem accent matching Reference Star Frames
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val crown = Path().apply {
+                                moveTo(w * 0.34f, h * 0.14f)
+                                lineTo(w * 0.40f, h * 0.03f)
+                                lineTo(w * 0.47f, h * 0.10f)
+                                lineTo(w * 0.50f, 0f)
+                                lineTo(w * 0.53f, h * 0.10f)
+                                lineTo(w * 0.60f, h * 0.03f)
+                                lineTo(w * 0.66f, h * 0.14f)
+                                close()
+                            }
+                            drawPath(crown, color = Color(0xFFFDE047))
+                            drawCircle(
+                                color = ringAccent,
+                                radius = 4.dp.toPx(),
+                                center = Offset(w * 0.5f, h * 0.90f)
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = label,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }

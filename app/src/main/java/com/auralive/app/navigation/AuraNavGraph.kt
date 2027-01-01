@@ -1183,6 +1183,10 @@ fun AuraNavGraph(
         if (cachedLevel.isNotEmpty()) {
             ProfileStoreData.mergeLevelAssets(cachedLevel)
         }
+        val cachedFamily = CloudflareR2Uploader.readCachedFamilyCatalog(context)
+        if (cachedFamily.isNotEmpty()) {
+            ProfileStoreData.mergeFamilyAssets(cachedFamily)
+        }
         CloudflareR2Uploader.fetchR2Catalog()?.let { catalog ->
             ProfileStoreData.mergeRemoteCatalog(catalog)
             RoomGiftCatalog.mergeRemoteGifts(catalog.publicItems + catalog.hiddenItems)
@@ -1196,6 +1200,10 @@ fun AuraNavGraph(
         val freshLevel = CloudflareR2Uploader.fetchLevelCatalog(forceRefresh = true)
         if (freshLevel.isNotEmpty()) {
             ProfileStoreData.mergeLevelAssets(freshLevel)
+        }
+        val freshFamily = CloudflareR2Uploader.fetchFamilyCatalog(forceRefresh = true)
+        if (freshFamily.isNotEmpty()) {
+            ProfileStoreData.mergeFamilyAssets(freshFamily)
         }
     }
 
@@ -4147,14 +4155,19 @@ fun AuraNavGraph(
                     }
                 }
 
-                val mergedWallData = remember(wallData, isMe, currentProfile, familyState) {
+                val mergedWallData = remember(wallData, isMe, currentProfile, familyState, myFamilyDetail) {
                     val base = wallData
                     if (isMe) {
-                        val famName = base?.familyName?.ifBlank { null } ?: familyState?.name.orEmpty()
+                        val famId = base?.familyId?.ifBlank { null } ?: myFamilyDetail?.id.orEmpty()
+                        val famName = base?.familyName?.ifBlank { null }
+                            ?: myFamilyDetail?.name?.ifBlank { null }
+                            ?: familyState?.name.orEmpty()
+                        val famLogo = base?.familyLogoUrl?.ifBlank { null } ?: myFamilyDetail?.logoUrl.orEmpty()
+                        val famLevel = maxOf(base?.familyLevel ?: 1, myFamilyDetail?.level ?: 1)
                         val famMembers = if ((base?.familyMembersCount ?: 0) > 0) {
                             base?.familyMembersCount ?: 0
                         } else {
-                            familyState?.members?.size ?: 0
+                            myFamilyDetail?.memberCount ?: (familyState?.members?.size ?: 0)
                         }
                         com.auralive.app.data.UserProfileWallData(
                             userId = base?.userId ?: user.id,
@@ -4172,8 +4185,10 @@ fun AuraNavGraph(
                             charmTotal = base?.charmTotal ?: 0L,
                             followCount = base?.followCount ?: currentProfile.following,
                             fansCount = base?.fansCount ?: currentProfile.followers,
-                            familyId = base?.familyId.orEmpty(),
+                            familyId = famId,
                             familyName = famName,
+                            familyLogoUrl = famLogo,
+                            familyLevel = famLevel,
                             familyMembersCount = famMembers,
                             cpPartnerUid = base?.cpPartnerUid.orEmpty(),
                             cpPartnerName = base?.cpPartnerName.orEmpty(),

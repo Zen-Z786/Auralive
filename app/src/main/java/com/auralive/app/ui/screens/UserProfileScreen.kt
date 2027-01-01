@@ -94,6 +94,7 @@ import com.auralive.app.ui.components.AuraGlassButton
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AvatarWithFrame
 import com.auralive.app.ui.components.DynamicAppIcon
+import com.auralive.app.ui.components.FamilyNameplateBadge
 import com.auralive.app.ui.components.GiftThumbIcon
 import com.auralive.app.ui.components.VipAssetVisualLayer
 import com.auralive.app.ui.components.VipNameplateBadge
@@ -624,34 +625,19 @@ fun UserProfileScreen(
                         }
                     }
 
-                    // Family Crest Pill if in a Family
+                    // Family Nameplate Tag (Cloudflare family/nameplate overlay + Family Name text)
                     val famName = wallData?.familyName.orEmpty()
                     if (famName.isNotBlank()) {
+                        val famTargetId = wallData?.familyId?.ifBlank { null }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = Color(0xFF7C2D12).copy(alpha = 0.55f),
-                            border = BorderStroke(0.8.dp, WallGold.copy(alpha = 0.65f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MilitaryTech,
-                                    contentDescription = null,
-                                    tint = WallBrightGold,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = famName,
-                                    color = Color.White,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
+                        FamilyNameplateBadge(
+                            familyName = famName,
+                            familyLevel = wallData?.familyLevel ?: 1,
+                            compact = false,
+                            onClick = if (isMe || !famTargetId.isNullOrBlank()) {
+                                { onOpenFamily(famTargetId) }
+                            } else null
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))

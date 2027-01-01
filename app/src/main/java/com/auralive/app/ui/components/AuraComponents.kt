@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,9 +61,11 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,6 +75,7 @@ import com.airbnb.lottie.compose.LottieConstants
 import com.airbnb.lottie.compose.rememberLottieComposition
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1368,5 +1372,122 @@ fun DynamicAppIcon(
             tint = tint,
             modifier = modifier
         )
+    }
+}
+
+/**
+ * Renders the Family Nameplate Badge using the nameplate graphic uploaded to Cloudflare R2
+ * (`family/nameplate/` or `family/`) with the dynamic [familyName] text overlaid cleanly on top.
+ * Falls back to a royal bronze-gold shield pill when no nameplate image is uploaded in R2 yet.
+ */
+@Composable
+fun FamilyNameplateBadge(
+    familyName: String,
+    familyLevel: Int = 1,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    onClick: (() -> Unit)? = null
+) {
+    val cleanName = familyName.trim()
+    if (cleanName.isBlank()) return
+
+    val catalogRev = ProfileStoreData.catalogRevision
+    val nameplateAsset = remember(familyLevel, catalogRev) {
+        ProfileStoreData.familyNameplateAssetFor(familyLevel)
+    }
+
+    val badgeHeight = if (compact) 24.dp else 28.dp
+    val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+
+    if (nameplateAsset != null && nameplateAsset.url.isNotBlank()) {
+        Box(
+            modifier = modifier
+                .height(badgeHeight)
+                .widthIn(min = if (compact) 86.dp else 104.dp, max = if (compact) 168.dp else 210.dp)
+                .then(clickModifier),
+            contentAlignment = Alignment.Center
+        ) {
+            if (nameplateAsset.mediaType == "svga") {
+                SvgaFrameView(
+                    svgaSource = nameplateAsset.url,
+                    loops = 0,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                AsyncImage(
+                    model = nameplateAsset.url,
+                    contentDescription = cleanName,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+            Text(
+                text = cleanName,
+                style = TextStyle(
+                    color = Color.White,
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = 0.85f),
+                        offset = Offset(0f, 1.5f),
+                        blurRadius = 4f
+                    )
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(
+                    start = if (compact) 24.dp else 30.dp,
+                    end = if (compact) 10.dp else 14.dp,
+                    top = 1.dp,
+                    bottom = 1.dp
+                )
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier
+                .height(badgeHeight)
+                .widthIn(min = if (compact) 76.dp else 90.dp, max = if (compact) 168.dp else 210.dp)
+                .then(clickModifier),
+            shape = RoundedCornerShape(
+                topStart = 12.dp,
+                bottomStart = 12.dp,
+                topEnd = 14.dp,
+                bottomEnd = 14.dp
+            ),
+            color = Color.Transparent,
+            border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.85f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color(0xFF7C2D12),
+                                Color(0xFFB45309),
+                                Color(0xFF78350F)
+                            )
+                        )
+                    )
+                    .padding(horizontal = if (compact) 8.dp else 10.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = Color(0xFFFDE047),
+                    modifier = Modifier.size(if (compact) 13.dp else 15.dp)
+                )
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = cleanName,
+                    color = Color.White,
+                    fontSize = if (compact) 10.sp else 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

@@ -78,6 +78,17 @@ data class R2LevelAsset(
     val url: String
 )
 
+data class R2FamilyAsset(
+    val id: String,
+    val key: String,
+    val name: String,
+    val slot: String,
+    val minLevel: Int,
+    val tag: String = "",
+    val mediaType: String,
+    val url: String
+)
+
 object CloudflareR2Uploader {
 
     const val DEFAULT_WORKER_URL = "https://auralive-upload.dangerking0d.workers.dev"
@@ -604,6 +615,53 @@ object CloudflareR2Uploader {
             forceRefresh = forceRefresh,
             fallback = emptyList<R2LevelAsset>(),
             parser = ::parseLevelCatalogJson
+        ) ?: emptyList()
+    }
+
+    private fun parseFamilyCatalogJson(json: JSONObject): List<R2FamilyAsset> {
+        val arr = json.optJSONArray("items") ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val url = o.optString("url").trim()
+                val slot = o.optString("slot").trim().lowercase()
+                val minLevel = o.optInt("minLevel", 1).coerceAtLeast(1)
+                if (url.isBlank() || slot.isBlank()) continue
+                add(
+                    R2FamilyAsset(
+                        id = o.optString("id").ifBlank { "r2_family_${slot}_$minLevel" },
+                        key = o.optString("key"),
+                        name = o.optString("name").ifBlank { "Family $slot" },
+                        slot = slot,
+                        minLevel = minLevel,
+                        tag = o.optString("tag").trim().lowercase(),
+                        mediaType = o.optString("mediaType", "image").lowercase(),
+                        url = url
+                    )
+                )
+            }
+        }
+    }
+
+    suspend fun readCachedFamilyCatalog(
+        context: Context,
+        workerUrl: String = DEFAULT_WORKER_URL
+    ): List<R2FamilyAsset> = withContext(Dispatchers.IO) {
+        initDiskCache(context)
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/family"
+        readDiskCache(cleanEndpoint, ::parseFamilyCatalogJson)?.value ?: emptyList()
+    }
+
+    suspend fun fetchFamilyCatalog(
+        workerUrl: String = DEFAULT_WORKER_URL,
+        forceRefresh: Boolean = false
+    ): List<R2FamilyAsset> {
+        val cleanEndpoint = workerUrl.trim().trimEnd('/') + "/family"
+        return fetchCachedJson(
+            endpoint = cleanEndpoint,
+            forceRefresh = forceRefresh,
+            fallback = emptyList<R2FamilyAsset>(),
+            parser = ::parseFamilyCatalogJson
         ) ?: emptyList()
     }
 }

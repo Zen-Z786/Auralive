@@ -520,6 +520,9 @@ object ProfileStoreData {
     private var levelAssets: List<R2LevelAsset> = emptyList()
 
     @Volatile
+    private var familyAssets: List<R2FamilyAsset> = emptyList()
+
+    @Volatile
     private var dynamicVipItems: List<ShopItem> = emptyList()
 
     @Volatile
@@ -567,6 +570,10 @@ object ProfileStoreData {
         if (lvItems.isNotEmpty() || forceRefresh) {
             mergeLevelAssets(lvItems)
         }
+        val famItems = CloudflareR2Uploader.fetchFamilyCatalog(forceRefresh = forceRefresh)
+        if (famItems.isNotEmpty() || forceRefresh) {
+            mergeFamilyAssets(famItems)
+        }
         if (isRemoteCatalogLoaded && !forceRefresh) return true
         val catalog = CloudflareR2Uploader.fetchR2Catalog(forceRefresh = forceRefresh) ?: return isRemoteCatalogLoaded
         mergeRemoteCatalog(catalog)
@@ -580,6 +587,40 @@ object ProfileStoreData {
             catalogRevision++
         }
     }
+
+    fun mergeFamilyAssets(items: List<R2FamilyAsset>) {
+        if (familyAssets != items) {
+            familyAssets = items
+            catalogRevision++
+        }
+    }
+
+    /** Returns matching Family R2 asset from `family/` folder for [slot] and [familyLevel]. */
+    fun familyAssetFor(slot: String, familyLevel: Int = 1, tag: String = ""): R2FamilyAsset? {
+        val cleanSlot = slot.trim().lowercase()
+        val cleanTag = tag.trim().lowercase()
+        val cleanLevel = familyLevel.coerceAtLeast(1)
+        val candidates = familyAssets.filter { it.slot == cleanSlot }
+        if (candidates.isEmpty()) return null
+        if (cleanTag.isNotBlank()) {
+            candidates.firstOrNull { it.tag == cleanTag }?.let { return it }
+        }
+        return candidates.firstOrNull { it.minLevel == cleanLevel }
+            ?: candidates.filter { it.minLevel <= cleanLevel }.maxByOrNull { it.minLevel }
+            ?: candidates.minByOrNull { it.minLevel }
+    }
+
+    fun familyNameplateAssetFor(familyLevel: Int = 1): R2FamilyAsset? =
+        familyAssetFor("nameplate", familyLevel)
+
+    fun familyCrestAssetFor(familyLevel: Int = 1): R2FamilyAsset? =
+        familyAssetFor("crest", familyLevel)
+
+    fun familyLevelBadgeAssetFor(familyLevel: Int = 1): R2FamilyAsset? =
+        familyAssetFor("level_badge", familyLevel)
+
+    fun familyStarFrameAssetFor(starTag: String): R2FamilyAsset? =
+        familyAssetFor("star_frame", familyLevel = 1, tag = starTag)
 
     /** Returns the Level Icon asset from Cloudflare `level/level_icon/` matching [level] (highest unlocked <= level). */
     fun levelIconAssetFor(level: Int): R2LevelAsset? {
