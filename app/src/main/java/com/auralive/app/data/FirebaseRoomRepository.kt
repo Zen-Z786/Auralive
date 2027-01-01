@@ -295,6 +295,8 @@ object FirebaseRoomRepository {
     private const val SUB_DM_MESSAGES = "messages"
     private const val COL_BANNERS = "banners"
     private const val COL_NOTICES = "notices"
+    private const val COL_APP_SETTINGS = "appSettings"
+    private const val DOC_APP_SETTINGS_CONFIG = "config"
     private const val COL_SHOP_ITEMS = "shopItems"
     private const val COL_SELLERS = "sellers"
     private const val COL_COIN_HISTORY = "coinHistory"
@@ -3728,6 +3730,67 @@ object FirebaseRoomRepository {
         }
     }
 
+    suspend fun fetchAppSettingsConfig(context: Context): RemoteAppConfig? {
+        val fs = getFirestore(context) ?: return null
+        return try {
+            val doc = fs.collection(COL_APP_SETTINGS)
+                .document(DOC_APP_SETTINGS_CONFIG)
+                .get()
+                .await()
+            if (!doc.exists()) return null
+
+            fun numDouble(field: String, fallback: Double): Double {
+                val raw = doc.get(field) ?: return fallback
+                return when (raw) {
+                    is Number -> raw.toDouble()
+                    is String -> raw.toDoubleOrNull() ?: fallback
+                    else -> fallback
+                }
+            }
+
+            fun numInt(field: String, fallback: Int): Int {
+                val raw = doc.get(field) ?: return fallback
+                return when (raw) {
+                    is Number -> raw.toInt()
+                    is String -> raw.toIntOrNull() ?: fallback
+                    else -> fallback
+                }
+            }
+
+            fun flagBool(field: String, fallback: Boolean = false): Boolean {
+                val raw = doc.get(field) ?: return fallback
+                return when (raw) {
+                    is Boolean -> raw
+                    is String -> raw.trim().equals("true", true) || raw.trim().equals("yes", true)
+                    else -> fallback
+                }
+            }
+
+            val rate = numDouble("diamondToRupeeRate", AppSettings.DEFAULT_DIAMOND_TO_RUPEE_RATE)
+                .takeIf { it > 0.0 } ?: AppSettings.DEFAULT_DIAMOND_TO_RUPEE_RATE
+            val hostPct = numDouble("giftHostPercent", 0.0).coerceIn(0.0, 100.0)
+            val agencyPct = numDouble("giftAgencyPercent", 0.0).coerceIn(0.0, 100.0)
+            val coin99 = numInt("coinPrice99", 0).coerceAtLeast(0)
+            val minWithdraw = numInt("minWithdrawDiamonds", AppSettings.DEFAULT_MIN_WITHDRAW_DIAMONDS)
+                .coerceAtLeast(1)
+
+            RemoteAppConfig(
+                diamondToRupeeRate = rate,
+                giftHostPercent = hostPct,
+                giftAgencyPercent = agencyPct,
+                coinPrice99 = coin99,
+                minWithdrawDiamonds = minWithdraw,
+                maintenanceMode = flagBool("maintenanceMode", false),
+                maintenanceMessage = doc.getString("maintenanceMessage").orEmpty().trim(),
+                minAppVersion = doc.getString("minAppVersion").orEmpty().trim(),
+                forceUpdateMessage = doc.getString("forceUpdateMessage").orEmpty().trim(),
+                playStoreLink = doc.getString("playStoreLink").orEmpty().trim()
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun submitSalaryRequest(
         context: Context,
         uid: String,
@@ -3742,10 +3805,13 @@ object FirebaseRoomRepository {
         val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         val authUid = currentAuthUid()
         if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
-        if (diamonds < 500) return Result.failure(IllegalArgumentException("Minimum 500 Diamonds required"))
+        val minWithdraw = AppSettings.config.minWithdrawDiamonds.coerceAtLeast(1)
+        if (diamonds < minWithdraw) {
+            return Result.failure(IllegalArgumentException("Minimum $minWithdraw Diamonds required"))
+        }
         val cleanGmail = gmail.trim()
         val cleanMobile = mobile.trim()
-        val rupees = ((diamonds / 100.0) * 100.0).roundToInt() / 100.0
+        val rupees = AppSettings.calculateSalaryRupees(diamonds)
         val nowMs = System.currentTimeMillis()
         val requestedAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
         return try {

@@ -63,6 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AgencyState
+import com.auralive.app.data.AppSettings
 import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.SalaryRequestRecord
 import com.auralive.app.data.SellerHistoryRecord
@@ -566,9 +567,11 @@ private fun WithdrawPage(
     var amountText by remember { mutableStateOf("") }
     var isSubmitting by remember { mutableStateOf(false) }
 
-    val availableInr = ((profile.diamonds / 100.0) * 100.0).roundToInt() / 100.0
+    val remoteConfig = AppSettings.config
+    val minWithdraw = remoteConfig.minWithdrawDiamonds.coerceAtLeast(1)
+    val availableInr = AppSettings.calculateSalaryRupees(profile.diamonds)
     val requestedDiamonds = amountText.toIntOrNull() ?: 0
-    val previewInr = ((requestedDiamonds / 100.0) * 100.0).roundToInt() / 100.0
+    val previewInr = AppSettings.calculateSalaryRupees(requestedDiamonds)
 
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -611,8 +614,8 @@ private fun WithdrawPage(
         AuraInputField(
             value = amountText,
             onValueChange = { amountText = it.filter { c -> c.isDigit() } },
-            label = appStr("Diamonds (Min 500)", "डायमंड (न्यूनतम 500)"),
-            placeholder = appStr("Minimum 500 Diamonds", "न्यूनतम 500 डायमंड")
+            label = appStr("Diamonds (Min $minWithdraw)", "डायमंड (न्यूनतम $minWithdraw)"),
+            placeholder = appStr("Minimum $minWithdraw Diamonds", "न्यूनतम $minWithdraw डायमंड")
         )
         if (requestedDiamonds > 0) {
             Spacer(modifier = Modifier.height(6.dp))
@@ -653,10 +656,10 @@ private fun WithdrawPage(
                             Toast.LENGTH_SHORT
                         ).show()
                     }
-                    requestedDiamonds < 500 -> {
+                    requestedDiamonds < minWithdraw -> {
                         Toast.makeText(
                             context,
-                            runtimeStr("Minimum 500 Diamonds required", "कम से कम 500 डायमंड जरूरी हैं"),
+                            runtimeStr("Minimum $minWithdraw Diamonds required", "कम से कम $minWithdraw डायमंड जरूरी हैं"),
                             Toast.LENGTH_SHORT
                         ).show()
                     }

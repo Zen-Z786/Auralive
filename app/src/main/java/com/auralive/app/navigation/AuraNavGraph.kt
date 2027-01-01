@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -33,11 +34,16 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.EventSeat
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +67,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -78,6 +85,7 @@ import com.auralive.app.data.AgencyState
 import com.auralive.app.data.AdminNoticeRecord
 import com.auralive.app.data.BannerItem
 import com.auralive.app.auth.AuthManager
+import com.auralive.app.data.AppSettings
 import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.AppLanguage
 import com.auralive.app.data.AppThemeMode
@@ -1163,6 +1171,7 @@ fun AuraNavGraph(
     }
 
     LaunchedEffect(Unit) {
+        launch { AppSettings.loadOnce(context) }
         com.auralive.app.data.AppIconManager.initFromDisk(context)
         launch { com.auralive.app.data.AppIconManager.syncInBackground(context) }
         CloudflareR2Uploader.initDiskCache(context)
@@ -1221,6 +1230,7 @@ fun AuraNavGraph(
             myFamilyDetail = null
             return@LaunchedEffect
         }
+        launch { AppSettings.loadOnce(context) }
         voiceEngine.prewarm()
         // Recover and commit any interrupted gift combo before pulling authoritative Firestore snapshot.
         flushAllPendingGiftSettlements()
@@ -1917,7 +1927,28 @@ fun AuraNavGraph(
         }
     }
 
+    val installedAppVersion = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+        }.getOrDefault("")
+    }
+    val remoteAppConfig = AppSettings.config
+    val isMaintenanceBlocked = remoteAppConfig.maintenanceMode
+    val isForceUpdateBlocked = !isMaintenanceBlocked &&
+        AppSettings.isAppOutdated(installedAppVersion, remoteAppConfig.minAppVersion)
+
+    LaunchedEffect(isMaintenanceBlocked, isForceUpdateBlocked) {
+        if ((isMaintenanceBlocked || isForceUpdateBlocked) && activeRoomSession != null) {
+            closeActiveRoomCompletely()
+        }
+    }
+
     fun enterRoomInternal(room: LiveRoom) {
+        if (AppSettings.config.maintenanceMode ||
+            AppSettings.isAppOutdated(installedAppVersion, AppSettings.config.minAppVersion)
+        ) {
+            return
+        }
         if (room.isBlocked) {
             Toast.makeText(
                 context,
@@ -5321,6 +5352,130 @@ fun AuraNavGraph(
                 }
             }
         )
+    }
+
+    if (isMaintenanceBlocked || isForceUpdateBlocked) {
+        BackHandler(enabled = true) {}
+        var isRetryingMaintenance by remember { mutableStateOf(false) }
+        Surface(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(2000f),
+            color = Color(0xFF0A0910)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 28.dp, vertical = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Icon(
+                    imageVector = if (isMaintenanceBlocked) Icons.Rounded.Build else Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFFACC15),
+                    modifier = Modifier.size(64.dp)
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Text(
+                    text = if (isMaintenanceBlocked) "Server Maintenance" else "Update Required",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (isMaintenanceBlocked) {
+                        remoteAppConfig.maintenanceMessage.ifBlank {
+                            "App is currently under maintenance. Please try again shortly."
+                        }
+                    } else {
+                        remoteAppConfig.forceUpdateMessage.ifBlank {
+                            "A new version (${remoteAppConfig.minAppVersion}) is required to continue."
+                        }
+                    },
+                    color = Color.White.copy(alpha = 0.85f),
+                    fontSize = 15.sp,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(28.dp))
+                if (isMaintenanceBlocked) {
+                    Button(
+                        onClick = {
+                            if (isRetryingMaintenance) return@Button
+                            isRetryingMaintenance = true
+                            coroutineScope.launch {
+                                try {
+                                    AppSettings.loadOnce(context, forceRefresh = true)
+                                } finally {
+                                    isRetryingMaintenance = false
+                                }
+                            }
+                        },
+                        enabled = !isRetryingMaintenance,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFACC15),
+                            contentColor = Color(0xFF140F03)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        if (isRetryingMaintenance) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF140F03),
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        } else {
+                            Text(
+                                text = "Dobara Try Karo",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = {
+                            val link = remoteAppConfig.playStoreLink.trim()
+                            val targetUri = if (link.startsWith("http", true) || link.startsWith("market:", true)) {
+                                Uri.parse(link)
+                            } else {
+                                Uri.parse("market://details?id=${context.packageName}")
+                            }
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, targetUri))
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "Could not open update link.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFFACC15),
+                            contentColor = Color(0xFF140F03)
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                    ) {
+                        Text(
+                            text = "Update Karo",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

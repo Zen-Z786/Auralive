@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.AppSettings
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RechargePack
 import com.auralive.app.data.UserProfile
@@ -86,8 +87,17 @@ fun WalletScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Coins, 1 = Details
-    var selectedPack by remember {
-        mutableStateOf(ProfileStoreData.rechargePacks.first())
+    val coinPrice99 = AppSettings.config.coinPrice99
+    val packs = remember(coinPrice99, ProfileStoreData.rechargePacks) {
+        if (coinPrice99 > 0) {
+            listOf(RechargePack("pack_99", coinPrice99, "Starter ₹99", "INR 99")) +
+                ProfileStoreData.rechargePacks
+        } else {
+            ProfileStoreData.rechargePacks
+        }
+    }
+    var selectedPack by remember(packs) {
+        mutableStateOf(packs.first())
     }
     var confirmDialogPack by remember { mutableStateOf<RechargePack?>(null) }
     var showRulesDialog by remember { mutableStateOf(false) }
@@ -360,9 +370,9 @@ fun WalletScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        items(ProfileStoreData.rechargePacks, key = { it.id }) { pack ->
+                        items(packs, key = { it.id }) { pack ->
                             val isSelected = selectedPack.id == pack.id
-                            val tierIndex = ProfileStoreData.rechargePacks.indexOf(pack)
+                            val tierIndex = packs.indexOf(pack)
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
