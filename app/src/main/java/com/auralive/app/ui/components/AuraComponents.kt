@@ -2,6 +2,7 @@ package com.auralive.app.ui.components
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import java.io.File
@@ -53,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,6 +80,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,6 +92,7 @@ import coil.decode.GifDecoder
 import coil.decode.ImageDecoderDecoder
 import coil.decode.SvgDecoder
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -1376,10 +1380,107 @@ fun DynamicAppIcon(
     }
 }
 
+private data class TrimmedNameplateData(
+    val imageBitmap: ImageBitmap,
+    val aspectRatio: Float,
+    val isLightSurface: Boolean
+)
+
+private val trimmedNameplateCache = ConcurrentHashMap<String, TrimmedNameplateData>()
+
+private suspend fun loadTrimmedNameplate(
+    context: Context,
+    url: String
+): TrimmedNameplateData? = withContext(Dispatchers.IO) {
+    trimmedNameplateCache[url]?.let { return@withContext it }
+    runCatching {
+        val loader = ImageLoader(context)
+        val req = ImageRequest.Builder(context)
+            .data(url)
+            .allowHardware(false)
+            .size(1200, 480)
+            .build()
+        val result = loader.execute(req) as? SuccessResult ?: return@withContext null
+        val src = (result.drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
+        val w = src.width
+        val h = src.height
+        if (w <= 2 || h <= 2) return@withContext null
+
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        var minX = w
+        var minY = h
+        var maxX = -1
+        var maxY = -1
+        for (y in 0 until h) {
+            val row = y * w
+            for (x in 0 until w) {
+                val a = (pixels[row + x] ushr 24) and 0xFF
+                if (a > 12) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        val cropX: Int
+        val cropY: Int
+        val cropW: Int
+        val cropH: Int
+        if (maxX >= minX && maxY >= minY) {
+            cropX = minX
+            cropY = minY
+            cropW = (maxX - minX + 1).coerceAtLeast(1)
+            cropH = (maxY - minY + 1).coerceAtLeast(1)
+        } else {
+            cropX = 0
+            cropY = 0
+            cropW = w
+            cropH = h
+        }
+        val cropped = if (cropX == 0 && cropY == 0 && cropW == w && cropH == h) {
+            src
+        } else {
+            Bitmap.createBitmap(src, cropX, cropY, cropW, cropH)
+        }
+
+        // Sample inner center window of the plaque to adapt text contrast cleanly
+        var lumaSum = 0.0
+        var lumaCount = 0
+        val sx0 = cropX + (cropW * 0.30f).toInt()
+        val sx1 = cropX + (cropW * 0.70f).toInt()
+        val sy0 = cropY + (cropH * 0.35f).toInt()
+        val sy1 = cropY + (cropH * 0.65f).toInt()
+        for (y in sy0..sy1 step 4) {
+            val row = y.coerceIn(0, h - 1) * w
+            for (x in sx0..sx1 step 4) {
+                val px = pixels[row + x.coerceIn(0, w - 1)]
+                val a = (px ushr 24) and 0xFF
+                if (a > 120) {
+                    val r = ((px ushr 16) and 0xFF) / 255.0
+                    val g = ((px ushr 8) and 0xFF) / 255.0
+                    val b = (px and 0xFF) / 255.0
+                    lumaSum += 0.299 * r + 0.587 * g + 0.114 * b
+                    lumaCount++
+                }
+            }
+        }
+        val isLight = if (lumaCount > 0) (lumaSum / lumaCount) > 0.52 else false
+        val out = TrimmedNameplateData(
+            imageBitmap = cropped.asImageBitmap(),
+            aspectRatio = (cropW.toFloat() / cropH.toFloat()).coerceIn(2.6f, 6.0f),
+            isLightSurface = isLight
+        )
+        trimmedNameplateCache[url] = out
+        out
+    }.getOrNull()
+}
+
 /**
  * Renders the Family Nameplate Badge using the nameplate graphic uploaded to Cloudflare R2
- * (`family/nameplate/` or `family/`) with the dynamic [familyName] text overlaid cleanly on top.
- * Falls back to a royal bronze-gold shield pill when no nameplate image is uploaded in R2 yet.
+ * (`family/nameplate/` or `family/`) with the dynamic [familyName] text overlaid cleanly inside
+ * the inner plate window, trimming transparent margins and auto-fitting the text.
  */
 @Composable
 fun FamilyNameplateBadge(
@@ -1392,62 +1493,113 @@ fun FamilyNameplateBadge(
     val cleanName = familyName.trim()
     if (cleanName.isBlank()) return
 
+    val context = LocalContext.current
     val catalogRev = ProfileStoreData.catalogRevision
     val nameplateAsset = remember(familyLevel, catalogRev) {
         ProfileStoreData.familyNameplateAssetFor(familyLevel)
     }
 
-    val badgeHeight = if (compact) 24.dp else 28.dp
+    val badgeHeight = if (compact) 30.dp else 42.dp
     val clickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
 
     if (nameplateAsset != null && nameplateAsset.url.isNotBlank()) {
+        val isSvga = nameplateAsset.mediaType == "svga"
+        var trimmed by remember(nameplateAsset.url, isSvga) {
+            mutableStateOf(if (isSvga) null else trimmedNameplateCache[nameplateAsset.url])
+        }
+        if (!isSvga) {
+            LaunchedEffect(nameplateAsset.url) {
+                if (trimmed == null) {
+                    trimmed = loadTrimmedNameplate(context, nameplateAsset.url)
+                }
+            }
+        }
+
+        val ratio = trimmed?.aspectRatio ?: 4.8f
+        val plateWidth = (badgeHeight * ratio).let { raw ->
+            if (compact) raw.coerceIn(136.dp, 172.dp) else raw.coerceIn(184.dp, 240.dp)
+        }
+        val startPad = plateWidth * 0.17f
+        val endPad = plateWidth * 0.19f
+        val vertPad = badgeHeight * 0.16f
+
+        val baseFontSp = if (compact) 10f else 12.5f
+        var fittedFontSp by remember(cleanName, compact, plateWidth) { mutableFloatStateOf(baseFontSp) }
+        val isLight = trimmed?.isLightSurface == true
+
         Box(
             modifier = modifier
-                .height(badgeHeight)
-                .widthIn(min = if (compact) 86.dp else 104.dp, max = if (compact) 168.dp else 210.dp)
+                .size(width = plateWidth, height = badgeHeight)
                 .then(clickModifier),
             contentAlignment = Alignment.Center
         ) {
-            if (nameplateAsset.mediaType == "svga") {
-                SvgaFrameView(
-                    svgaSource = nameplateAsset.url,
-                    loops = 0,
-                    modifier = Modifier.matchParentSize()
-                )
-            } else {
-                AsyncImage(
-                    model = nameplateAsset.url,
-                    contentDescription = cleanName,
-                    contentScale = ContentScale.FillBounds,
-                    modifier = Modifier.matchParentSize()
+            when {
+                isSvga -> {
+                    SvgaFrameView(
+                        svgaSource = nameplateAsset.url,
+                        loops = 0,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                trimmed != null -> {
+                    Image(
+                        bitmap = trimmed!!.imageBitmap,
+                        contentDescription = cleanName,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+                else -> {
+                    AsyncImage(
+                        model = nameplateAsset.url,
+                        contentDescription = cleanName,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.matchParentSize()
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = startPad, end = endPad, top = vertPad, bottom = vertPad),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = cleanName,
+                    style = TextStyle(
+                        color = if (isLight) Color(0xFF3E1907) else Color.White,
+                        fontSize = fittedFontSp.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        shadow = if (isLight) {
+                            Shadow(
+                                color = Color(0xFFFFF8E7).copy(alpha = 0.65f),
+                                offset = Offset(0f, 1f),
+                                blurRadius = 2f
+                            )
+                        } else {
+                            Shadow(
+                                color = Color.Black.copy(alpha = 0.85f),
+                                offset = Offset(0f, 1.5f),
+                                blurRadius = 4f
+                            )
+                        }
+                    ),
+                    textAlign = TextAlign.Center,
+                    softWrap = false,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { result ->
+                        if (result.didOverflowWidth && fittedFontSp > 7.5f) {
+                            fittedFontSp = (fittedFontSp - 0.5f).coerceAtLeast(7.5f)
+                        }
+                    }
                 )
             }
-            Text(
-                text = cleanName,
-                style = TextStyle(
-                    color = Color.White,
-                    fontSize = if (compact) 10.sp else 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = 0.85f),
-                        offset = Offset(0f, 1.5f),
-                        blurRadius = 4f
-                    )
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(
-                    start = if (compact) 24.dp else 30.dp,
-                    end = if (compact) 10.dp else 14.dp,
-                    top = 1.dp,
-                    bottom = 1.dp
-                )
-            )
         }
     } else {
         Surface(
             modifier = modifier
-                .height(badgeHeight)
+                .height(if (compact) 24.dp else 28.dp)
                 .widthIn(min = if (compact) 76.dp else 90.dp, max = if (compact) 168.dp else 210.dp)
                 .then(clickModifier),
             shape = RoundedCornerShape(
