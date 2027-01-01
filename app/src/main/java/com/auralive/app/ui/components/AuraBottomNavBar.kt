@@ -161,7 +161,7 @@ private fun BottomNavItem(
         modifier = Modifier
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
@@ -172,8 +172,9 @@ private fun BottomNavItem(
                 contentDescription = label,
                 tint = if (selected) colors.accentPink else colors.textMuted,
                 modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .size(22.dp)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                    .size(22.dp),
+                remoteModifier = Modifier.size(30.dp)
             )
             if (badgeCount > 0) {
                 Box(

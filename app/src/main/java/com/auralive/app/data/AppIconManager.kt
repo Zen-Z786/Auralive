@@ -1,6 +1,10 @@
 package com.auralive.app.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,7 +30,8 @@ data class CachedAppIcon(
     val mediaType: String,
     val etag: String,
     val size: Long,
-    val sourceUrl: String
+    val sourceUrl: String,
+    val trimVer: Int = 0
 )
 
 private data class RemoteAppIconEntry(
@@ -48,6 +53,7 @@ object AppIconManager {
     private const val TAG = "AppIconManager"
     private const val DIR_NAME = ".aura_sys_icons"
     private const val MANIFEST_NAME = ".manifest.json"
+    private const val CURRENT_TRIM_VER = 2
 
     private val syncMutex = Mutex()
     private val iconsBySlot = ConcurrentHashMap<String, CachedAppIcon>()
@@ -118,7 +124,8 @@ object AppIconManager {
                                 mediaType = mediaType,
                                 etag = obj.optString("etag"),
                                 size = obj.optLong("size", file.length()),
-                                sourceUrl = obj.optString("sourceUrl")
+                                sourceUrl = obj.optString("sourceUrl"),
+                                trimVer = obj.optInt("trimVer", 1)
                             )
                         }
                     }
@@ -145,6 +152,7 @@ object AppIconManager {
                             put("etag", entry.etag)
                             put("size", entry.size)
                             put("sourceUrl", entry.sourceUrl)
+                            put("trimVer", entry.trimVer)
                         }
                     )
                 }
@@ -207,6 +215,7 @@ object AppIconManager {
                     val upToDate = existing != null &&
                         existing.file.exists() &&
                         existing.file.length() > 0L &&
+                        existing.trimVer == CURRENT_TRIM_VER &&
                         existing.sourceUrl == item.url &&
                         (item.etag.isBlank() || existing.etag == item.etag) &&
                         (item.size <= 0L || existing.size == item.size)
@@ -220,7 +229,8 @@ object AppIconManager {
                             mediaType = item.mediaType,
                             etag = item.etag,
                             size = item.size.takeIf { it > 0L } ?: savedFile.length(),
-                            sourceUrl = item.url
+                            sourceUrl = item.url,
+                            trimVer = CURRENT_TRIM_VER
                         )
                         downloadedSinceRefresh++
                         if (downloadedSinceRefresh >= 3) {
@@ -290,6 +300,12 @@ object AppIconManager {
                 runCatching { tmp.delete() }
                 return null
             }
+            if (item.mediaType == "image" &&
+                !item.slotKey.contains("wallet") &&
+                !item.slotKey.contains("vip")
+            ) {
+                runCatching { trimTransparentBorders(tmp) }
+            }
             if (target.exists()) target.delete()
             if (!tmp.renameTo(target)) {
                 tmp.copyTo(target, overwrite = true)
@@ -300,6 +316,109 @@ object AppIconManager {
             runCatching { tmp.delete() }
             Log.w(TAG, "download icon failed (${item.slotKey}): ${e.message}")
             null
+        }
+    }
+
+    private fun isAnimatedRaster(file: File): Boolean {
+        return try {
+            val head = ByteArray(128)
+            val read = file.inputStream().use { it.read(head) }
+            if (read < 6) return false
+            val ascii = String(head, 0, read, Charsets.ISO_8859_1)
+            ascii.startsWith("GIF8") || ascii.contains("ANIM") || ascii.contains("acTL")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
+     * Trims empty transparent margins from static PNG/WebP icons so artwork fills ~94%
+     * of its box uniformly across Bottom Nav, Home, Profile, Discover, and Room buttons.
+     */
+    private fun trimTransparentBorders(file: File) {
+        if (isAnimatedRaster(file)) return
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, boundsOpts)
+        val rawW = boundsOpts.outWidth
+        val rawH = boundsOpts.outHeight
+        if (rawW <= 16 || rawH <= 16) return
+
+        var sample = 1
+        while ((rawW / sample) > 512 || (rawH / sample) > 512) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val src = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return
+        try {
+            val w = src.width
+            val h = src.height
+            if (w <= 8 || h <= 8 || !src.hasAlpha()) return
+            val pixels = IntArray(w * h)
+            src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+            var minX = w
+            var minY = h
+            var maxX = -1
+            var maxY = -1
+            for (y in 0 until h) {
+                val rowOffset = y * w
+                for (x in 0 until w) {
+                    val alpha = (pixels[rowOffset + x] ushr 24) and 0xFF
+                    if (alpha > 12) {
+                        if (x < minX) minX = x
+                        if (x > maxX) maxX = x
+                        if (y < minY) minY = y
+                        if (y > maxY) maxY = y
+                    }
+                }
+            }
+            if (maxX < minX || maxY < minY) return
+            val trimThresholdW = (w * 0.04f).toInt().coerceAtLeast(2)
+            val trimThresholdH = (h * 0.04f).toInt().coerceAtLeast(2)
+            val hasExtraMargin = minX > trimThresholdW ||
+                minY > trimThresholdH ||
+                (w - 1 - maxX) > trimThresholdW ||
+                (h - 1 - maxY) > trimThresholdH
+            if (!hasExtraMargin) return
+
+            val cropW = (maxX - minX + 1).coerceAtLeast(1)
+            val cropH = (maxY - minY + 1).coerceAtLeast(1)
+            val cropped = Bitmap.createBitmap(src, minX, minY, cropW, cropH)
+            try {
+                val maxDim = maxOf(cropW, cropH)
+                val pad = (maxDim * 0.03f).toInt().coerceAtLeast(1)
+                val outSide = (maxDim + pad * 2).coerceAtLeast(8)
+                val outBmp = Bitmap.createBitmap(outSide, outSide, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(outBmp)
+                    val left = (outSide - cropW) / 2f
+                    val top = (outSide - cropH) / 2f
+                    canvas.drawBitmap(cropped, left, top, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+                    val tmpOut = File(file.parentFile, "${file.name}.trim")
+                    FileOutputStream(tmpOut).use { fos ->
+                        outBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                        fos.fd.sync()
+                    }
+                    if (tmpOut.exists() && tmpOut.length() > 0L) {
+                        file.delete()
+                        if (!tmpOut.renameTo(file)) {
+                            tmpOut.copyTo(file, overwrite = true)
+                            tmpOut.delete()
+                        }
+                    } else {
+                        runCatching { tmpOut.delete() }
+                    }
+                } finally {
+                    outBmp.recycle()
+                }
+            } finally {
+                cropped.recycle()
+            }
+        } finally {
+            src.recycle()
         }
     }
 

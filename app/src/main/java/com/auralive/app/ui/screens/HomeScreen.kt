@@ -331,7 +331,8 @@ private fun HomeTopBar(
                             appStr("Create Room", "रूम बनाएं")
                         },
                         tint = colors.onGradient,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
+                        remoteModifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
@@ -365,7 +366,8 @@ private fun HomeTopBar(
                         fallbackVector = Icons.Rounded.Search,
                         contentDescription = "Search",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
+                        remoteModifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -388,7 +390,8 @@ private fun HomeTopBar(
                         fallbackVector = Icons.Rounded.NotificationsNone,
                         contentDescription = "Notifications",
                         tint = colors.textPrimary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
+                        remoteModifier = Modifier.size(24.dp)
                     )
                 }
             }
@@ -616,7 +619,8 @@ private fun BannerMicWaveGraphic(tintColor: Color) {
                 fallbackVector = Icons.Rounded.Mic,
                 contentDescription = null,
                 tint = tintColor,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(24.dp),
+                remoteModifier = Modifier.size(30.dp)
             )
         }
     }

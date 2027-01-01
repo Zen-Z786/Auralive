@@ -270,7 +270,8 @@ fun UserProfileScreen(
                                         fallbackVector = Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = WallBrightGold,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
+                                        remoteModifier = Modifier.size(22.dp)
                                     )
                                 }
                             )
@@ -286,7 +287,8 @@ fun UserProfileScreen(
                                         fallbackVector = Icons.Rounded.PersonAddAlt1,
                                         contentDescription = null,
                                         tint = colors.onGradient,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(18.dp),
+                                        remoteModifier = Modifier.size(22.dp)
                                     )
                                 }
                             )
@@ -303,7 +305,8 @@ fun UserProfileScreen(
                                     fallbackVector = Icons.Rounded.ChatBubbleOutline,
                                     contentDescription = null,
                                     tint = colors.onGradient,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(18.dp),
+                                    remoteModifier = Modifier.size(22.dp)
                                 )
                             }
                         )

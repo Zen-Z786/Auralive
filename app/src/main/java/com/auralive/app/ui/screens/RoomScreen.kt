@@ -685,7 +685,8 @@ fun RoomScreen(
                                     fallbackVector = Icons.Rounded.Close,
                                     contentDescription = "Minimize Room",
                                     tint = Color.White,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(16.dp),
+                                    remoteModifier = Modifier.size(24.dp)
                                 )
                             } else {
                                 MinimizeArrowsIcon(
@@ -710,7 +711,8 @@ fun RoomScreen(
                                 fallbackVector = Icons.Rounded.Close,
                                 contentDescription = "Exit Room",
                                 tint = Color.White,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(18.dp),
+                                remoteModifier = Modifier.size(24.dp)
                             )
                         }
                     }
@@ -773,7 +775,8 @@ fun RoomScreen(
                                 } else {
                                     Color.White.copy(alpha = 0.86f)
                                 },
-                                modifier = Modifier.size(13.dp)
+                                modifier = Modifier.size(13.dp),
+                                remoteModifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
@@ -813,7 +816,8 @@ fun RoomScreen(
                                 fallbackVector = Icons.Rounded.Groups,
                                 contentDescription = "Room Users",
                                 tint = Color.White,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(14.dp),
+                                remoteModifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -1185,7 +1189,8 @@ fun RoomScreen(
                                 fallbackVector = Icons.Rounded.ChatBubbleOutline,
                                 contentDescription = "Chat",
                                 tint = Color.White.copy(alpha = 0.72f),
-                                modifier = Modifier.size(11.dp)
+                                modifier = Modifier.size(11.dp),
+                                remoteModifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
@@ -1484,7 +1489,8 @@ fun RoomScreen(
                                         fallbackVector = action.icon ?: Icons.Rounded.Settings,
                                         contentDescription = action.label,
                                         tint = colors.accentPink,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(22.dp),
+                                        remoteModifier = Modifier.size(32.dp)
                                     )
                                 } else if (action.iconRes != null) {
                                     Icon(
@@ -2570,7 +2576,8 @@ private fun RoomMicSeatItem(
                         fallbackVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
                         contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
                         tint = if (seat.isLocked) Color.White.copy(alpha = 0.50f) else SeatGoldSofa,
-                        modifier = Modifier.size(if (compactMode) 19.dp else 24.dp)
+                        modifier = Modifier.size(if (compactMode) 19.dp else 24.dp),
+                        remoteModifier = Modifier.size(if (compactMode) 30.dp else 36.dp)
                     )
                 }
             }
@@ -2877,7 +2884,8 @@ private fun RoomGridMenuButton(
                 fallbackVector = Icons.Rounded.Settings,
                 contentDescription = label,
                 tint = tint,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(18.dp),
+                remoteModifier = Modifier.size(26.dp)
             )
         } else {
             // 4 small squares: 2 on top, 2 on bottom
@@ -3131,7 +3139,8 @@ private fun RoomControlIconButton(
             fallbackVector = icon,
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(18.dp)
+            modifier = Modifier.size(18.dp),
+            remoteModifier = Modifier.size(26.dp)
         )
     }
 }

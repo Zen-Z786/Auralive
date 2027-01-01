@@ -353,7 +353,8 @@ fun DiscoverScreen(
                                             fallbackVector = Icons.Rounded.EmojiEvents,
                                             contentDescription = null,
                                             tint = colors.accentGold,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(17.dp),
+                                            remoteModifier = Modifier.size(22.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
@@ -394,7 +395,8 @@ fun DiscoverScreen(
                                             fallbackVector = Icons.Rounded.PhotoLibrary,
                                             contentDescription = null,
                                             tint = colors.accentPink,
-                                            modifier = Modifier.size(17.dp)
+                                            modifier = Modifier.size(17.dp),
+                                            remoteModifier = Modifier.size(22.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
@@ -496,7 +498,8 @@ fun DiscoverScreen(
                         fallbackVector = Icons.Rounded.Add,
                         contentDescription = appStr("Post Moment", "मोमेंट पोस्ट करें"),
                         tint = colors.onGradient,
-                        modifier = Modifier.size(30.dp)
+                        modifier = Modifier.size(30.dp),
+                        remoteModifier = Modifier.size(38.dp)
                     )
                 }
             }
@@ -1182,7 +1185,8 @@ private fun MomentActionButton(
             fallbackVector = icon,
             contentDescription = null,
             tint = tint,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(20.dp),
+            remoteModifier = Modifier.size(24.dp)
         )
         Spacer(modifier = Modifier.width(5.dp))
         Text(

@@ -293,7 +293,8 @@ fun ProfileScreen(
                                 fallbackVector = Icons.Rounded.Edit,
                                 contentDescription = "Edit Profile",
                                 tint = colors.accentPink,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(17.dp),
+                                remoteModifier = Modifier.size(22.dp)
                             )
                         }
                     }
@@ -640,7 +641,8 @@ private fun ProfileShortcutItem(
                 fallbackVector = icon,
                 contentDescription = label,
                 tint = accentColor,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(24.dp),
+                remoteModifier = Modifier.size(34.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))

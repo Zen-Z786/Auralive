@@ -1299,20 +1299,22 @@ fun DynamicAppIcon(
     modifier: Modifier = Modifier,
     aliases: List<String> = emptyList(),
     tint: Color = LocalContentColor.current,
-    contentScale: ContentScale = ContentScale.Fit
+    contentScale: ContentScale = ContentScale.Fit,
+    remoteModifier: Modifier? = null
 ) {
     val rev = AppIconManager.iconRevision
     val cached = remember(slotKey, aliases, rev) {
         AppIconManager.resolve(slotKey, aliases)
     }
     if (cached != null) {
+        val activeModifier = remoteModifier ?: modifier
         val context = LocalContext.current
         when (cached.mediaType) {
             "svga" -> {
                 SvgaFrameView(
                     svgaSource = cached.file.absolutePath,
                     loops = 0,
-                    modifier = modifier
+                    modifier = activeModifier
                 )
             }
             "lottie" -> {
@@ -1323,7 +1325,7 @@ fun DynamicAppIcon(
                     LottieAnimation(
                         composition = composition,
                         iterations = LottieConstants.IterateForever,
-                        modifier = modifier
+                        modifier = activeModifier
                     )
                 } else {
                     Icon(
@@ -1335,7 +1337,7 @@ fun DynamicAppIcon(
                 }
             }
             else -> {
-                val request = remember(cached.file.absolutePath, cached.mediaType, cached.size) {
+                val request = remember(cached.file.absolutePath, cached.mediaType, cached.size, cached.trimVer) {
                     ImageRequest.Builder(context)
                         .data(cached.file)
                         .apply {
@@ -1355,7 +1357,7 @@ fun DynamicAppIcon(
                     model = request,
                     contentDescription = contentDescription,
                     contentScale = contentScale,
-                    modifier = modifier
+                    modifier = activeModifier
                 )
             }
         }
