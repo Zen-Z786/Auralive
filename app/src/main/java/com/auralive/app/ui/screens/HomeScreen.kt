@@ -76,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.auralive.app.data.AdminNoticeRecord
+import com.auralive.app.data.AppIconManager
 import com.auralive.app.data.BannerItem
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
@@ -348,6 +349,14 @@ private fun HomeTopBar(
                 }
             }
 
+            val homeIconRev = AppIconManager.iconRevision
+            val hasSearchIcon = remember(homeIconRev) {
+                AppIconManager.resolve("home_search", listOf("search")) != null
+            }
+            val hasNotifIcon = remember(homeIconRev) {
+                AppIconManager.resolve("home_notifications", listOf("notifications", "bell")) != null
+            }
+
             // Search Icon Button
             Surface(
                 modifier = Modifier
@@ -355,9 +364,9 @@ private fun HomeTopBar(
                     .clip(CircleShape)
                     .clickable(onClick = onSearchClick),
                 shape = CircleShape,
-                color = colors.cardBackground,
-                shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-                border = BorderStroke(1.dp, colors.cardBorder)
+                color = if (hasSearchIcon) Color.Transparent else colors.cardBackground,
+                shadowElevation = if (hasSearchIcon || colors.isDark) 0.dp else 3.dp,
+                border = if (hasSearchIcon) null else BorderStroke(1.dp, colors.cardBorder)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     DynamicAppIcon(
@@ -367,7 +376,7 @@ private fun HomeTopBar(
                         contentDescription = "Search",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp),
-                        remoteModifier = Modifier.size(24.dp)
+                        remoteModifier = Modifier.size(30.dp)
                     )
                 }
             }
@@ -379,9 +388,9 @@ private fun HomeTopBar(
                     .clip(CircleShape)
                     .clickable(onClick = onNotificationClick),
                 shape = CircleShape,
-                color = colors.cardBackground,
-                shadowElevation = if (colors.isDark) 0.dp else 3.dp,
-                border = BorderStroke(1.dp, colors.cardBorder)
+                color = if (hasNotifIcon) Color.Transparent else colors.cardBackground,
+                shadowElevation = if (hasNotifIcon || colors.isDark) 0.dp else 3.dp,
+                border = if (hasNotifIcon) null else BorderStroke(1.dp, colors.cardBorder)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     DynamicAppIcon(
@@ -391,7 +400,7 @@ private fun HomeTopBar(
                         contentDescription = "Notifications",
                         tint = colors.textPrimary,
                         modifier = Modifier.size(18.dp),
-                        remoteModifier = Modifier.size(24.dp)
+                        remoteModifier = Modifier.size(30.dp)
                     )
                 }
             }
@@ -608,10 +617,17 @@ private fun BannerMicWaveGraphic(tintColor: Color) {
                 )
             }
         }
+        val micRev = AppIconManager.iconRevision
+        val hasCustomMic = remember(micRev) {
+            AppIconManager.resolve("home_room_mic") != null
+        }
         Box(
             modifier = Modifier
                 .size(40.dp)
-                .background(tintColor.copy(alpha = 0.24f), CircleShape),
+                .then(
+                    if (hasCustomMic) Modifier
+                    else Modifier.background(tintColor.copy(alpha = 0.24f), CircleShape)
+                ),
             contentAlignment = Alignment.Center
         ) {
             DynamicAppIcon(
@@ -620,7 +636,7 @@ private fun BannerMicWaveGraphic(tintColor: Color) {
                 contentDescription = null,
                 tint = tintColor,
                 modifier = Modifier.size(24.dp),
-                remoteModifier = Modifier.size(30.dp)
+                remoteModifier = Modifier.size(34.dp)
             )
         }
     }

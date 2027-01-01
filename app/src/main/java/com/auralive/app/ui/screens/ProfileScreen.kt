@@ -279,13 +279,21 @@ fun ProfileScreen(
                             }
                         }
 
+                        val editIconRev = AppIconManager.iconRevision
+                        val hasCustomEditIcon = remember(editIconRev) {
+                            AppIconManager.resolve("profile_edit", listOf("edit_profile")) != null
+                        }
                         IconButton(
                             onClick = onEditProfile,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .size(34.dp)
-                                .background(colors.statContainerBackground, CircleShape)
-                                .border(1.dp, colors.cardBorder, CircleShape)
+                                .then(
+                                    if (hasCustomEditIcon) Modifier
+                                    else Modifier
+                                        .background(colors.statContainerBackground, CircleShape)
+                                        .border(1.dp, colors.cardBorder, CircleShape)
+                                )
                         ) {
                             DynamicAppIcon(
                                 slotKey = "profile_edit",
@@ -294,7 +302,7 @@ fun ProfileScreen(
                                 contentDescription = "Edit Profile",
                                 tint = colors.accentPink,
                                 modifier = Modifier.size(17.dp),
-                                remoteModifier = Modifier.size(22.dp)
+                                remoteModifier = Modifier.size(28.dp)
                             )
                         }
                     }
@@ -621,17 +629,25 @@ private fun ProfileShortcutItem(
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        val shortcutRev = AppIconManager.iconRevision
+        val hasCustomShortcut = remember(slotKey, aliases, shortcutRev) {
+            AppIconManager.resolve(slotKey, aliases) != null
+        }
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .background(
-                    color = accentColor.copy(alpha = if (colors.isDark) 0.18f else 0.12f),
-                    shape = RoundedCornerShape(14.dp)
-                )
-                .border(
-                    width = 1.dp,
-                    color = accentColor.copy(alpha = 0.38f),
-                    shape = RoundedCornerShape(14.dp)
+                .then(
+                    if (hasCustomShortcut) Modifier
+                    else Modifier
+                        .background(
+                            color = accentColor.copy(alpha = if (colors.isDark) 0.18f else 0.12f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = accentColor.copy(alpha = 0.38f),
+                            shape = RoundedCornerShape(14.dp)
+                        )
                 ),
             contentAlignment = Alignment.Center
         ) {
@@ -642,7 +658,7 @@ private fun ProfileShortcutItem(
                 contentDescription = label,
                 tint = accentColor,
                 modifier = Modifier.size(24.dp),
-                remoteModifier = Modifier.size(34.dp)
+                remoteModifier = Modifier.size(42.dp)
             )
         }
         Spacer(modifier = Modifier.height(6.dp))

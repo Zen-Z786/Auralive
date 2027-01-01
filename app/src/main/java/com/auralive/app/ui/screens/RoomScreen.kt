@@ -665,19 +665,26 @@ fun RoomScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val topBtnRev = com.auralive.app.data.AppIconManager.iconRevision
+                        val minCached = remember(topBtnRev) {
+                            com.auralive.app.data.AppIconManager.resolve("room_minimize", listOf("minimize"))
+                        }
+                        val closeCached = remember(topBtnRev) {
+                            com.auralive.app.data.AppIconManager.resolve("room_close", listOf("exit_room", "close"))
+                        }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(GlassPillDark)
-                                .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                .then(
+                                    if (minCached != null) Modifier
+                                    else Modifier
+                                        .background(GlassPillDark)
+                                        .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                )
                                 .clickable { showMinimizeConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            val minRev = com.auralive.app.data.AppIconManager.iconRevision
-                            val minCached = remember(minRev) {
-                                com.auralive.app.data.AppIconManager.resolve("room_minimize", listOf("minimize"))
-                            }
                             if (minCached != null) {
                                 DynamicAppIcon(
                                     slotKey = "room_minimize",
@@ -686,7 +693,7 @@ fun RoomScreen(
                                     contentDescription = "Minimize Room",
                                     tint = Color.White,
                                     modifier = Modifier.size(16.dp),
-                                    remoteModifier = Modifier.size(24.dp)
+                                    remoteModifier = Modifier.size(30.dp)
                                 )
                             } else {
                                 MinimizeArrowsIcon(
@@ -700,8 +707,12 @@ fun RoomScreen(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(GlassPillDark)
-                                .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                .then(
+                                    if (closeCached != null) Modifier
+                                    else Modifier
+                                        .background(GlassPillDark)
+                                        .border(0.7.dp, GlassBorderSubtle, CircleShape)
+                                )
                                 .clickable { showExitConfirm = true },
                             contentAlignment = Alignment.Center
                         ) {
@@ -712,7 +723,7 @@ fun RoomScreen(
                                 contentDescription = "Exit Room",
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp),
-                                remoteModifier = Modifier.size(24.dp)
+                                remoteModifier = Modifier.size(30.dp)
                             )
                         }
                     }
@@ -1478,8 +1489,12 @@ fun RoomScreen(
                             Box(
                                 modifier = Modifier
                                     .size(48.dp)
-                                    .background(colors.statContainerBackground, CircleShape)
-                                    .border(1.dp, colors.cardBorder, CircleShape),
+                                    .then(
+                                        if (menuDynamicIcon != null) Modifier
+                                        else Modifier
+                                            .background(colors.statContainerBackground, CircleShape)
+                                            .border(1.dp, colors.cardBorder, CircleShape)
+                                    ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 if (menuDynamicIcon != null) {
@@ -1490,7 +1505,7 @@ fun RoomScreen(
                                         contentDescription = action.label,
                                         tint = colors.accentPink,
                                         modifier = Modifier.size(22.dp),
-                                        remoteModifier = Modifier.size(32.dp)
+                                        remoteModifier = Modifier.size(38.dp)
                                     )
                                 } else if (action.iconRes != null) {
                                     Icon(
@@ -2549,35 +2564,46 @@ private fun RoomMicSeatItem(
                         .zIndex(2.5f)
                 )
             } else {
-                // Empty seat: exact same circle diameter as seated user photo, dark translucent fill + glowing green ring + golden sofa centered
+                val seatIconSlot = if (seat.isLocked) "room_seat_locked" else "room_seat_empty"
+                val seatIconAliases = if (seat.isLocked) listOf("seat_locked") else listOf("seat_empty", "seat")
+                val seatIconRev = com.auralive.app.data.AppIconManager.iconRevision
+                val hasCustomSeatIcon = remember(seatIconSlot, seatIconRev) {
+                    com.auralive.app.data.AppIconManager.resolve(seatIconSlot, seatIconAliases) != null
+                }
                 Box(
                     modifier = Modifier
                         .size(emptyCircleSize)
                         .clip(CircleShape)
-                        .background(SeatDarkFill)
-                        .border(1.6.dp, SeatGreenRing, CircleShape),
+                        .then(
+                            if (hasCustomSeatIcon) Modifier
+                            else Modifier
+                                .background(SeatDarkFill)
+                                .border(1.6.dp, SeatGreenRing, CircleShape)
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        SeatGreenGlow.copy(alpha = if (seat.isLocked) 0.06f else 0.22f),
-                                        Color.Transparent
+                    if (!hasCustomSeatIcon) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colors = listOf(
+                                            SeatGreenGlow.copy(alpha = if (seat.isLocked) 0.06f else 0.22f),
+                                            Color.Transparent
+                                        )
                                     )
                                 )
-                            )
-                    )
+                        )
+                    }
                     DynamicAppIcon(
-                        slotKey = if (seat.isLocked) "room_seat_locked" else "room_seat_empty",
-                        aliases = if (seat.isLocked) listOf("seat_locked") else listOf("seat_empty", "seat"),
+                        slotKey = seatIconSlot,
+                        aliases = seatIconAliases,
                         fallbackVector = if (seat.isLocked) Icons.Rounded.Lock else Icons.Rounded.Weekend,
                         contentDescription = if (seat.isLocked) "Locked Seat" else "Empty Seat",
                         tint = if (seat.isLocked) Color.White.copy(alpha = 0.50f) else SeatGoldSofa,
                         modifier = Modifier.size(if (compactMode) 19.dp else 24.dp),
-                        remoteModifier = Modifier.size(if (compactMode) 30.dp else 36.dp)
+                        remoteModifier = Modifier.size(emptyCircleSize)
                     )
                 }
             }
@@ -2864,19 +2890,23 @@ private fun RoomGridMenuButton(
 ) {
     val tint = if (isActive) SeatGreenRing else Color.White
 
+    val menuBtnRev = com.auralive.app.data.AppIconManager.iconRevision
+    val menuBtnCached = remember(menuBtnRev) {
+        com.auralive.app.data.AppIconManager.resolve("room_menu", listOf("room_more", "menu_grid"))
+    }
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
-            .background(GlassPillDark)
-            .border(0.7.dp, if (isActive) SeatGreenRing else GlassBorderSubtle, CircleShape)
+            .then(
+                if (menuBtnCached != null) Modifier
+                else Modifier
+                    .background(GlassPillDark)
+                    .border(0.7.dp, if (isActive) SeatGreenRing else GlassBorderSubtle, CircleShape)
+            )
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        val menuBtnRev = com.auralive.app.data.AppIconManager.iconRevision
-        val menuBtnCached = remember(menuBtnRev) {
-            com.auralive.app.data.AppIconManager.resolve("room_menu", listOf("room_more", "menu_grid"))
-        }
         if (menuBtnCached != null) {
             DynamicAppIcon(
                 slotKey = "room_menu",
@@ -2885,7 +2915,7 @@ private fun RoomGridMenuButton(
                 contentDescription = label,
                 tint = tint,
                 modifier = Modifier.size(18.dp),
-                remoteModifier = Modifier.size(26.dp)
+                remoteModifier = Modifier.size(32.dp)
             )
         } else {
             // 4 small squares: 2 on top, 2 on bottom
@@ -3104,13 +3134,19 @@ private fun RoomControlIconButton(
         else -> Color.White
     }
 
+    val btnRev = com.auralive.app.data.AppIconManager.iconRevision
+    val hasCustomBtn = remember(slotKey, aliases, btnRev) {
+        com.auralive.app.data.AppIconManager.resolve(slotKey, aliases) != null
+    }
+
     Box(
         modifier = Modifier
             .size(36.dp)
             .clip(CircleShape)
             .then(
-                if (isHighlightedCenter) {
-                    Modifier
+                when {
+                    hasCustomBtn -> Modifier
+                    isHighlightedCenter -> Modifier
                         .background(
                             Brush.linearGradient(
                                 listOf(Color(0xFF10B981), Color(0xFF06B6D4))
@@ -3118,8 +3154,7 @@ private fun RoomControlIconButton(
                             CircleShape
                         )
                         .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                } else {
-                    Modifier
+                    else -> Modifier
                         .background(GlassPillDark, CircleShape)
                         .border(
                             0.7.dp,
@@ -3140,7 +3175,7 @@ private fun RoomControlIconButton(
             contentDescription = label,
             tint = tint,
             modifier = Modifier.size(18.dp),
-            remoteModifier = Modifier.size(26.dp)
+            remoteModifier = Modifier.size(32.dp)
         )
     }
 }

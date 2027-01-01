@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import coil.compose.AsyncImage
+import com.auralive.app.data.AppIconManager
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.ui.components.DynamicAppIcon
 import java.io.File
@@ -476,19 +477,27 @@ fun DiscoverScreen(
                 }
 
                 // Bottom-Right Round Gradient + FAB for Posting Moment
+                val fabRev = AppIconManager.iconRevision
+                val hasCustomFab = remember(fabRev) {
+                    AppIconManager.resolve("discover_create_post", listOf("add_post", "post_moment")) != null
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 18.dp, bottom = 16.dp)
                         .size(58.dp)
-                        .shadow(
-                            elevation = 10.dp,
-                            shape = CircleShape,
-                            ambientColor = AuraPink.copy(alpha = 0.45f),
-                            spotColor = AuraPurple.copy(alpha = 0.45f)
+                        .then(
+                            if (hasCustomFab) Modifier
+                            else Modifier
+                                .shadow(
+                                    elevation = 10.dp,
+                                    shape = CircleShape,
+                                    ambientColor = AuraPink.copy(alpha = 0.45f),
+                                    spotColor = AuraPurple.copy(alpha = 0.45f)
+                                )
+                                .clip(CircleShape)
+                                .background(AuraPrimaryBrush, CircleShape)
                         )
-                        .clip(CircleShape)
-                        .background(AuraPrimaryBrush, CircleShape)
                         .clickable { showCreateSheet = true },
                     contentAlignment = Alignment.Center
                 ) {
@@ -499,7 +508,7 @@ fun DiscoverScreen(
                         contentDescription = appStr("Post Moment", "मोमेंट पोस्ट करें"),
                         tint = colors.onGradient,
                         modifier = Modifier.size(30.dp),
-                        remoteModifier = Modifier.size(38.dp)
+                        remoteModifier = Modifier.size(48.dp)
                     )
                 }
             }

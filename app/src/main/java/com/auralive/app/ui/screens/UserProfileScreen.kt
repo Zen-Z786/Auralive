@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.auralive.app.data.AppIconManager
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.MomentPost
 import com.auralive.app.data.ProfileStoreData
@@ -403,12 +404,19 @@ fun UserProfileScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val backIconRev = AppIconManager.iconRevision
+                    val hasBackIcon = remember(backIconRev) {
+                        AppIconManager.resolve("wall_back", listOf("back")) != null
+                    }
                     IconButton(
                         onClick = onBack,
                         modifier = Modifier
                             .size(38.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.45f))
+                            .then(
+                                if (hasBackIcon) Modifier
+                                else Modifier.background(Color.Black.copy(alpha = 0.45f))
+                            )
                     ) {
                         DynamicAppIcon(
                             slotKey = "wall_back",
@@ -416,7 +424,8 @@ fun UserProfileScreen(
                             fallbackVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Back",
                             tint = Color.White,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(22.dp),
+                            remoteModifier = Modifier.size(32.dp)
                         )
                     }
 
