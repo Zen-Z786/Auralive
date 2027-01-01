@@ -62,6 +62,7 @@ import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.R2LevelAsset
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
+import com.auralive.app.data.runtimeStr
 import com.auralive.app.ui.components.AlphaMaskMp4Player
 import com.auralive.app.ui.components.AlphaVideoScaleMode
 import com.auralive.app.ui.components.AvatarWithFrame
@@ -278,7 +279,7 @@ fun WealthLevelScreen(
                     ) {
                         PrivilegeGridCard(
                             title = "Level Icon",
-                            unlockText = if (resolvedLevel >= 1) "Lv.1 Unlock" else "Lv.1 Unlock",
+                            unlockText = "Lv.1 Unlock",
                             isUnlocked = resolvedLevel >= 1,
                             modifier = Modifier.weight(1f),
                             onClick = { activeDialog = LevelPrivilegeDialog.LEVEL_ICON }
@@ -482,7 +483,7 @@ fun WealthLevelScreen(
                 activeDialog = null
                 Toast.makeText(
                     context,
-                    appStr("24-hour Exclusive VIP Support request opened!", "24-घंटे की एक्सक्लूसिव VIP सपोर्ट सेवा खुल गई है!"),
+                    runtimeStr("24-hour Exclusive VIP Support request opened!", "24-घंटे की एक्सक्लूसिव VIP सपोर्ट सेवा खुल गई है!"),
                     Toast.LENGTH_SHORT
                 ).show()
             },

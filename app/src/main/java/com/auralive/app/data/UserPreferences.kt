@@ -312,6 +312,7 @@ class UserPreferences(private val context: Context) {
             .toSet()
         val rawFrameId = prefs[Keys.EQUIPPED_FRAME_ID]
         val resolvedEquippedFrame = rawFrameId?.let { ProfileStoreData.svgaFrameById(it)?.id ?: it }
+        val resolvedWealthXp = prefs[Keys.WEALTH_XP_LONG] ?: (prefs[Keys.WEALTH_XP]?.toLong() ?: 0L)
         UserProfile(
             isLoggedIn = prefs[Keys.IS_LOGGED_IN] ?: false,
             phone = prefs[Keys.PHONE] ?: "",
@@ -326,7 +327,6 @@ class UserPreferences(private val context: Context) {
             avatarIndex = prefs[Keys.AVATAR_INDEX] ?: 0,
             avatarUrl = prefs[Keys.AVATAR_URL] ?: "",
             coverUrl = prefs[Keys.COVER_URL] ?: "",
-            val resolvedWealthXp = prefs[Keys.WEALTH_XP_LONG] ?: (prefs[Keys.WEALTH_XP]?.toLong() ?: 0L)
             level = prefs[Keys.LEVEL] ?: computeLevelForXp(resolvedWealthXp),
             wealthXp = resolvedWealthXp,
             coins = prefs[Keys.COINS]?.toLongOrNull() ?: 100L,
