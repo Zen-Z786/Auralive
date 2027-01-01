@@ -1298,7 +1298,8 @@ fun DynamicAppIcon(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     aliases: List<String> = emptyList(),
-    tint: Color = LocalContentColor.current
+    tint: Color = LocalContentColor.current,
+    contentScale: ContentScale = ContentScale.Fit
 ) {
     val rev = AppIconManager.iconRevision
     val cached = remember(slotKey, aliases, rev) {
@@ -1353,7 +1354,7 @@ fun DynamicAppIcon(
                 AsyncImage(
                     model = request,
                     contentDescription = contentDescription,
-                    contentScale = ContentScale.Fit,
+                    contentScale = contentScale,
                     modifier = modifier
                 )
             }

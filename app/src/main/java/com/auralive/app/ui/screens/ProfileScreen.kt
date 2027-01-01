@@ -58,7 +58,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -68,6 +71,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.auralive.app.data.AppIconManager
 import com.auralive.app.data.AppThemeMode
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.UserProfile
@@ -406,9 +410,17 @@ private fun CompactWalletCard(
 ) {
     val colors = AuraTheme.colors
     val shape = RoundedCornerShape(18.dp)
+    val iconRev = AppIconManager.iconRevision
+    val hasBannerIcon = remember(iconRev) {
+        AppIconManager.resolve("profile_wallet", listOf("wallet")) != null
+    }
+    val cardTextShadow = if (hasBannerIcon) {
+        Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1.5f), blurRadius = 5f)
+    } else null
 
     Surface(
         modifier = modifier
+            .height(78.dp)
             .shadow(
                 elevation = if (colors.isDark) 6.dp else 5.dp,
                 shape = shape,
@@ -420,40 +432,67 @@ private fun CompactWalletCard(
         shape = shape,
         color = Color.Transparent
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(
-                        listOf(Color(0xFF1D1538), Color(0xFF391B66), Color(0xFF5A1E6B))
-                    )
-                )
-                .padding(horizontal = 14.dp, vertical = 14.dp)
-        ) {
-            Text(
-                text = appStr("Wallet", "वॉलेट"),
-                color = colors.onGradient.copy(alpha = 0.90f),
-                style = MaterialTheme.typography.labelLarge
-            )
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (hasBannerIcon) {
                 DynamicAppIcon(
                     slotKey = "profile_wallet",
-                    aliases = listOf("wallet", "coin"),
+                    aliases = listOf("wallet"),
                     fallbackVector = Icons.Rounded.MonetizationOn,
-                    contentDescription = "Coins",
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier.size(18.dp)
+                    contentDescription = "Wallet",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xA6000000), Color(0x33000000), Color.Transparent)
+                            )
+                        )
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFF1D1538), Color(0xFF391B66), Color(0xFF5A1E6B))
+                            )
+                        )
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
                 Text(
-                    text = coins.toString(),
-                    color = colors.onGradient,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    text = appStr("Wallet", "वॉलेट"),
+                    color = colors.onGradient.copy(alpha = 0.94f),
+                    style = MaterialTheme.typography.labelLarge.merge(TextStyle(shadow = cardTextShadow))
                 )
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.MonetizationOn,
+                        contentDescription = "Coins",
+                        tint = Color(0xFFF59E0B),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = coins.toString(),
+                        color = colors.onGradient,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = cardTextShadow)
+                    )
+                }
             }
         }
     }
@@ -467,9 +506,17 @@ private fun CompactVipCard(
 ) {
     val colors = AuraTheme.colors
     val shape = RoundedCornerShape(18.dp)
+    val iconRev = AppIconManager.iconRevision
+    val hasBannerIcon = remember(iconRev) {
+        AppIconManager.resolve("profile_vip", listOf("vip")) != null
+    }
+    val cardTextShadow = if (hasBannerIcon) {
+        Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1.5f), blurRadius = 5f)
+    } else null
 
     Surface(
         modifier = modifier
+            .height(78.dp)
             .shadow(
                 elevation = if (colors.isDark) 6.dp else 5.dp,
                 shape = shape,
@@ -481,47 +528,75 @@ private fun CompactVipCard(
         shape = shape,
         color = Color.Transparent
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(
-                    Brush.horizontalGradient(listOf(Color(0xFF47331D), Color(0xFF8C6226)))
-                )
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "VIP",
-                    color = colors.onGradient.copy(alpha = 0.90f),
-                    style = MaterialTheme.typography.labelLarge
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (vipLevel > 0) "VIP $vipLevel" else appStr("Not obtained", "प्राप्त नहीं"),
-                    color = colors.onGradient,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(modifier = Modifier.width(6.dp))
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (hasBannerIcon) {
                 DynamicAppIcon(
                     slotKey = "profile_vip",
                     aliases = listOf("vip"),
                     fallbackVector = Icons.Rounded.WorkspacePremium,
                     contentDescription = "VIP",
-                    tint = colors.onGradient,
-                    modifier = Modifier.size(19.dp)
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
                 )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xA6000000), Color(0x33000000), Color.Transparent)
+                            )
+                        )
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.horizontalGradient(listOf(Color(0xFF47331D), Color(0xFF8C6226)))
+                        )
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "VIP",
+                        color = colors.onGradient.copy(alpha = 0.94f),
+                        style = MaterialTheme.typography.labelLarge.merge(TextStyle(shadow = cardTextShadow))
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = if (vipLevel > 0) "VIP $vipLevel" else appStr("Not obtained", "प्राप्त नहीं"),
+                        color = colors.onGradient,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(shadow = cardTextShadow)
+                    )
+                }
+                if (!hasBannerIcon) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(colors.onGradient.copy(alpha = 0.18f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.WorkspacePremium,
+                            contentDescription = "VIP",
+                            tint = colors.onGradient,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
             }
         }
     }
