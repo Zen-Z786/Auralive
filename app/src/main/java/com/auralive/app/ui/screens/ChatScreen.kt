@@ -3,9 +3,11 @@ package com.auralive.app.ui.screens
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Mood
 import androidx.compose.material3.Icon
@@ -43,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +89,9 @@ fun ChatScreen(
     partnerBubbleId: String? = thread.equippedBubbleId,
     partnerUidLabel: String = thread.uid,
     partnerVipLevel: Int = 0,
+    isPartnerBlocked: Boolean = false,
+    onUnblockPartner: () -> Unit = {},
+    onReportMessage: (ChatMessage) -> Unit = {},
     onOpenPartnerProfile: () -> Unit = {},
     onBack: () -> Unit,
     onSendMessage: (String) -> Unit
@@ -251,7 +258,12 @@ fun ChatScreen(
                         partnerAvatarUrl = thread.avatarUrl,
                         partnerFrameAsset = partnerFrameAsset,
                         partnerBubbleId = partnerBubbleId,
-                        onOpenPartnerProfile = onOpenPartnerProfile
+                        onOpenPartnerProfile = onOpenPartnerProfile,
+                        onLongPress = {
+                            if (!msg.isFromMe) {
+                                onReportMessage(msg)
+                            }
+                        }
                     )
                 }
             }
@@ -291,83 +303,121 @@ fun ChatScreen(
                 shadowElevation = if (colors.isDark) 0.dp else 6.dp,
                 border = BorderStroke(0.5.dp, colors.cardBorder)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { showEmojiTray = !showEmojiTray },
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mood,
-                            contentDescription = "Emoji",
-                            tint = if (showEmojiTray) colors.accentPink else colors.textSecondary
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            Toast
-                                .makeText(
-                                    context,
-                                    runtimeStr("Photo sharing coming soon", "फोटो शेयरिंग जल्द आ रही है"),
-                                    Toast.LENGTH_SHORT
-                                )
-                                .show()
-                        },
-                        modifier = Modifier.size(38.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Image,
-                            contentDescription = appStr("Photo", "फोटो"),
-                            tint = colors.textSecondary
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = messageText,
-                        onValueChange = { messageText = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = {
-                            Text(
-                                text = appStr("Type a message...", "मैसेज लिखें..."),
-                                color = colors.textMuted
-                            )
-                        },
-                        maxLines = 4,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = { sendCurrentMessage() }),
-                        shape = RoundedCornerShape(22.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = colors.inputBackground,
-                            unfocusedContainerColor = colors.inputBackground,
-                            focusedBorderColor = colors.accentPink,
-                            unfocusedBorderColor = colors.cardBorder,
-                            focusedTextColor = colors.textPrimary,
-                            unfocusedTextColor = colors.textPrimary,
-                            cursorColor = colors.accentOrange
-                        )
-                    )
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Box(
+                if (isPartnerBlocked) {
+                    Row(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(CircleShape)
-                            .background(AuraPrimaryBrush)
-                            .clickable { sendCurrentMessage() },
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send",
-                            tint = colors.onGradient,
-                            modifier = Modifier.size(20.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = colors.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = appStr(
+                                    "You have blocked this user",
+                                    "आपने इस यूज़र को ब्लॉक कर रखा है"
+                                ),
+                                color = colors.textSecondary,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        TextButton(onClick = onUnblockPartner) {
+                            Text(
+                                text = appStr("Unblock", "अनब्लॉक"),
+                                color = colors.accentPink,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = { showEmojiTray = !showEmojiTray },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mood,
+                                contentDescription = "Emoji",
+                                tint = if (showEmojiTray) colors.accentPink else colors.textSecondary
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                Toast
+                                    .makeText(
+                                        context,
+                                        runtimeStr("Photo sharing coming soon", "फोटो शेयरिंग जल्द आ रही है"),
+                                        Toast.LENGTH_SHORT
+                                    )
+                                    .show()
+                            },
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = appStr("Photo", "फोटो"),
+                                tint = colors.textSecondary
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = messageText,
+                            onValueChange = { messageText = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = {
+                                Text(
+                                    text = appStr("Type a message...", "मैसेज लिखें..."),
+                                    color = colors.textMuted
+                                )
+                            },
+                            maxLines = 4,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                            keyboardActions = KeyboardActions(onSend = { sendCurrentMessage() }),
+                            shape = RoundedCornerShape(22.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = colors.inputBackground,
+                                unfocusedContainerColor = colors.inputBackground,
+                                focusedBorderColor = colors.accentPink,
+                                unfocusedBorderColor = colors.cardBorder,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary,
+                                cursorColor = colors.accentOrange
+                            )
                         )
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(AuraPrimaryBrush)
+                                .clickable { sendCurrentMessage() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Send,
+                                contentDescription = "Send",
+                                tint = colors.onGradient,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -375,6 +425,7 @@ fun ChatScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ChatMessageBubble(
     message: ChatMessage,
@@ -385,7 +436,8 @@ private fun ChatMessageBubble(
     partnerAvatarUrl: String,
     partnerFrameAsset: String?,
     partnerBubbleId: String?,
-    onOpenPartnerProfile: () -> Unit
+    onOpenPartnerProfile: () -> Unit,
+    onLongPress: () -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val effectiveBubbleId = if (message.isFromMe) {
@@ -425,7 +477,18 @@ private fun ChatMessageBubble(
 
         Column(
             horizontalAlignment = if (message.isFromMe) Alignment.End else Alignment.Start,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .then(
+                    if (!message.isFromMe) {
+                        Modifier.combinedClickable(
+                            onClick = {},
+                            onLongClick = onLongPress
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
         ) {
             when {
                 hasRemoteBubble -> {

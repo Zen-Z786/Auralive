@@ -448,15 +448,26 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/chats/$(chatId)).data;
     }
 
-    // Direct messages: only the two participants can read/write.
+    function isBlockedPair(uA, uB) {
+      return exists(/databases/$(database)/documents/userBlocks/$(uA + '_' + uB))
+        || exists(/databases/$(database)/documents/userBlocks/$(uB + '_' + uA));
+    }
+
+    // Direct messages: only the two participants can read/write (and blocked users cannot message).
     match /chats/{chatId} {
       allow read: if isSignedIn() && request.auth.uid in resource.data.participants;
       allow create: if isSignedIn()
         && request.auth.uid in request.resource.data.participants
-        && request.resource.data.participants.size() == 2;
+        && request.resource.data.participants.size() == 2
+        && !isBlockedPair(request.resource.data.participants[0], request.resource.data.participants[1]);
       allow update: if isSignedIn()
         && request.auth.uid in resource.data.participants
-        && request.resource.data.participants == resource.data.participants;
+        && request.resource.data.participants == resource.data.participants
+        && (
+          !('lastSenderUid' in request.resource.data)
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['unread'])
+          || !isBlockedPair(request.resource.data.participants[0], request.resource.data.participants[1])
+        );
       allow delete: if false;
 
       match /messages/{msgId} {

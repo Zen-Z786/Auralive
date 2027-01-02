@@ -47,7 +47,9 @@ data class RoomChatMessage(
     val giftSuffixText: String? = null,
     val bubbleId: String? = null,
     val vipLevel: Int = 0,
-    val wealthLevel: Int = 0
+    val wealthLevel: Int = 0,
+    val senderUserId: String = "",
+    val senderUid: String = ""
 )
 
 data class RoomEntryEvent(

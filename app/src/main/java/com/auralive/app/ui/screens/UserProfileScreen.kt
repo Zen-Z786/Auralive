@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
@@ -136,7 +137,8 @@ fun UserProfileScreen(
     onMessageClick: () -> Unit,
     onChangeCoverPhoto: () -> Unit = {},
     onOpenFamily: (String?) -> Unit = {},
-    onOpenGifterProfile: (String) -> Unit = {}
+    onOpenGifterProfile: (String) -> Unit = {},
+    onReportUserClick: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -466,6 +468,35 @@ fun UserProfileScreen(
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
                                         text = if (isUploadingCover) "Uploading..." else appStr("Set Wall", "वॉल सेट करें"),
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        if (!isMe) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onReportUserClick),
+                                shape = RoundedCornerShape(50),
+                                color = Color.Black.copy(alpha = 0.56f),
+                                border = BorderStroke(0.9.dp, Color(0xFFF87171).copy(alpha = 0.7f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Flag,
+                                        contentDescription = "Report",
+                                        tint = Color(0xFFF87171),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = appStr("Report", "रिपोर्ट"),
                                         color = Color.White,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold

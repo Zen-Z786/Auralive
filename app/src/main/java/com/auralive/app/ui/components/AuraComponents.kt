@@ -14,6 +14,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -38,19 +40,28 @@ import com.auralive.app.data.R2LevelAsset
 import com.auralive.app.data.R2VipAsset
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -1658,4 +1669,238 @@ fun FamilyNameplateBadge(
             }
         }
     }
+}
+
+data class AuraReportReasonOption(
+    val label: String,
+    val baseAdminType: String
+)
+
+val AURA_REPORT_REASONS: List<AuraReportReasonOption> = listOf(
+    AuraReportReasonOption("Gaali / Bura Bartav", "chat_abuse"),
+    AuraReportReasonOption("Galat Photo", "user_report"),
+    AuraReportReasonOption("Dhokha / Fraud", "fake_fraud"),
+    AuraReportReasonOption("Spam / Prachar", "other"),
+    AuraReportReasonOption("Bachcha Lagta Hai", "user_report"),
+    AuraReportReasonOption("Dusra Karan", "other")
+)
+
+fun resolveAdminReportType(
+    reasonOption: AuraReportReasonOption,
+    isRoomReport: Boolean,
+    isChatReport: Boolean
+): String {
+    return when {
+        reasonOption.baseAdminType == "fake_fraud" -> "fake_fraud"
+        isRoomReport -> "room_report"
+        isChatReport && reasonOption.label == "Spam / Prachar" -> "chat_abuse"
+        else -> reasonOption.baseAdminType
+    }
+}
+
+@Composable
+fun AuraReportDialog(
+    targetTitle: String,
+    isRoomReport: Boolean = false,
+    isChatReport: Boolean = false,
+    messagePreview: String? = null,
+    canBlockUser: Boolean = true,
+    isSubmitting: Boolean = false,
+    onDismiss: () -> Unit,
+    onSubmit: (reason: String, detail: String, adminType: String, alsoBlockUser: Boolean) -> Unit
+) {
+    val colors = AuraTheme.colors
+    var selectedReason by remember { mutableStateOf(AURA_REPORT_REASONS.first()) }
+    var detailText by remember { mutableStateOf("") }
+    var alsoBlock by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSubmitting) onDismiss() },
+        containerColor = colors.surface,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Flag,
+                    contentDescription = null,
+                    tint = colors.error,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = targetTitle,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!messagePreview.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.statContainerBackground,
+                        border = BorderStroke(0.6.dp, colors.cardBorder)
+                    ) {
+                        Text(
+                            text = "\"${messagePreview.trim()}\"",
+                            color = colors.textPrimary,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                }
+
+                Text(
+                    text = "Karan chunen:",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                AURA_REPORT_REASONS.forEach { option ->
+                    val isSelected = selectedReason.label == option.label
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) colors.accentPink.copy(alpha = 0.14f)
+                                else colors.statContainerBackground
+                            )
+                            .clickable(enabled = !isSubmitting) { selectedReason = option }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = { if (!isSubmitting) selectedReason = option },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = colors.accentPink,
+                                unselectedColor = colors.textSecondary
+                            )
+                        )
+                        Text(
+                            text = option.label,
+                            color = colors.textPrimary,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                OutlinedTextField(
+                    value = detailText,
+                    onValueChange = { if (it.length <= 300) detailText = it },
+                    enabled = !isSubmitting,
+                    label = { Text("Apni baat likhein (optional)") },
+                    placeholder = { Text("Khali chhod sakte hain...") },
+                    minLines = 2,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = colors.accentPink,
+                        unfocusedBorderColor = colors.cardBorder,
+                        focusedTextColor = colors.textPrimary,
+                        unfocusedTextColor = colors.textPrimary
+                    )
+                )
+
+                if (canBlockUser) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isSubmitting) { alsoBlock = !alsoBlock },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (alsoBlock) colors.error.copy(alpha = 0.12f) else colors.statContainerBackground,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (alsoBlock) colors.error.copy(alpha = 0.45f) else colors.cardBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = alsoBlock,
+                                onCheckedChange = { if (!isSubmitting) alsoBlock = it },
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = colors.error,
+                                    uncheckedColor = colors.textSecondary
+                                )
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.Block,
+                                contentDescription = null,
+                                tint = if (alsoBlock) colors.error else colors.textSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Is user ko Block bhi karo",
+                                color = colors.textPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = {
+                    val adminType = resolveAdminReportType(
+                        reasonOption = selectedReason,
+                        isRoomReport = isRoomReport,
+                        isChatReport = isChatReport
+                    )
+                    onSubmit(selectedReason.label, detailText.trim(), adminType, alsoBlock && canBlockUser)
+                }
+            ) {
+                if (isSubmitting) {
+                    CircularProgressIndicator(
+                        color = colors.error,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
+                Text(
+                    text = if (isSubmitting) "Bhej rahe hain..." else "Report Bhejo",
+                    color = colors.error,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                enabled = !isSubmitting,
+                onClick = onDismiss
+            ) {
+                Text("Cancel", color = colors.textSecondary)
+            }
+        }
+    )
 }

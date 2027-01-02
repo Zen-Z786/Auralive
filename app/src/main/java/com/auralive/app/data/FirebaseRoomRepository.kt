@@ -38,6 +38,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
@@ -160,6 +161,26 @@ data class UserProfileWallData(
     val cpPoints: Long = 0L,
     val receivedGifts: Map<String, Int> = emptyMap(),
     val topGifters: List<TopGifterEntry> = emptyList()
+)
+
+enum class ReportSubmitStatus {
+    SUCCESS,
+    DAILY_LIMIT_REACHED,
+    FAILED
+}
+
+data class ReportSubmitOutcome(
+    val status: ReportSubmitStatus,
+    val message: String,
+    val blockedUser: GlobalBlockedUser? = null
+)
+
+data class GlobalBlockedUser(
+    val authUid: String,
+    val uid: String = "",
+    val name: String = "User",
+    val avatarUrl: String = "",
+    val blockedAtMs: Long = 0L
 )
 
 data class FirebaseUserRankRecord(
@@ -1961,21 +1982,141 @@ object FirebaseRoomRepository {
         }
     }
 
-    // ---- Global user blocks (used by direct messages) ----
+    // ---- Global user blocks (used by direct messages, report-and-block, and room ordering) ----
 
-    suspend fun setUserBlockedRemote(context: Context, targetUid: String, blocked: Boolean) {
-        val fs = getFirestore(context) ?: return
+    /** Resolves an authUid or numeric UID (or "uid_1001" / "owner_...") into (authUid, numericUid, name, photo). */
+    suspend fun resolveUserIdentity(
+        context: Context,
+        rawIdOrUid: String
+    ): GlobalBlockedUser? {
+        val fs = getFirestore(context) ?: return null
+        val clean = rawIdOrUid.trim()
+            .removePrefix("uid_")
+            .removePrefix("owner_")
+            .trim()
+        if (clean.isBlank()) return null
+        return try {
+            val directDoc = fs.collection(COL_USERS).document(clean).get().await()
+            val userSnap = if (directDoc.exists()) {
+                directDoc
+            } else {
+                val numeric = clean.toLongOrNull()
+                if (numeric != null) {
+                    fs.collection(COL_USERS).whereEqualTo("uid", numeric).limit(1).get().await().documents.firstOrNull()
+                        ?: fs.collection(COL_USERS).whereEqualTo("uid", clean).limit(1).get().await().documents.firstOrNull()
+                } else {
+                    null
+                }
+            }
+            if (userSnap != null && userSnap.exists()) {
+                GlobalBlockedUser(
+                    authUid = userSnap.id,
+                    uid = userSnap.getLong("uid")?.toString() ?: userSnap.getString("uid").orEmpty(),
+                    name = userSnap.getString("name").orEmpty().ifBlank { "User" },
+                    avatarUrl = userSnap.getString("photo").orEmpty()
+                )
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun setUserBlockedRemote(
+        context: Context,
+        targetUid: String,
+        blocked: Boolean,
+        targetNumericUid: String = "",
+        targetName: String = "",
+        targetAvatarUrl: String = ""
+    ): GlobalBlockedUser? {
+        val fs = getFirestore(context) ?: return null
         val myUid = currentAuthUid()
-        if (myUid.isBlank() || targetUid.isBlank() || targetUid == myUid) return
-        val ref = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(myUid)}_${sanitizeKey(targetUid)}")
-        runCatching {
+        val cleanInput = targetUid.trim()
+            .removePrefix("uid_")
+            .removePrefix("owner_")
+            .trim()
+        if (myUid.isBlank() || cleanInput.isBlank() || cleanInput == myUid) return null
+
+        val resolved = resolveUserIdentity(context, cleanInput)
+        val resolvedAuthUid = resolved?.authUid?.takeIf { it.isNotBlank() } ?: cleanInput
+        if (resolvedAuthUid == myUid) return null
+        val resolvedNumUid = targetNumericUid.trim().ifBlank { resolved?.uid.orEmpty() }
+            .ifBlank { if (cleanInput.all { it.isDigit() }) cleanInput else "" }
+        val resolvedName = targetName.trim().ifBlank { resolved?.name.orEmpty() }.ifBlank { "User" }
+        val resolvedPhoto = targetAvatarUrl.trim().ifBlank { resolved?.avatarUrl.orEmpty() }
+        val nowMs = System.currentTimeMillis()
+        val ref = fs.collection(COL_USER_BLOCKS).document("${sanitizeKey(myUid)}_${sanitizeKey(resolvedAuthUid)}")
+        return try {
             if (blocked) {
                 logWrite("setUserBlockedRemote.block", ref.path)
-                ref.set(mapOf("blockerUid" to myUid, "blockedUid" to targetUid, "createdAt" to System.currentTimeMillis())).await()
+                ref.set(
+                    mapOf(
+                        "blockerUid" to myUid,
+                        "blockedUid" to resolvedAuthUid,
+                        "blockedNumericUid" to resolvedNumUid,
+                        "blockedName" to resolvedName,
+                        "blockedPhoto" to resolvedPhoto,
+                        "createdAt" to nowMs
+                    )
+                ).await()
+                GlobalBlockedUser(
+                    authUid = resolvedAuthUid,
+                    uid = resolvedNumUid,
+                    name = resolvedName,
+                    avatarUrl = resolvedPhoto,
+                    blockedAtMs = nowMs
+                )
             } else {
                 logWrite("setUserBlockedRemote.unblock", ref.path)
                 ref.delete().await()
+                GlobalBlockedUser(
+                    authUid = resolvedAuthUid,
+                    uid = resolvedNumUid,
+                    name = resolvedName,
+                    avatarUrl = resolvedPhoto,
+                    blockedAtMs = nowMs
+                )
             }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun fetchMyBlockedUsers(context: Context): List<GlobalBlockedUser> {
+        val fs = getFirestore(context) ?: return emptyList()
+        val myUid = currentAuthUid()
+        if (myUid.isBlank()) return emptyList()
+        return try {
+            val snap = fs.collection(COL_USER_BLOCKS)
+                .whereEqualTo("blockerUid", myUid)
+                .get()
+                .await()
+            snap.documents.mapNotNull { doc ->
+                val targetAuth = doc.getString("blockedUid").orEmpty().trim()
+                if (targetAuth.isBlank()) return@mapNotNull null
+                var numUid = doc.getString("blockedNumericUid").orEmpty().trim()
+                var name = doc.getString("blockedName").orEmpty().trim()
+                var photo = doc.getString("blockedPhoto").orEmpty().trim()
+                if (name.isBlank() || numUid.isBlank()) {
+                    val resolved = resolveUserIdentity(context, targetAuth)
+                    if (resolved != null) {
+                        if (numUid.isBlank()) numUid = resolved.uid
+                        if (name.isBlank()) name = resolved.name
+                        if (photo.isBlank()) photo = resolved.avatarUrl
+                    }
+                }
+                GlobalBlockedUser(
+                    authUid = targetAuth,
+                    uid = numUid,
+                    name = name.ifBlank { "User" },
+                    avatarUrl = photo,
+                    blockedAtMs = doc.getLong("createdAt") ?: 0L
+                )
+            }.sortedByDescending { it.blockedAtMs }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 
@@ -4317,43 +4458,152 @@ object FirebaseRoomRepository {
     suspend fun submitAdminReport(
         context: Context,
         reportedUid: String,
+        reportedAuthUid: String = "",
         reportedName: String,
         reportedPhotoUrl: String,
         reporterUid: String,
-        reporterName: String,
         type: String,
         reason: String,
+        detail: String = "",
         proofUrl: String = "",
-        roomUid: String = "",
-        roomName: String = ""
-    ): Result<Unit> {
-        val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        roomId: String = "",
+        roomName: String = "",
+        alsoBlockUser: Boolean = false
+    ): ReportSubmitOutcome {
+        val fs = getFirestore(context) ?: return ReportSubmitOutcome(
+            status = ReportSubmitStatus.FAILED,
+            message = "Report nahi gayi, dobara try karo"
+        )
         val authUid = currentAuthUid()
-        if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
-        val nowMs = System.currentTimeMillis()
-        val createdAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+        if (authUid.isBlank()) {
+            return ReportSubmitOutcome(
+                status = ReportSubmitStatus.FAILED,
+                message = "Report nahi gayi, dobara try karo"
+            )
+        }
+
+        val cleanReason = reason.trim()
+        val cleanDetail = detail.trim()
+        val cleanRoomId = roomId.trim()
+        val cleanReporterUid = reporterUid.trim().ifBlank { authUid }
+
         return try {
-            val payload = mapOf(
-                "reportedUid" to reportedUid,
-                "reportedName" to reportedName.trim().ifBlank { "User" },
-                "reportedPhotoUrl" to reportedPhotoUrl.trim(),
-                "reporterUid" to reporterUid,
-                "reporterName" to reporterName.trim().ifBlank { "User" },
-                "reporterAuthUid" to authUid,
-                "type" to type,
-                "reason" to reason.trim(),
-                "proofUrl" to proofUrl.trim(),
-                "roomUid" to roomUid.trim(),
-                "roomName" to roomName.trim(),
+            val lookupCandidate = reportedAuthUid.trim()
+                .ifBlank { reportedUid.trim() }
+                .removePrefix("uid_")
+                .removePrefix("owner_")
+                .trim()
+            val resolvedIdentity = if (lookupCandidate.isNotBlank()) {
+                resolveUserIdentity(context, lookupCandidate)
+            } else {
+                null
+            }
+            val finalReportedAuthUid = resolvedIdentity?.authUid?.takeIf { it.isNotBlank() }
+                ?: reportedAuthUid.trim()
+                    .removePrefix("owner_")
+                    .takeIf { it.isNotBlank() && !it.startsWith("uid_") }
+                    .orEmpty()
+            val finalReportedUid = resolvedIdentity?.uid?.takeIf { it.isNotBlank() }
+                ?: reportedUid.trim().removePrefix("uid_").removePrefix("owner_").ifBlank { finalReportedAuthUid }
+            val finalReportedName = reportedName.trim()
+                .ifBlank { resolvedIdentity?.name.orEmpty() }
+                .ifBlank { "User" }
+            val finalReportedPhoto = reportedPhotoUrl.trim()
+                .ifBlank { resolvedIdentity?.avatarUrl.orEmpty() }
+
+            if (finalReportedUid.isBlank() ||
+                (finalReportedAuthUid.isNotBlank() && finalReportedAuthUid == authUid) ||
+                (finalReportedUid == cleanReporterUid)
+            ) {
+                return ReportSubmitOutcome(
+                    status = ReportSubmitStatus.FAILED,
+                    message = "Report nahi gayi, dobara try karo"
+                )
+            }
+
+            // Enforce per-day 3-report limit from this reporter against the same reportedUid.
+            val nowMs = System.currentTimeMillis()
+            val cal = Calendar.getInstance().apply {
+                timeInMillis = nowMs
+                set(Calendar.HOUR_OF_DAY, 0)
+                set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+            }
+            val startOfTodayMs = cal.timeInMillis
+            val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMs))
+
+            val myPastReports = fs.collection(COL_REPORTS)
+                .whereEqualTo("reporterAuthUid", authUid)
+                .get()
+                .await()
+
+            val todayCountForTarget = myPastReports.documents.count { doc ->
+                val sameTarget = doc.getString("reportedUid") == finalReportedUid ||
+                    (finalReportedAuthUid.isNotBlank() && doc.getString("reportedAuthUid") == finalReportedAuthUid)
+                if (!sameTarget) {
+                    false
+                } else {
+                    val docDay = doc.getString("dayKey").orEmpty()
+                    val docMs = doc.getLong("createdAtMs") ?: 0L
+                    (docDay.isNotBlank() && docDay == todayKey) || docMs >= startOfTodayMs
+                }
+            }
+
+            val blockedEntry = if (alsoBlockUser) {
+                setUserBlockedRemote(
+                    context = context,
+                    targetUid = finalReportedAuthUid.ifBlank { finalReportedUid },
+                    blocked = true,
+                    targetNumericUid = finalReportedUid,
+                    targetName = finalReportedName,
+                    targetAvatarUrl = finalReportedPhoto
+                )
+            } else {
+                null
+            }
+
+            if (todayCountForTarget >= 3) {
+                return ReportSubmitOutcome(
+                    status = ReportSubmitStatus.DAILY_LIMIT_REACHED,
+                    message = "Aap is user ki report pehle hi bhej chuke hain",
+                    blockedUser = blockedEntry
+                )
+            }
+
+            val createdAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+            val payload = hashMapOf<String, Any>(
+                "reporterUid" to cleanReporterUid,
+                "reportedUid" to finalReportedUid,
+                "roomId" to cleanRoomId,
+                "reason" to cleanReason,
+                "detail" to cleanDetail,
                 "status" to "pending",
+                "createdAt" to createdAt,
+                // Internal metadata for Firestore rules & admin filters (never shown to reported user)
                 "createdAtMs" to nowMs,
-                "createdAt" to createdAt
+                "dayKey" to todayKey,
+                "reporterAuthUid" to authUid,
+                "reportedAuthUid" to finalReportedAuthUid,
+                "reportedName" to finalReportedName,
+                "reportedPhotoUrl" to finalReportedPhoto,
+                "type" to type,
+                "proofUrl" to proofUrl.trim(),
+                "roomUid" to cleanRoomId,
+                "roomName" to roomName.trim()
             )
             logWrite("submitAdminReport", COL_REPORTS)
             fs.collection(COL_REPORTS).add(payload).await()
-            Result.success(Unit)
-        } catch (e: Exception) {
-            Result.failure(e)
+            ReportSubmitOutcome(
+                status = ReportSubmitStatus.SUCCESS,
+                message = "Report bhej di gayi hai, hum dekhenge",
+                blockedUser = blockedEntry
+            )
+        } catch (_: Exception) {
+            ReportSubmitOutcome(
+                status = ReportSubmitStatus.FAILED,
+                message = "Report nahi gayi, dobara try karo"
+            )
         }
     }
 

@@ -79,7 +79,7 @@ fun ParticipantActionSheet(
     onToggleAdmin: () -> Unit,
     onKickOut: () -> Unit,
     onBlockUser: () -> Unit,
-    onReportUser: (type: String, reason: String) -> Unit = { _, _ -> }
+    onReportUser: (reason: String, detail: String, type: String, alsoBlock: Boolean) -> Unit = { _, _, _, _ -> }
 ) {
     val colors = AuraTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -93,8 +93,6 @@ fun ParticipantActionSheet(
 
     var confirmAction by remember { mutableStateOf<String?>(null) }
     var showReportDialog by remember { mutableStateOf(false) }
-    var reportType by remember { mutableStateOf("user_report") }
-    var reportReason by remember { mutableStateOf("") }
 
     val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val catalogRev = ProfileStoreData.catalogRevision
@@ -537,76 +535,16 @@ fun ParticipantActionSheet(
     }
 
     if (showReportDialog) {
-        val types = listOf(
-            "user_report" to appStr("User", "यूज़र"),
-            "chat_abuse" to appStr("Abuse", "गाली/दुर्व्यवहार"),
-            "fake_fraud" to appStr("Fraud", "धोखाधड़ी"),
-            "other" to appStr("Other", "अन्य")
-        )
-        AlertDialog(
-            onDismissRequest = { showReportDialog = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            title = {
-                Text(
-                    text = appStr("Report ${participant.name}", "${participant.name} की रिपोर्ट करें"),
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        types.take(2).forEach { (key, label) ->
-                            FilterChip(
-                                selected = reportType == key,
-                                onClick = { reportType = key },
-                                label = { Text(label, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        types.drop(2).forEach { (key, label) ->
-                            FilterChip(
-                                selected = reportType == key,
-                                onClick = { reportType = key },
-                                label = { Text(label, fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = reportReason,
-                        onValueChange = { reportReason = it },
-                        label = { Text(appStr("Reason / Details", "कारण लिखें")) },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val cleanReason = reportReason.trim().ifBlank { "Reported from room" }
-                        showReportDialog = false
-                        reportReason = ""
-                        onReportUser(reportType, cleanReason)
-                        onDismiss()
-                    }
-                ) {
-                    Text(appStr("Submit Report", "रिपोर्ट भेजें"), color = colors.error, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReportDialog = false }) {
-                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
-                }
+        AuraReportDialog(
+            targetTitle = appStr("Report ${participant.name}", "${participant.name} की रिपोर्ट करें"),
+            isRoomReport = false,
+            isChatReport = false,
+            canBlockUser = !isSelf,
+            onDismiss = { showReportDialog = false },
+            onSubmit = { reason, detail, adminType, alsoBlock ->
+                showReportDialog = false
+                onReportUser(reason, detail, adminType, alsoBlock)
+                onDismiss()
             }
         )
     }

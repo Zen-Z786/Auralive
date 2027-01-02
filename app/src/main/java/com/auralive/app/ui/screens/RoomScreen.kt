@@ -37,6 +37,7 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,6 +152,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -160,6 +162,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -183,6 +186,7 @@ import com.auralive.app.audio.LocalSong
 import com.auralive.app.data.CloudflareR2Uploader
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.ProfileStoreData
+import com.auralive.app.ui.components.AuraReportDialog
 import com.auralive.app.data.RoomEmoji
 import com.auralive.app.data.RoomEmojiCatalog
 import com.auralive.app.data.RoomGift
@@ -309,7 +313,8 @@ fun RoomScreen(
     comboResetToken: Long = 0L,
     onComboTap: () -> Unit = {},
     onComboExpired: () -> Unit = {},
-    onReportRoom: (type: String, reason: String) -> Unit = { _, _ -> }
+    onReportRoom: (reason: String, detail: String, type: String, alsoBlock: Boolean) -> Unit = { _, _, _, _ -> },
+    onReportChatMessage: (RoomChatMessage) -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -337,8 +342,6 @@ fun RoomScreen(
     var showMinimizeConfirm by remember { mutableStateOf(false) }
     var showExitConfirm by remember { mutableStateOf(false) }
     var showReportRoomDialog by remember { mutableStateOf(false) }
-    var reportRoomType by remember { mutableStateOf("room_report") }
-    var reportRoomReason by remember { mutableStateOf("") }
     var rootOriginInRoot by remember { mutableStateOf(Offset.Zero) }
     var rootSizePx by remember { mutableStateOf(Size.Zero) }
     var giftButtonCenterInRoot by remember { mutableStateOf<Offset?>(null) }
@@ -938,7 +941,8 @@ fun RoomScreen(
                             RoomChatRow(
                                 message = msg,
                                 participants = mentionLookup,
-                                onOpenMentionedUser = onOpenMemberProfile
+                                onOpenMentionedUser = onOpenMemberProfile,
+                                onLongPressReport = onReportChatMessage
                             )
                         }
                     }
@@ -1554,69 +1558,15 @@ fun RoomScreen(
     }
 
     if (showReportRoomDialog) {
-        val types = listOf(
-            "room_report" to appStr("Room Report", "रूम रिपोर्ट"),
-            "chat_abuse" to appStr("Chat Abuse", "चैट दुर्व्यवहार"),
-            "fake_fraud" to appStr("Fake / Fraud", "नकली / धोखाधड़ी"),
-            "other" to appStr("Other", "अन्य")
-        )
-        AlertDialog(
-            onDismissRequest = { showReportRoomDialog = false },
-            containerColor = colors.surface,
-            titleContentColor = colors.textPrimary,
-            textContentColor = colors.textSecondary,
-            title = {
-                Text(appStr("Report Room", "रूम की रिपोर्ट करें"), fontWeight = FontWeight.Bold)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    types.forEach { (key, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (reportRoomType == key) colors.accentPink.copy(alpha = 0.16f)
-                                    else colors.statContainerBackground
-                                )
-                                .clickable { reportRoomType = key }
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = reportRoomType == key,
-                                onClick = { reportRoomType = key }
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(label, color = colors.textPrimary, fontWeight = FontWeight.Medium)
-                        }
-                    }
-                    OutlinedTextField(
-                        value = reportRoomReason,
-                        onValueChange = { reportRoomReason = it },
-                        label = { Text(appStr("Reason / Details", "कारण लिखें")) },
-                        minLines = 2,
-                        maxLines = 4,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val cleanReason = reportRoomReason.trim().ifBlank { "Reported by room participant" }
-                        showReportRoomDialog = false
-                        reportRoomReason = ""
-                        onReportRoom(reportRoomType, cleanReason)
-                    }
-                ) {
-                    Text(appStr("Submit", "भेजें"), color = colors.error, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showReportRoomDialog = false }) {
-                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
-                }
+        AuraReportDialog(
+            targetTitle = appStr("Report Room", "रूम की रिपोर्ट करें"),
+            isRoomReport = true,
+            isChatReport = false,
+            canBlockUser = myRole != RoomRole.OWNER,
+            onDismiss = { showReportRoomDialog = false },
+            onSubmit = { reason, detail, adminType, alsoBlock ->
+                showReportRoomDialog = false
+                onReportRoom(reason, detail, adminType, alsoBlock)
             }
         )
     }
@@ -2936,7 +2886,8 @@ private fun RoomGridMenuButton(
 private fun RoomChatRow(
     message: RoomChatMessage,
     participants: List<RoomParticipant>,
-    onOpenMentionedUser: (RoomParticipant) -> Unit
+    onOpenMentionedUser: (RoomParticipant) -> Unit,
+    onLongPressReport: (RoomChatMessage) -> Unit = {}
 ) {
     val bubbleItem = remember(message.bubbleId, ProfileStoreData.catalogRevision) {
         ProfileStoreData.shopItemById(message.bubbleId)
@@ -3033,12 +2984,31 @@ private fun RoomChatRow(
                 append(message.text.substring(cursor))
             }
         }
+        var chatTextLayoutResult by remember(message.id) { mutableStateOf<TextLayoutResult?>(null) }
         val chatTextBlock: @Composable (Modifier) -> Unit = { boxMod ->
             Box(
-                modifier = boxMod,
+                modifier = boxMod.pointerInput(message.id, message.isFromMe, message.text) {
+                    detectTapGestures(
+                        onTap = { tapPos ->
+                            val layout = chatTextLayoutResult ?: return@detectTapGestures
+                            val offset = layout.getOffsetForPosition(tapPos)
+                            annotatedMessage.getStringAnnotations("MENTION", offset, offset)
+                                .firstOrNull()?.let { annotation ->
+                                    participants.firstOrNull {
+                                        it.username.equals(annotation.item, ignoreCase = true)
+                                    }?.let(onOpenMentionedUser)
+                                }
+                        },
+                        onLongPress = {
+                            if (!message.isFromMe && !message.isSystem) {
+                                onLongPressReport(message)
+                            }
+                        }
+                    )
+                },
                 contentAlignment = Alignment.CenterStart
             ) {
-                ClickableText(
+                Text(
                     text = annotatedMessage,
                     style = TextStyle(
                         color = Color.White,
@@ -3046,14 +3016,7 @@ private fun RoomChatRow(
                         fontWeight = MaterialTheme.typography.bodyMedium.fontWeight,
                         lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
                     ),
-                    onClick = { offset ->
-                        annotatedMessage.getStringAnnotations("MENTION", offset, offset)
-                            .firstOrNull()?.let { annotation ->
-                                participants.firstOrNull {
-                                    it.username.equals(annotation.item, ignoreCase = true)
-                                }?.let(onOpenMentionedUser)
-                            }
-                    }
+                    onTextLayout = { chatTextLayoutResult = it }
                 )
             }
         }

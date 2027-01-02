@@ -218,6 +218,12 @@ class UserPreferences(private val context: Context) {
         val IS_BANNED = booleanPreferencesKey("user_is_banned")
         val ACCOUNT_PROFILE_CACHE_JSON = stringPreferencesKey("account_profile_cache_json")
         val PENDING_GIFT_SETTLEMENTS_JSON = stringPreferencesKey("pending_gift_settlements_json")
+        val BLOCKED_USERS_JSON = stringPreferencesKey("blocked_users_json")
+    }
+
+    val blockedUsersFlow: Flow<List<GlobalBlockedUser>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.BLOCKED_USERS_JSON] ?: return@map emptyList()
+        decodeGlobalBlockedUsers(raw)
     }
 
     val ownedShopMetaFlow: Flow<Map<String, OwnedShopItemMeta>> = context.auraDataStore.data.map { prefs ->
@@ -1683,6 +1689,77 @@ class UserPreferences(private val context: Context) {
             prefs.remove(Keys.COUNTRY)
             prefs.remove(Keys.COINS)
             prefs.remove(Keys.IS_BANNED)
+            prefs.remove(Keys.BLOCKED_USERS_JSON)
+        }
+    }
+
+    suspend fun addBlockedUser(entry: GlobalBlockedUser) {
+        if (entry.authUid.isBlank() && entry.uid.isBlank()) return
+        context.auraDataStore.edit { prefs ->
+            val current = decodeGlobalBlockedUsers(prefs[Keys.BLOCKED_USERS_JSON] ?: "[]")
+                .filterNot {
+                    (entry.authUid.isNotBlank() && it.authUid == entry.authUid) ||
+                        (entry.uid.isNotBlank() && it.uid == entry.uid)
+                }
+            prefs[Keys.BLOCKED_USERS_JSON] = encodeGlobalBlockedUsers(listOf(entry) + current)
+        }
+    }
+
+    suspend fun removeBlockedUser(authUidOrUid: String) {
+        val clean = authUidOrUid.trim()
+        if (clean.isBlank()) return
+        context.auraDataStore.edit { prefs ->
+            val current = decodeGlobalBlockedUsers(prefs[Keys.BLOCKED_USERS_JSON] ?: "[]")
+                .filterNot { it.authUid == clean || it.uid == clean }
+            prefs[Keys.BLOCKED_USERS_JSON] = encodeGlobalBlockedUsers(current)
+        }
+    }
+
+    suspend fun replaceBlockedUsers(entries: List<GlobalBlockedUser>) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.BLOCKED_USERS_JSON] = encodeGlobalBlockedUsers(entries.distinctBy { it.authUid.ifBlank { it.uid } })
+        }
+    }
+
+    private fun encodeGlobalBlockedUsers(entries: List<GlobalBlockedUser>): String {
+        val arr = JSONArray()
+        entries.forEach { e ->
+            arr.put(
+                JSONObject().apply {
+                    put("authUid", e.authUid)
+                    put("uid", e.uid)
+                    put("name", e.name)
+                    put("avatarUrl", e.avatarUrl)
+                    put("blockedAtMs", e.blockedAtMs)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeGlobalBlockedUsers(json: String): List<GlobalBlockedUser> {
+        return try {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val auth = o.optString("authUid", "").trim()
+                    val uid = o.optString("uid", "").trim()
+                    if (auth.isNotBlank() || uid.isNotBlank()) {
+                        add(
+                            GlobalBlockedUser(
+                                authUid = auth,
+                                uid = uid,
+                                name = o.optString("name", "User").ifBlank { "User" },
+                                avatarUrl = o.optString("avatarUrl", ""),
+                                blockedAtMs = o.optLong("blockedAtMs", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

@@ -104,6 +104,7 @@ import com.auralive.app.data.FirebaseFamilyRankRecord
 import com.auralive.app.data.FirebaseRoomRepository
 import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.GiftMediaType
+import com.auralive.app.data.GlobalBlockedUser
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
 import com.auralive.app.data.RoomCatalog
@@ -128,6 +129,7 @@ import com.auralive.app.service.RoomFloatingService
 import com.auralive.app.ui.components.ActiveLaunchGift
 import com.auralive.app.ui.components.ActiveStageGift
 import com.auralive.app.ui.components.AuraInputField
+import com.auralive.app.ui.components.AuraReportDialog
 import com.auralive.app.ui.components.CreateRoomSheet
 import com.auralive.app.ui.components.FlyGiftBurst
 import com.auralive.app.ui.components.GradientRingAvatar
@@ -194,6 +196,20 @@ private data class PendingFlyWave(
     val senderSeatNumber: Int? = null,
     val isRemoteSender: Boolean = false,
     val recipientTargets: List<Pair<String, String>> = emptyList()
+)
+
+private data class PendingReportTarget(
+    val title: String,
+    val reportedUid: String,
+    val reportedAuthUid: String = "",
+    val reportedName: String,
+    val reportedPhotoUrl: String = "",
+    val roomId: String = "",
+    val roomName: String = "",
+    val isRoomReport: Boolean = false,
+    val isChatReport: Boolean = false,
+    val messagePreview: String? = null,
+    val canBlockUser: Boolean = true
 )
 
 sealed class Screen(val route: String) {
@@ -479,6 +495,15 @@ fun AuraNavGraph(
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(savedRooms) }
     val ownedShopMeta by userPreferences.ownedShopMetaFlow.collectAsState(initial = emptyMap())
+    val globalBlockedUsers by userPreferences.blockedUsersFlow.collectAsState(initial = emptyList())
+    val blockedAuthUids = remember(globalBlockedUsers) {
+        globalBlockedUsers.mapNotNull { it.authUid.trim().takeIf(String::isNotBlank) }.toSet()
+    }
+    val blockedNumericUids = remember(globalBlockedUsers) {
+        globalBlockedUsers.mapNotNull { it.uid.trim().takeIf(String::isNotBlank) }.toSet()
+    }
+    var pendingReportTarget by remember { mutableStateOf<PendingReportTarget?>(null) }
+    var isSubmittingReport by remember { mutableStateOf(false) }
     var adminBanners by remember { mutableStateOf<List<BannerItem>>(emptyList()) }
     var adminNotices by remember { mutableStateOf<List<AdminNoticeRecord>>(emptyList()) }
     var activePopupNotice by remember { mutableStateOf<AdminNoticeRecord?>(null) }
@@ -1132,6 +1157,14 @@ fun AuraNavGraph(
         }
     }
     var remoteChatThreads by remember { mutableStateOf<List<ChatThread>>(emptyList()) }
+    LaunchedEffect(myAuthUid) {
+        if (myAuthUid.isNotBlank()) {
+            val remoteBlocked = FirebaseRoomRepository.fetchMyBlockedUsers(context)
+            if (remoteBlocked.isNotEmpty()) {
+                userPreferences.replaceBlockedUsers(remoteBlocked)
+            }
+        }
+    }
     DisposableEffect(myAuthUid) {
         val registration = FirebaseRoomRepository.observeMyDirectChatThreads(
             context = context,
@@ -1139,7 +1172,7 @@ fun AuraNavGraph(
         ) { threads -> remoteChatThreads = threads }
         onDispose { registration?.remove() }
     }
-    val allChatThreads = remember(chatThreads, remoteChatThreads) {
+    val allChatThreads = remember(chatThreads, remoteChatThreads, blockedAuthUids, blockedNumericUids) {
         val localByUser = chatThreads.associateBy { it.userId }
         val mergedRemote = remoteChatThreads.map { r ->
             val l = localByUser[r.userId]
@@ -1154,7 +1187,11 @@ fun AuraNavGraph(
                 r
             }
         }
-        (mergedRemote + chatThreads).distinctBy { it.userId }
+        (mergedRemote + chatThreads)
+            .distinctBy { it.userId }
+            .filterNot { t ->
+                t.userId in blockedAuthUids || (t.uid.isNotBlank() && t.uid in blockedNumericUids)
+            }
     }
 
     val latestChatThreads by rememberUpdatedState(allChatThreads)
@@ -2223,6 +2260,62 @@ fun AuraNavGraph(
         }
     }
 
+    fun unblockUserGlobally(entry: GlobalBlockedUser) {
+        coroutineScope.launch {
+            FirebaseRoomRepository.setUserBlockedRemote(
+                context = context,
+                targetUid = entry.authUid.ifBlank { entry.uid },
+                blocked = false,
+                targetNumericUid = entry.uid,
+                targetName = entry.name,
+                targetAvatarUrl = entry.avatarUrl
+            )
+            userPreferences.removeBlockedUser(entry.authUid.ifBlank { entry.uid })
+        }
+    }
+
+    fun submitUnifiedReport(
+        reportedUid: String,
+        reportedAuthUid: String = "",
+        reportedName: String,
+        reportedPhotoUrl: String = "",
+        roomId: String = "",
+        roomName: String = "",
+        reason: String,
+        detail: String,
+        adminType: String,
+        alsoBlockUser: Boolean,
+        onFinished: () -> Unit = {}
+    ) {
+        if (isSubmittingReport) return
+        isSubmittingReport = true
+        coroutineScope.launch {
+            try {
+                val outcome = FirebaseRoomRepository.submitAdminReport(
+                    context = context,
+                    reportedUid = reportedUid,
+                    reportedAuthUid = reportedAuthUid,
+                    reportedName = reportedName,
+                    reportedPhotoUrl = reportedPhotoUrl,
+                    reporterUid = currentProfile.uid.ifBlank { AuthManager.currentAuthUid() },
+                    type = adminType,
+                    reason = reason,
+                    detail = detail,
+                    roomId = roomId,
+                    roomName = roomName,
+                    alsoBlockUser = alsoBlockUser
+                )
+                outcome.blockedUser?.let { blockedEntry ->
+                    userPreferences.addBlockedUser(blockedEntry)
+                }
+                Toast.makeText(context, outcome.message, Toast.LENGTH_LONG).show()
+                onFinished()
+            } finally {
+                isSubmittingReport = false
+            }
+        }
+    }
+
     val quotaStatus by com.auralive.app.data.QuotaGuard.statusMessage.collectAsState()
     val activeSignalWarning = signalingStatus?.takeIf { activeRoomSession != null }
     LaunchedEffect(quotaStatus) {
@@ -2626,6 +2719,8 @@ fun AuraNavGraph(
                     unreadMessagesCount = unreadChatsCount,
                     banners = countryBanners,
                     homeNotices = homeNotices,
+                    blockedOwnerAuthUids = blockedAuthUids,
+                    blockedOwnerNumericUids = blockedNumericUids,
                     onBannerClick = { b ->
                         val valStr = b.clickValue.trim()
                         val rawAction = b.clickAction.trim().lowercase()
@@ -3535,8 +3630,10 @@ fun AuraNavGraph(
                     }
                 }
                 BlacklistScreen(
+                    globalBlockedUsers = globalBlockedUsers,
                     blockedEntries = blockedEntries,
                     onBack = { navController.popBackStack() },
+                    onUnblockGlobal = { entry -> unblockUserGlobally(entry) },
                     onUnblock = { roomId, userId ->
                         if (activeRoomSession?.room?.id == roomId) {
                             val msg = roomController.unblockUser(userId)
@@ -4094,30 +4191,48 @@ fun AuraNavGraph(
                         activeGiftCombo = null
                         settleActiveComboNow(combo)
                     },
-                    onReportRoom = { rType, rReason ->
+                    onReportRoom = { rReason, rDetail, rType, alsoBlock ->
                         val targetRoom = session.room
-                        coroutineScope.launch {
-                            val res = FirebaseRoomRepository.submitAdminReport(
-                                context = context,
-                                reportedUid = targetRoom.ownerUid.ifBlank { targetRoom.uid },
-                                reportedName = targetRoom.hostName.ifBlank { targetRoom.name },
-                                reportedPhotoUrl = targetRoom.photoPath.orEmpty(),
-                                reporterUid = currentProfile.uid.ifBlank { "1001" },
-                                reporterName = currentProfile.name,
-                                type = rType,
-                                reason = rReason,
-                                roomUid = targetRoom.uid,
-                                roomName = targetRoom.name
-                            )
-                            Toast.makeText(
-                                context,
-                                if (res.isSuccess) {
-                                    runtimeStr("Report submitted to Admin", "रिपोर्ट एडमिन को भेज दी गई है")
-                                } else {
-                                    runtimeStr("Failed to submit report", "रिपोर्ट भेजने में समस्या हुई")
-                                },
-                                Toast.LENGTH_SHORT
-                            ).show()
+                        val ownerAuth = targetRoom.ownerId.removePrefix("owner_").trim()
+                        submitUnifiedReport(
+                            reportedUid = targetRoom.ownerUid.ifBlank { ownerAuth.ifBlank { targetRoom.uid } },
+                            reportedAuthUid = ownerAuth,
+                            reportedName = targetRoom.hostName.ifBlank { targetRoom.name },
+                            reportedPhotoUrl = targetRoom.photoPath.orEmpty(),
+                            roomId = targetRoom.uid.ifBlank { targetRoom.id },
+                            roomName = targetRoom.name,
+                            reason = rReason,
+                            detail = rDetail,
+                            adminType = rType,
+                            alsoBlockUser = alsoBlock
+                        )
+                    },
+                    onReportChatMessage = { msg ->
+                        if (!msg.isSystem && !msg.isFromMe) {
+                            val allPeople = session.seats.mapNotNull { it.occupant } + session.audience + session.savedMembers
+                            val matchedSender = allPeople.firstOrNull {
+                                (msg.senderUid.isNotBlank() && it.uid == msg.senderUid) ||
+                                    (msg.senderUserId.isNotBlank() && it.userId == msg.senderUserId) ||
+                                    it.name == msg.senderName
+                            }
+                            val targetUid = msg.senderUid.ifBlank { matchedSender?.uid.orEmpty() }
+                                .ifBlank { msg.senderUserId }
+                            val targetAuth = msg.senderUserId.ifBlank { matchedSender?.userId.orEmpty() }
+                            if (targetUid.isNotBlank()) {
+                                pendingReportTarget = PendingReportTarget(
+                                    title = runtimeStr("Report ${msg.senderName}", "${msg.senderName} की रिपोर्ट करें"),
+                                    reportedUid = targetUid,
+                                    reportedAuthUid = targetAuth,
+                                    reportedName = msg.senderName,
+                                    reportedPhotoUrl = matchedSender?.avatarUrl.orEmpty(),
+                                    roomId = session.room.uid.ifBlank { session.room.id },
+                                    roomName = session.room.name,
+                                    isRoomReport = false,
+                                    isChatReport = true,
+                                    messagePreview = msg.text,
+                                    canBlockUser = true
+                                )
+                            }
                         }
                     }
                 )
@@ -4453,6 +4568,23 @@ fun AuraNavGraph(
                     },
                     onOpenGifterProfile = { gifterId ->
                         navController.navigate(Screen.UserProfileRoute.createRoute(gifterId))
+                    },
+                    onReportUserClick = {
+                        if (!isMe) {
+                            val repAuthUid = (mergedWallData?.userId?.takeIf { it.isNotBlank() } ?: user.id)
+                                .removePrefix("uid_")
+                                .removePrefix("owner_")
+                            val repUid = (mergedWallData?.uid?.takeIf { it.isNotBlank() } ?: user.uid)
+                                .ifBlank { repAuthUid }
+                            pendingReportTarget = PendingReportTarget(
+                                title = runtimeStr("Report ${user.name}", "${user.name} की रिपोर्ट करें"),
+                                reportedUid = repUid,
+                                reportedAuthUid = if (repAuthUid == repUid) "" else repAuthUid,
+                                reportedName = mergedWallData?.name?.ifBlank { null } ?: user.name,
+                                reportedPhotoUrl = mergedWallData?.avatarUrl?.ifBlank { null } ?: user.avatarUrl,
+                                canBlockUser = true
+                            )
+                        }
                     }
                 )
             }
@@ -4532,6 +4664,11 @@ fun AuraNavGraph(
                     messages = mergedMessages
                 )
 
+                val isPartnerBlocked = remember(displayThread, blockedAuthUids, blockedNumericUids) {
+                    displayThread.userId in blockedAuthUids ||
+                        (displayThread.uid.isNotBlank() && displayThread.uid in blockedNumericUids)
+                }
+
                 ChatScreen(
                     thread = displayThread,
                     myProfile = currentProfile,
@@ -4539,11 +4676,40 @@ fun AuraNavGraph(
                     partnerBubbleId = displayThread.equippedBubbleId,
                     partnerUidLabel = displayThread.uid,
                     partnerVipLevel = partnerMeta?.vipLevel ?: 0,
+                    isPartnerBlocked = isPartnerBlocked,
+                    onUnblockPartner = {
+                        val matching = globalBlockedUsers.firstOrNull {
+                            it.authUid == displayThread.userId ||
+                                (displayThread.uid.isNotBlank() && it.uid == displayThread.uid)
+                        } ?: GlobalBlockedUser(
+                            authUid = displayThread.userId,
+                            uid = displayThread.uid,
+                            name = displayThread.userName,
+                            avatarUrl = displayThread.avatarUrl
+                        )
+                        unblockUserGlobally(matching)
+                    },
+                    onReportMessage = { msg ->
+                        if (!msg.isFromMe) {
+                            pendingReportTarget = PendingReportTarget(
+                                title = runtimeStr("Report ${displayThread.userName}", "${displayThread.userName} की रिपोर्ट करें"),
+                                reportedUid = displayThread.uid.ifBlank { displayThread.userId },
+                                reportedAuthUid = displayThread.userId,
+                                reportedName = displayThread.userName,
+                                reportedPhotoUrl = displayThread.avatarUrl,
+                                isRoomReport = false,
+                                isChatReport = true,
+                                messagePreview = msg.text,
+                                canBlockUser = true
+                            )
+                        }
+                    },
                     onOpenPartnerProfile = {
                         navController.navigate(Screen.UserProfileRoute.createRoute(displayThread.userId))
                     },
                     onBack = { navController.popBackStack() },
                     onSendMessage = { text ->
+                        if (isPartnerBlocked) return@ChatScreen
                         if (myAuthUid.isBlank()) {
                             sendMessageToUser(userId = thread.userId, text = text)
                             return@ChatScreen
@@ -4717,6 +4883,19 @@ fun AuraNavGraph(
             },
             onBlockUser = {
                 val msg = roomController.blockUser(freshTarget.userId)
+                coroutineScope.launch {
+                    val added = FirebaseRoomRepository.setUserBlockedRemote(
+                        context = context,
+                        targetUid = freshTarget.userId,
+                        blocked = true,
+                        targetNumericUid = freshTarget.uid,
+                        targetName = freshTarget.name,
+                        targetAvatarUrl = freshTarget.avatarUrl
+                    )
+                    if (added != null) {
+                        userPreferences.addBlockedUser(added)
+                    }
+                }
                 if (msg != null) Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
             onMentionUser = {
@@ -4724,30 +4903,49 @@ fun AuraNavGraph(
                     FirebaseRoomRepository.deriveUsername("", "", freshTarget.uid)
                 }
             },
-            onReportUser = { rType, rReason ->
-                coroutineScope.launch {
-                    val res = FirebaseRoomRepository.submitAdminReport(
-                        context = context,
-                        reportedUid = freshTarget.uid.ifBlank { freshTarget.userId },
-                        reportedName = freshTarget.name,
-                        reportedPhotoUrl = freshTarget.avatarUrl,
-                        reporterUid = currentProfile.uid.ifBlank { "1001" },
-                        reporterName = currentProfile.name,
-                        type = rType,
-                        reason = rReason,
-                        roomUid = activeSession.room.uid,
-                        roomName = activeSession.room.name
-                    )
-                    Toast.makeText(
-                        context,
-                        if (res.isSuccess) {
-                            runtimeStr("Report submitted to Admin", "रिपोर्ट एडमिन को भेज दी गई है")
-                        } else {
-                            runtimeStr("Failed to submit report", "रिपोर्ट भेजने में समस्या हुई")
-                        },
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
+            onReportUser = { rReason, rDetail, rType, alsoBlock ->
+                submitUnifiedReport(
+                    reportedUid = freshTarget.uid.ifBlank { freshTarget.userId },
+                    reportedAuthUid = freshTarget.userId,
+                    reportedName = freshTarget.name,
+                    reportedPhotoUrl = freshTarget.avatarUrl,
+                    roomId = activeSession.room.uid.ifBlank { activeSession.room.id },
+                    roomName = activeSession.room.name,
+                    reason = rReason,
+                    detail = rDetail,
+                    adminType = rType,
+                    alsoBlockUser = alsoBlock
+                )
+            }
+        )
+    }
+
+    val activeReportTarget = pendingReportTarget
+    if (activeReportTarget != null) {
+        AuraReportDialog(
+            targetTitle = activeReportTarget.title,
+            isRoomReport = activeReportTarget.isRoomReport,
+            isChatReport = activeReportTarget.isChatReport,
+            messagePreview = activeReportTarget.messagePreview,
+            canBlockUser = activeReportTarget.canBlockUser,
+            isSubmitting = isSubmittingReport,
+            onDismiss = {
+                if (!isSubmittingReport) pendingReportTarget = null
+            },
+            onSubmit = { reason, detail, adminType, alsoBlock ->
+                submitUnifiedReport(
+                    reportedUid = activeReportTarget.reportedUid,
+                    reportedAuthUid = activeReportTarget.reportedAuthUid,
+                    reportedName = activeReportTarget.reportedName,
+                    reportedPhotoUrl = activeReportTarget.reportedPhotoUrl,
+                    roomId = activeReportTarget.roomId,
+                    roomName = activeReportTarget.roomName,
+                    reason = reason,
+                    detail = detail,
+                    adminType = adminType,
+                    alsoBlockUser = alsoBlock,
+                    onFinished = { pendingReportTarget = null }
+                )
             }
         )
     }

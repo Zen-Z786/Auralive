@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.auralive.app.data.AppSettingsState
 import com.auralive.app.data.FeedbackEntry
+import com.auralive.app.data.GlobalBlockedUser
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
@@ -369,15 +370,17 @@ fun PrivacySettingsScreen(
 
 @Composable
 fun BlacklistScreen(
+    globalBlockedUsers: List<GlobalBlockedUser> = emptyList(),
     blockedEntries: List<Pair<String, RoomParticipant>>,
     onBack: () -> Unit,
+    onUnblockGlobal: (GlobalBlockedUser) -> Unit = {},
     onUnblock: (roomId: String, userId: String) -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
 
     SettingsSubScaffold(title = appStr("Blacklist", "ब्लॉक लिस्ट"), onBack = onBack) {
-        if (blockedEntries.isEmpty()) {
+        if (globalBlockedUsers.isEmpty() && blockedEntries.isEmpty()) {
             GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(28.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -399,50 +402,115 @@ fun BlacklistScreen(
                 }
             }
         } else {
-            GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    blockedEntries.forEach { (roomId, person) ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            GradientRingAvatar(
-                                name = person.name,
-                                avatarIndex = person.avatarIndex,
-                                size = 46.dp
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = person.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = colors.textPrimary,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "UID: ${person.uid}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.textSecondary
-                                )
-                            }
-                            TextButton(
-                                onClick = {
-                                    onUnblock(roomId, person.userId)
-                                    Toast.makeText(
-                                        context,
-                                        runtimeStr(
-                                            "${person.name} has been unblocked",
-                                            "${person.name} अनब्लॉक हो गया"
-                                        ),
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
+            if (globalBlockedUsers.isNotEmpty()) {
+                GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = appStr("Blocked Users", "ब्लॉक किए गए यूज़र"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentPink
+                        )
+                        globalBlockedUsers.forEach { person ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = appStr("Unblock", "अनब्लॉक"),
-                                    color = colors.accentPink,
-                                    fontWeight = FontWeight.Bold
+                                GradientRingAvatar(
+                                    name = person.name,
+                                    avatarIndex = 0,
+                                    avatarUrl = person.avatarUrl,
+                                    size = 46.dp
                                 )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = person.name.ifBlank { "User" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "UID: ${person.uid.ifBlank { person.authUid }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        onUnblockGlobal(person)
+                                        Toast.makeText(
+                                            context,
+                                            runtimeStr(
+                                                "${person.name} has been unblocked",
+                                                "${person.name} अनब्लॉक हो गया"
+                                            ),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                ) {
+                                    Text(
+                                        text = appStr("Unblock", "अनब्लॉक"),
+                                        color = colors.accentPink,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (blockedEntries.isNotEmpty()) {
+                GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = appStr("Room Block List", "रूम ब्लॉक लिस्ट"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.accentPink
+                        )
+                        blockedEntries.forEach { (roomId, person) ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                GradientRingAvatar(
+                                    name = person.name,
+                                    avatarIndex = person.avatarIndex,
+                                    avatarUrl = person.avatarUrl,
+                                    size = 46.dp
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = person.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = colors.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "UID: ${person.uid}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        onUnblock(roomId, person.userId)
+                                        Toast.makeText(
+                                            context,
+                                            runtimeStr(
+                                                "${person.name} has been unblocked",
+                                                "${person.name} अनब्लॉक हो गया"
+                                            ),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                ) {
+                                    Text(
+                                        text = appStr("Unblock", "अनब्लॉक"),
+                                        color = colors.accentPink,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

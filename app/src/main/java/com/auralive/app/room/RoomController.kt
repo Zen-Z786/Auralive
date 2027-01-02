@@ -2121,7 +2121,9 @@ class RoomController(
             isFromMe = true,
             bubbleId = resolvedBubble,
             vipLevel = meParticipant?.vipLevel ?: myVipLevel,
-            wealthLevel = meParticipant?.wealthLevel ?: myWealthLevel
+            wealthLevel = meParticipant?.wealthLevel ?: myWealthLevel,
+            senderUserId = myNetworkId,
+            senderUid = myNumericUid
         )
         _session.value = current.copy(messages = (current.messages + myMsg).takeLast(90))
         publishSignalChatMessage(current.room.id, myMsg)
@@ -2156,7 +2158,9 @@ class RoomController(
             giftSuffixText = payload.optString("giftSuffixText").ifBlank { null },
             bubbleId = payload.optString("bubbleId").ifBlank { null },
             vipLevel = payload.optInt("vipLevel", 0).coerceIn(0, 7),
-            wealthLevel = payload.optInt("wealthLevel", 0).coerceIn(0, 200)
+            wealthLevel = payload.optInt("wealthLevel", 0).coerceIn(0, 200),
+            senderUserId = senderNetId,
+            senderUid = senderNumUid
         )
         _session.value = current.copy(messages = (current.messages + msg).takeLast(90))
     }

@@ -120,6 +120,8 @@ fun HomeScreen(
     unreadMessagesCount: Int,
     banners: List<BannerItem> = emptyList(),
     homeNotices: List<AdminNoticeRecord> = emptyList(),
+    blockedOwnerAuthUids: Set<String> = emptySet(),
+    blockedOwnerNumericUids: Set<String> = emptySet(),
     onBannerClick: (BannerItem) -> Unit = {},
     onRefreshRooms: () -> Unit,
     onRoomClick: (LiveRoom) -> Unit,
@@ -137,7 +139,7 @@ fun HomeScreen(
     var isRefreshing by remember { mutableStateOf(false) }
     var openedNotice by remember { mutableStateOf<AdminNoticeRecord?>(null) }
 
-    val filteredRooms = remember(rooms, selectedCategory, profile.country) {
+    val filteredRooms = remember(rooms, selectedCategory, profile.country, blockedOwnerAuthUids, blockedOwnerNumericUids) {
         val myCountry = profile.country.trim()
         rooms
             .filter { room ->
@@ -149,7 +151,12 @@ fun HomeScreen(
                     )
             }
             .sortedWith(
-                compareByDescending<LiveRoom> { it.isLive }
+                compareBy<LiveRoom> { room ->
+                    val rawOwner = room.ownerId.removePrefix("owner_").trim()
+                    (rawOwner.isNotBlank() && rawOwner in blockedOwnerAuthUids) ||
+                        (room.ownerUid.isNotBlank() && room.ownerUid.trim() in blockedOwnerNumericUids)
+                }
+                    .thenByDescending { it.isLive }
                     .thenByDescending { room ->
                         val activeUsers = RoomCatalog.parseListenerCount(room.listenerCount).coerceAtLeast(1L)
                         (activeUsers * 100L) + room.giftScoreToday + (room.giftScoreTotal / 10L)
