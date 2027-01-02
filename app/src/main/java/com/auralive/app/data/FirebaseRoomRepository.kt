@@ -181,7 +181,8 @@ data class AdminBannerRecord(
     val endTime: String = "",
     val durationDays: Int = 0,
     val startAtMs: Long = 0L,
-    val endAtMs: Long = 0L
+    val endAtMs: Long = 0L,
+    val country: String = ""
 )
 
 data class AdminNoticeRecord(
@@ -3642,6 +3643,7 @@ object FirebaseRoomRepository {
             snap.documents.mapNotNull { d ->
                 val isActive = d.getBoolean("isActive") ?: true
                 val photoUrl = d.getString("photoUrl").orEmpty().trim()
+                    .ifBlank { d.getString("imageUrl").orEmpty().trim() }
                 if (!isActive || photoUrl.isBlank()) return@mapNotNull null
 
                 val durationType = d.getString("durationType").orEmpty().trim().lowercase()
@@ -3679,8 +3681,9 @@ object FirebaseRoomRepository {
                     title = d.getString("title").orEmpty(),
                     photoUrl = photoUrl,
                     clickAction = d.getString("clickAction").orEmpty().ifBlank { "none" },
-                    clickValue = d.getString("clickValue").orEmpty().trim(),
-                    orderNumber = (d.getLong("orderNumber") ?: 999L).toInt(),
+                    clickValue = d.getString("clickValue").orEmpty().trim()
+                        .ifBlank { d.getString("link").orEmpty().trim() },
+                    orderNumber = (d.getLong("orderNumber") ?: d.getLong("sortOrder") ?: 999L).toInt(),
                     isActive = true,
                     durationType = durationType,
                     startDate = startDate,
@@ -3689,10 +3692,12 @@ object FirebaseRoomRepository {
                     endTime = endTime,
                     durationDays = durationDays,
                     startAtMs = rawStartAtMs,
-                    endAtMs = rawEndAtMs
+                    endAtMs = rawEndAtMs,
+                    country = d.getString("country").orEmpty().trim()
                 )
             }.sortedBy { it.orderNumber }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchAdminBanners failed: ${e.message}")
             emptyList()
         }
     }
@@ -3711,7 +3716,8 @@ object FirebaseRoomRepository {
                 val end = d.getString("endDate").orEmpty().trim()
                 if (start.isNotBlank() && today < start) return@mapNotNull null
                 if (end.isNotBlank() && today > end) return@mapNotNull null
-                AdminNoticeRecord(
+                val ts = (d.get("createdAtMs") as? Number)?.toLong() ?: 0L
+                ts to AdminNoticeRecord(
                     id = d.id,
                     title = d.getString("title").orEmpty().trim(),
                     message = message,
@@ -3721,8 +3727,9 @@ object FirebaseRoomRepository {
                     endDate = end,
                     isActive = true
                 )
-            }
-        } catch (_: Exception) {
+            }.sortedByDescending { it.first }.map { it.second }
+        } catch (e: Exception) {
+            Log.w(TAG, "fetchAdminNotices failed: ${e.message}")
             emptyList()
         }
     }

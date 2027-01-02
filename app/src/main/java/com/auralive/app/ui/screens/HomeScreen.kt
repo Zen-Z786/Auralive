@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,24 +36,30 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.MeetingRoom
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +81,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.auralive.app.data.AdminNoticeRecord
 import com.auralive.app.data.AppIconManager
@@ -127,6 +135,7 @@ fun HomeScreen(
 
     var selectedCategory by rememberSaveable { mutableStateOf("All") }
     var isRefreshing by remember { mutableStateOf(false) }
+    var openedNotice by remember { mutableStateOf<AdminNoticeRecord?>(null) }
 
     val filteredRooms = remember(rooms, selectedCategory, profile.country) {
         val myCountry = profile.country.trim()
@@ -175,15 +184,15 @@ fun HomeScreen(
                     onSearchClick = onOpenSearch,
                     onNotificationClick = {
                         val latestNotice = homeNotices.firstOrNull()
-                        Toast.makeText(
-                            context,
-                            if (latestNotice != null) {
-                                "${latestNotice.title.ifBlank { "Notice" }}: ${latestNotice.message}"
-                            } else {
-                                runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है")
-                            },
-                            Toast.LENGTH_LONG
-                        ).show()
+                        if (latestNotice != null) {
+                            openedNotice = latestNotice
+                        } else {
+                            Toast.makeText(
+                                context,
+                                runtimeStr("No notifications yet", "अभी कोई नोटिफिकेशन नहीं है"),
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     },
                     onRoomButtonClick = onOpenCreateOrMyRoom
                 )
@@ -222,7 +231,10 @@ fun HomeScreen(
 
                         if (homeNotices.isNotEmpty()) {
                             item(span = { GridItemSpan(maxLineSpan) }) {
-                                HomeNoticeStrip(notice = homeNotices.first())
+                                HomeNoticeStrip(
+                                    notices = homeNotices,
+                                    onNoticeClick = { openedNotice = it }
+                                )
                             }
                         }
 
@@ -273,6 +285,47 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    openedNotice?.let { notice ->
+        AlertDialog(
+            onDismissRequest = { openedNotice = null },
+            containerColor = colors.cardBackground,
+            title = {
+                Text(
+                    text = notice.title.ifBlank { "Announcement" },
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (notice.startDate.isNotBlank()) {
+                        Text(
+                            text = notice.startDate,
+                            color = colors.accentPink,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    Text(
+                        text = notice.message,
+                        color = colors.textSecondary,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { openedNotice = null }) {
+                    Text(
+                        text = appStr("Close", "बंद करें"),
+                        color = colors.accentPink,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
     }
 }
 
@@ -410,10 +463,32 @@ private fun HomeTopBar(
 }
 
 @Composable
-private fun HomeNoticeStrip(notice: AdminNoticeRecord) {
+private fun HomeNoticeStrip(
+    notices: List<AdminNoticeRecord>,
+    onNoticeClick: (AdminNoticeRecord) -> Unit
+) {
+    if (notices.isEmpty()) return
     val colors = AuraTheme.colors
+    var currentIndex by remember(notices) { mutableIntStateOf(0) }
+    LaunchedEffect(notices) {
+        if (notices.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(6500)
+            currentIndex = (currentIndex + 1) % notices.size
+        }
+    }
+    val safeIndex = currentIndex.coerceIn(0, notices.lastIndex)
+    val notice = notices[safeIndex]
+    val displayText = if (notice.title.isNotBlank()) {
+        "${notice.title}: ${notice.message}"
+    } else {
+        notice.message
+    }
+
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onNoticeClick(notice) },
         shape = RoundedCornerShape(14.dp),
         color = colors.accentPurple.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, colors.accentPink.copy(alpha = 0.35f))
@@ -432,13 +507,24 @@ private fun HomeNoticeStrip(notice: AdminNoticeRecord) {
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = if (notice.title.isNotBlank()) "${notice.title}: ${notice.message}" else notice.message,
+                text = displayText,
                 color = colors.textPrimary,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .basicMarquee(iterations = Int.MAX_VALUE)
             )
+            if (notices.size > 1) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${safeIndex + 1}/${notices.size}",
+                    color = colors.accentPink,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -470,6 +556,15 @@ private fun HomeBannerCarousel(
             pageSpacing = 12.dp
         ) { page ->
             val banner = banners[page]
+            val actionLower = banner.clickAction.trim().lowercase()
+            val hasValidLink = actionLower == "shop" ||
+                actionLower == "vip" ||
+                actionLower == "wallet" ||
+                actionLower == "family" ||
+                banner.clickValue.trim().isNotBlank()
+            // 0 = loading, 1 = loaded, 2 = error
+            var imageLoadState by remember(banner.imageUrl) { mutableIntStateOf(0) }
+
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -482,17 +577,34 @@ private fun HomeBannerCarousel(
                     )
                     .clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(banner.gradientColors))
-                    .clickable(enabled = banner.clickAction != "none" || banner.imageUrl.isNotBlank()) {
+                    .clickable(enabled = hasValidLink) {
                         onBannerClick(banner)
                     }
             ) {
-                if (banner.imageUrl.isNotBlank()) {
+                if (banner.imageUrl.isNotBlank() && imageLoadState != 2) {
                     AsyncImage(
                         model = banner.imageUrl,
                         contentDescription = banner.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        onLoading = { imageLoadState = 0 },
+                        onSuccess = { imageLoadState = 1 },
+                        onError = { imageLoadState = 2 }
                     )
+                    if (imageLoadState == 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0x28FFFFFF)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
                     if (banner.title.isNotBlank()) {
                         Box(
                             modifier = Modifier
@@ -529,19 +641,21 @@ private fun HomeBannerCarousel(
                                 .padding(end = 12.dp),
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = colors.onGradient.copy(alpha = 0.22f)
-                            ) {
-                                Text(
-                                    text = banner.badge,
-                                    color = colors.onGradient,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
-                                )
+                            if (banner.badge.isNotBlank()) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = colors.onGradient.copy(alpha = 0.22f)
+                                ) {
+                                    Text(
+                                        text = banner.badge,
+                                        color = colors.onGradient,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.height(8.dp))
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = appStr(banner.title, banner.hiTitle),
                                 color = colors.onGradient,
@@ -550,14 +664,16 @@ private fun HomeBannerCarousel(
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = appStr(banner.subtitle, banner.hiSubtitle),
-                                color = colors.onGradient.copy(alpha = 0.88f),
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            if (banner.subtitle.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = appStr(banner.subtitle, banner.hiSubtitle),
+                                    color = colors.onGradient.copy(alpha = 0.88f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         BannerMicWaveGraphic(tintColor = colors.onGradient)

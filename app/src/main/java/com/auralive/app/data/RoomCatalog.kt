@@ -15,7 +15,8 @@ data class BannerItem(
     val hiSubtitle: String = subtitle,
     val imageUrl: String = "",
     val clickAction: String = "none",
-    val clickValue: String = ""
+    val clickValue: String = "",
+    val country: String = ""
 )
 
 data class LiveRoom(

@@ -1402,7 +1402,8 @@ fun AuraNavGraph(
                     gradientColors = listOf(Color(0xFF9333EA), Color(0xFFEC4899)),
                     imageUrl = b.photoUrl,
                     clickAction = b.clickAction,
-                    clickValue = b.clickValue
+                    clickValue = b.clickValue,
+                    country = b.country
                 )
             }
             val remoteNotices = FirebaseRoomRepository.fetchAdminNotices(context)
@@ -2591,11 +2592,27 @@ fun AuraNavGraph(
             }
 
             composable(Screen.Home.route) {
-                val homeNotices = remember(adminNotices, currentProfile.country) {
-                    val myCountry = currentProfile.country.trim()
+                val myCountry = currentProfile.country.trim()
+                val countryBanners = remember(adminBanners, myCountry) {
+                    adminBanners.filter { b ->
+                        val c = b.country.trim()
+                        when {
+                            c.isBlank() || c.equals("all", ignoreCase = true) -> true
+                            c.equals("india", ignoreCase = true) ->
+                                myCountry.isBlank() || myCountry.equals("India", ignoreCase = true) || myCountry.equals("IN", ignoreCase = true)
+                            c.equals("pakistan", ignoreCase = true) ->
+                                myCountry.equals("Pakistan", ignoreCase = true) || myCountry.equals("PK", ignoreCase = true)
+                            else -> c.equals(myCountry, ignoreCase = true)
+                        }
+                    }
+                }
+                val homeNotices = remember(adminNotices, myCountry) {
                     adminNotices.filter {
                         it.showWhere.equals("home", true) &&
-                            (it.showTo.equals("all", true) || myCountry.isBlank() || it.showTo.equals(myCountry, true))
+                            (it.showTo.equals("all", true) ||
+                                (it.showTo.equals("india", true) && (myCountry.isBlank() || myCountry.equals("India", true) || myCountry.equals("IN", true))) ||
+                                (it.showTo.equals("pakistan", true) && (myCountry.equals("Pakistan", true) || myCountry.equals("PK", true))) ||
+                                it.showTo.equals(myCountry, true))
                     }
                 }
                 HomeScreen(
@@ -2604,20 +2621,36 @@ fun AuraNavGraph(
                     rooms = rooms,
                     gridState = homeGridState,
                     unreadMessagesCount = unreadChatsCount,
-                    banners = adminBanners,
+                    banners = countryBanners,
                     homeNotices = homeNotices,
                     onBannerClick = { b ->
                         val valStr = b.clickValue.trim()
-                        when (b.clickAction.trim().lowercase()) {
-                            "room" -> if (valStr.isNotBlank()) {
-                                val local = rooms.firstOrNull { it.uid == valStr || it.id == valStr }
+                        val rawAction = b.clickAction.trim().lowercase()
+                        val effectiveAction = when {
+                            rawAction != "none" && rawAction.isNotBlank() -> rawAction
+                            valStr.equals("shop", ignoreCase = true) -> "shop"
+                            valStr.equals("wallet", ignoreCase = true) -> "wallet"
+                            valStr.equals("vip", ignoreCase = true) -> "vip"
+                            valStr.equals("family", ignoreCase = true) -> "family"
+                            valStr.startsWith("room:", ignoreCase = true) -> "room"
+                            valStr.startsWith("user:", ignoreCase = true) -> "user"
+                            valStr.startsWith("http://", ignoreCase = true) || valStr.startsWith("https://", ignoreCase = true) -> "url"
+                            else -> "none"
+                        }
+                        val normalizedVal = valStr
+                            .removePrefix("room:")
+                            .removePrefix("user:")
+                            .trim()
+                        when (effectiveAction) {
+                            "room" -> if (normalizedVal.isNotBlank()) {
+                                val local = rooms.firstOrNull { it.uid == normalizedVal || it.id == normalizedVal }
                                 if (local != null) {
                                     joinRoomWithChecks(local)
                                 } else {
                                     coroutineScope.launch {
                                         val (found, _) = FirebaseRoomRepository.searchRoomInFirestore(
                                             context = context,
-                                            query = valStr,
+                                            query = normalizedVal,
                                             myCountry = currentProfile.country
                                         )
                                         if (found != null) {
@@ -2625,22 +2658,25 @@ fun AuraNavGraph(
                                         } else {
                                             Toast.makeText(
                                                 context,
-                                                runtimeStr("Room $valStr is not live", "रूम $valStr अभी लाइव नहीं है"),
+                                                runtimeStr("Room $normalizedVal is not live", "रूम $normalizedVal अभी लाइव नहीं है"),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         }
                                     }
                                 }
                             }
-                            "user" -> if (valStr.isNotBlank()) {
-                                navController.navigate(Screen.UserProfileRoute.createRoute("uid_$valStr"))
+                            "user" -> if (normalizedVal.isNotBlank()) {
+                                navController.navigate(Screen.UserProfileRoute.createRoute("uid_$normalizedVal"))
                             }
-                            "url" -> if (valStr.startsWith("http", ignoreCase = true)) {
+                            "url" -> if (normalizedVal.startsWith("http", ignoreCase = true)) {
                                 runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(valStr)))
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(normalizedVal)))
                                 }
                             }
                             "shop" -> navController.navigate(Screen.Shop.route)
+                            "vip" -> navController.navigate(Screen.Vip.route)
+                            "wallet" -> navController.navigate(Screen.Wallet.route)
+                            "family" -> navController.navigate(Screen.Family.route)
                         }
                     },
                     onRefreshRooms = {
