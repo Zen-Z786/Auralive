@@ -83,8 +83,9 @@ fun WalletScreen(
     profile: UserProfile,
     transactions: List<WalletTransaction>,
     onBack: () -> Unit,
-    onRechargePack: (RechargePack) -> Unit,
-    onOpenCoinHistory: () -> Unit = {}
+    onRechargePack: (RechargePack) -> Unit = {},
+    onOpenCoinHistory: () -> Unit = {},
+    onOpenSellerContact: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Coins, 1 = Details
@@ -100,7 +101,7 @@ fun WalletScreen(
     var selectedPack by remember(packs) {
         mutableStateOf(packs.first())
     }
-    var confirmDialogPack by remember { mutableStateOf<RechargePack?>(null) }
+    var showSellerNoticeDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
 
     Column(
@@ -353,16 +354,17 @@ fun WalletScreen(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         Text(
-                            text = "GooglePay",
+                            text = "Coin Recharge",
                             color = Color(0xFF111827),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "The actual payment amount may fluctuate and will be based on the final amount paid",
-                            color = Color(0xFF6B7280),
+                            text = "Coin lene ke liye Coin Seller se sampark karo",
+                            color = Color(0xFFB45309),
                             fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             lineHeight = 16.sp
                         )
                     }
@@ -386,6 +388,7 @@ fun WalletScreen(
                                     .clip(RoundedCornerShape(14.dp))
                                     .clickable {
                                         selectedPack = pack
+                                        showSellerNoticeDialog = true
                                     },
                                 shape = RoundedCornerShape(14.dp),
                                 color = WalletPackBg,
@@ -500,12 +503,12 @@ fun WalletScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(WalletOliveBtn)
-                                .clickable { confirmDialogPack = selectedPack }
-                                .padding(horizontal = 36.dp, vertical = 12.dp),
+                                .clickable { showSellerNoticeDialog = true }
+                                .padding(horizontal = 28.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Recharge",
+                                text = "Coin Seller",
                                 color = Color.White,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold
@@ -633,48 +636,51 @@ fun WalletScreen(
         }
     }
 
-    val confirmPack = confirmDialogPack
-    if (confirmPack != null) {
+    if (showSellerNoticeDialog) {
         AlertDialog(
-            onDismissRequest = { confirmDialogPack = null },
+            onDismissRequest = { showSellerNoticeDialog = false },
             containerColor = Color.White,
             titleContentColor = Color(0xFF111827),
             textContentColor = Color(0xFF4B5563),
             title = {
-                Text("Confirm Recharge", fontWeight = FontWeight.ExtraBold)
+                Text("Coin Recharge", fontWeight = FontWeight.ExtraBold)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Recharge ${fmtWalletNum(confirmPack.diamonds.toLong())} Coins for ${confirmPack.priceLabel}?")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "+${fmtWalletNum(confirmPack.diamonds.toLong() * ProfileStoreData.NOBLE_POINTS_PER_DIAMOND)} Noble Points will also be added toward VIP!",
-                        color = WalletGold,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
+                        text = "Coin lene ke liye Coin Seller se sampark karo",
+                        color = Color(0xFF111827),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "Selected pack: ${fmtWalletNum(selectedPack.diamonds.toLong())} Coins (${selectedPack.priceLabel}). Abhi online payment active nahi hai.",
+                        color = Color(0xFF6B7280),
+                        fontSize = 12.sp
                     )
                 }
             },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onRechargePack(confirmPack)
-                        confirmDialogPack = null
-                        Toast.makeText(
-                            context,
-                            runtimeStr(
-                                "${fmtWalletNum(confirmPack.diamonds.toLong())} Coins added!",
-                                "${fmtWalletNum(confirmPack.diamonds.toLong())} कॉइन जुड़ गए!"
-                            ),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                if (onOpenSellerContact != null) {
+                    TextButton(
+                        onClick = {
+                            showSellerNoticeDialog = false
+                            onOpenSellerContact()
+                        }
+                    ) {
+                        Text("Seller / Agency Contact", color = WalletOliveBtn, fontWeight = FontWeight.ExtraBold)
                     }
-                ) {
-                    Text("Confirm", color = WalletOliveBtn, fontWeight = FontWeight.ExtraBold)
+                } else {
+                    TextButton(onClick = { showSellerNoticeDialog = false }) {
+                        Text("OK", color = WalletOliveBtn, fontWeight = FontWeight.ExtraBold)
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDialogPack = null }) {
-                    Text("Cancel", color = Color(0xFF6B7280))
+                if (onOpenSellerContact != null) {
+                    TextButton(onClick = { showSellerNoticeDialog = false }) {
+                        Text("Close", color = Color(0xFF6B7280))
+                    }
                 }
             }
         )

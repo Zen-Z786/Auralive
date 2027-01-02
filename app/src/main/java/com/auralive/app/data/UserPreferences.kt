@@ -48,7 +48,7 @@ data class UserProfile(
     val coverUrl: String = "",
     val level: Int = 0,
     val wealthXp: Long = 0L,
-    val coins: Long = 100L,
+    val coins: Long = 0L,
     val diamonds: Int = 0,
     val isBanned: Boolean = false,
     val vipLevel: Int = 0,
@@ -342,7 +342,7 @@ class UserPreferences(private val context: Context) {
             coverUrl = prefs[Keys.COVER_URL] ?: "",
             level = prefs[Keys.LEVEL] ?: computeLevelForXp(resolvedWealthXp),
             wealthXp = resolvedWealthXp,
-            coins = prefs[Keys.COINS]?.toLongOrNull() ?: 100L,
+            coins = prefs[Keys.COINS]?.toLongOrNull() ?: 0L,
             diamonds = prefs[Keys.DIAMONDS] ?: 0,
             isBanned = prefs[Keys.IS_BANNED] ?: false,
             vipLevel = prefs[Keys.VIP_LEVEL] ?: 0,
@@ -1188,7 +1188,7 @@ class UserPreferences(private val context: Context) {
             if (prefs[Keys.LEVEL] == null) prefs[Keys.LEVEL] = 0
             if (prefs[Keys.WEALTH_XP_LONG] == null && prefs[Keys.WEALTH_XP] == null) prefs[Keys.WEALTH_XP_LONG] = 0L
             if (prefs[Keys.DIAMONDS] == null) prefs[Keys.DIAMONDS] = 0
-            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = "100"
+            if (prefs[Keys.COINS] == null) prefs[Keys.COINS] = "0"
             if (prefs[Keys.FOLLOWERS] == null) prefs[Keys.FOLLOWERS] = 0
             if (prefs[Keys.FOLLOWING] == null) prefs[Keys.FOLLOWING] = 0
             if (prefs[Keys.FRIENDS] == null) prefs[Keys.FRIENDS] = 0

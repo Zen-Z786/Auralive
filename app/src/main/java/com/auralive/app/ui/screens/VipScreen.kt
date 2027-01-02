@@ -616,16 +616,14 @@ fun VipScreen(
                 when {
                     featUnlocked && isBirthdayOrDaily -> {
                         Button(
-                            onClick = {
-                                onClaimDailyBonus(selectedTier.dailyBonusDiamonds)
-                                selectedFeature = null
-                            },
+                            onClick = { },
+                            enabled = false,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = NobleGold,
-                                contentColor = Color(0xFF3A2406)
+                                disabledContainerColor = NobleGold.copy(alpha = 0.25f),
+                                disabledContentColor = NobleGoldLight
                             )
                         ) {
-                            Text("Claim +${selectedTier.dailyBonusDiamonds} 💎", fontWeight = FontWeight.Bold)
+                            Text("Jald Aa Raha Hai", fontWeight = FontWeight.Bold)
                         }
                     }
                     featUnlocked && isInvisibility -> {

@@ -3249,6 +3249,35 @@ fun AuraNavGraph(
             }
 
             composable(Screen.Wallet.route) {
+                LaunchedEffect(Unit) {
+                    val freshUser = FirebaseRoomRepository.fetchUserProfile(context)
+                    if (freshUser != null) {
+                        userPreferences.applyRemoteFirestoreSnapshot(
+                            uid = freshUser.ownerUid,
+                            country = freshUser.country,
+                            name = freshUser.name,
+                            avatarUrl = freshUser.avatarUrl,
+                            coins = freshUser.coin,
+                            diamonds = freshUser.diamond,
+                            level = freshUser.level,
+                            wealthXp = freshUser.wealthXp,
+                            isBanned = freshUser.isBanned,
+                            myRoomId = freshUser.myRoomId,
+                            equippedFrameId = freshUser.equippedFrameId,
+                            equippedEntryId = freshUser.equippedEntryId,
+                            equippedBubbleId = freshUser.equippedBubbleId,
+                            equippedGiftPattiId = freshUser.equippedGiftPattiId,
+                            username = freshUser.username,
+                            equippedEntryUrl = freshUser.equippedEntryUrl,
+                            equippedEntryType = freshUser.equippedEntryType,
+                            coverUrl = freshUser.coverUrl,
+                            bio = freshUser.bio,
+                            noblePoints = freshUser.noblePoints,
+                            remoteVipLevel = freshUser.grantedVipLevel ?: 0,
+                            equippedProfileCardId = freshUser.equippedProfileCardId
+                        )
+                    }
+                }
                 WalletScreen(
                     profile = currentProfile,
                     transactions = walletHistory,
@@ -3256,50 +3285,15 @@ fun AuraNavGraph(
                     onOpenCoinHistory = {
                         navController.navigate(Screen.CoinHistory.route)
                     },
-                    onRechargePack = { pack ->
-                        coroutineScope.launch {
-                            val outcome = userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
-                            val saved = FirebaseRoomRepository.rechargeDiamondsInFirestore(
-                                context = context,
-                                amount = pack.diamonds,
-                                newLevel = outcome.newLevel,
-                                newWealthXp = outcome.newWealthXp,
-                                newNoblePoints = outcome.newNoblePoints,
-                                newVipLevel = outcome.newVipLevel
-                            )
-                            if (outcome.unlockedItemIds.isNotEmpty()) {
-                                FirebaseRoomRepository.addBackpackItemsToFirestore(
-                                    context = context,
-                                    itemIds = outcome.unlockedItemIds
-                                )
-                            }
-                            if (outcome.newlyUnlockedVipLevel > 0) {
-                                val unlockedTier = ProfileStoreData.vipTiers.firstOrNull {
-                                    it.level == outcome.newlyUnlockedVipLevel
-                                }
-                                if (unlockedTier != null) {
-                                    syncEquippedFrameEverywhere(unlockedTier.frameItemId)
-                                }
-                                Toast.makeText(
-                                    context,
-                                    runtimeStr(
-                                        "VIP${outcome.newlyUnlockedVipLevel} Activated! Noble rewards unlocked.",
-                                        "VIP${outcome.newlyUnlockedVipLevel} सक्रिय हो गया! नॉबल रिवॉर्ड अनलॉक हो गए।"
-                                    ),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                            if (!saved) {
-                                Toast.makeText(
-                                    context,
-                                    runtimeStr(
-                                        "Coins added on this phone, but cloud save failed.",
-                                        "कॉइन इस फोन पर जुड़े, लेकिन क्लाउड सेव नहीं हुआ।"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                    onOpenSellerContact = {
+                        navController.navigate(Screen.DataCenter.route)
+                    },
+                    onRechargePack = { _ ->
+                        Toast.makeText(
+                            context,
+                            "Coin lene ke liye Coin Seller se sampark karo",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
             }
@@ -3348,22 +3342,12 @@ fun AuraNavGraph(
                             userPreferences.updateVipSettings(hideBadge, showEntry)
                         }
                     },
-                    onClaimDailyBonus = { bonusDiamonds ->
-                        coroutineScope.launch {
-                            val today = FirebaseRoomRepository.currentDayKey()
-                            val (claimed, _) = userPreferences.claimDailyVipBonus(today, bonusDiamonds)
-                            if (claimed) {
-                                FirebaseRoomRepository.claimDailyVipBonusInFirestore(context, bonusDiamonds)
-                                Toast.makeText(
-                                    context,
-                                    runtimeStr(
-                                        "Claimed +$bonusDiamonds Daily Noble Coins!",
-                                        "रोज़ के +$bonusDiamonds नॉबल कॉइन मिल गए!"
-                                    ),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                    onClaimDailyBonus = { _ ->
+                        Toast.makeText(
+                            context,
+                            "Jald Aa Raha Hai",
+                            Toast.LENGTH_SHORT
+                        ).show()
                     }
                 )
             }
