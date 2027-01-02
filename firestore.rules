@@ -545,7 +545,7 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isNotBanned()
         && request.resource.data.senderAuthUid == request.auth.uid
-        && request.resource.data.type in ['gift_sent', 'gift_received']
+        && request.resource.data.type in ['gift_sent', 'gift_received', 'shop_purchase']
         && request.resource.data.amount is int
         && request.resource.data.amount > 0;
       allow update, delete: if false;

@@ -190,6 +190,7 @@ class UserPreferences(private val context: Context) {
         val EQUIPPED_PATTI_ID = stringPreferencesKey("equipped_patti_id")
         val EQUIPPED_PROFILE_CARD_ID = stringPreferencesKey("equipped_profile_card_id")
         val BACKPACK_ITEM_IDS = stringSetPreferencesKey("backpack_item_ids")
+        val OWNED_SHOP_META_JSON = stringPreferencesKey("owned_shop_meta_json")
         val WALLET_HISTORY_JSON = stringPreferencesKey("wallet_history_json")
         val FOLLOWERS = intPreferencesKey("followers")
         val FOLLOWING = intPreferencesKey("following")
@@ -217,6 +218,12 @@ class UserPreferences(private val context: Context) {
         val IS_BANNED = booleanPreferencesKey("user_is_banned")
         val ACCOUNT_PROFILE_CACHE_JSON = stringPreferencesKey("account_profile_cache_json")
         val PENDING_GIFT_SETTLEMENTS_JSON = stringPreferencesKey("pending_gift_settlements_json")
+    }
+
+    val ownedShopMetaFlow: Flow<Map<String, OwnedShopItemMeta>> = context.auraDataStore.data.map { prefs ->
+        val raw = prefs[Keys.OWNED_SHOP_META_JSON] ?: return@map emptyMap()
+        val nowMs = System.currentTimeMillis()
+        decodeOwnedShopMeta(raw).filterValues { !it.isExpired(nowMs) }
     }
 
     val themeModeFlow: Flow<AppThemeMode> = context.auraDataStore.data.map { prefs ->
@@ -725,6 +732,84 @@ class UserPreferences(private val context: Context) {
         }
     }
 
+    suspend fun recordAdminShopPurchase(
+        itemMeta: OwnedShopItemMeta,
+        newCoins: Long,
+        pricePaid: Int
+    ) {
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.COINS] = newCoins.coerceAtLeast(0L).toString()
+            val owned = (prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()).toMutableSet()
+            owned.add(itemMeta.itemId)
+            prefs[Keys.BACKPACK_ITEM_IDS] = owned
+            val metaMap = decodeOwnedShopMeta(prefs[Keys.OWNED_SHOP_META_JSON].orEmpty()).toMutableMap()
+            metaMap[itemMeta.itemId] = itemMeta
+            prefs[Keys.OWNED_SHOP_META_JSON] = encodeOwnedShopMeta(metaMap)
+            appendWalletTransaction(
+                prefs = prefs,
+                title = "Shop Kharid: ${itemMeta.name}",
+                amountDelta = -pricePaid.coerceAtLeast(0)
+            )
+        }
+    }
+
+    suspend fun syncOwnedShopMeta(ownedMap: Map<String, OwnedShopItemMeta>) {
+        val nowMs = System.currentTimeMillis()
+        val active = ownedMap.filterValues { !it.isExpired(nowMs) }
+        val expiredIds = ownedMap.filterValues { it.isExpired(nowMs) }.keys
+        context.auraDataStore.edit { prefs ->
+            prefs[Keys.OWNED_SHOP_META_JSON] = encodeOwnedShopMeta(active)
+            if (expiredIds.isNotEmpty()) {
+                val cur = prefs[Keys.BACKPACK_ITEM_IDS] ?: emptySet()
+                prefs[Keys.BACKPACK_ITEM_IDS] = cur.filterNot { it in expiredIds || it.removePrefix("admin_") in expiredIds }.toSet()
+            }
+        }
+    }
+
+    private fun encodeOwnedShopMeta(map: Map<String, OwnedShopItemMeta>): String {
+        val obj = JSONObject()
+        map.forEach { (k, m) ->
+            obj.put(
+                k,
+                JSONObject()
+                    .put("itemId", m.itemId)
+                    .put("category", m.category)
+                    .put("name", m.name)
+                    .put("purchasedAtMs", m.purchasedAtMs)
+                    .put("validityDays", m.validityDays)
+                    .put("isPermanent", m.isPermanent)
+                    .put("expiresAtMs", m.expiresAtMs)
+                    .put("expiresAtFormatted", m.expiresAtFormatted)
+            )
+        }
+        return obj.toString()
+    }
+
+    private fun decodeOwnedShopMeta(raw: String): Map<String, OwnedShopItemMeta> {
+        if (raw.isBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val out = linkedMapOf<String, OwnedShopItemMeta>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val o = obj.optJSONObject(k) ?: continue
+                val id = o.optString("itemId", k).ifBlank { k }
+                out[id] = OwnedShopItemMeta(
+                    itemId = id,
+                    category = o.optString("category", ""),
+                    name = o.optString("name", ""),
+                    purchasedAtMs = o.optLong("purchasedAtMs", 0L),
+                    validityDays = o.optInt("validityDays", 0),
+                    isPermanent = o.optBoolean("isPermanent", true),
+                    expiresAtMs = o.optLong("expiresAtMs", 0L),
+                    expiresAtFormatted = o.optString("expiresAtFormatted", "")
+                )
+            }
+            out
+        }.getOrDefault(emptyMap())
+    }
+
     suspend fun addBackpackItem(itemId: String) {
         if (itemId.isBlank()) return
         context.auraDataStore.edit { prefs ->
@@ -787,7 +872,7 @@ class UserPreferences(private val context: Context) {
                     val current = prefs[Keys.EQUIPPED_PROFILE_CARD_ID]
                     prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = if (current == item.id) "" else item.id
                 }
-                ShopCategory.PROP -> Unit
+                ShopCategory.WALLPAPER, ShopCategory.VIP, ShopCategory.GIFT, ShopCategory.PROP -> Unit
             }
         }
     }
@@ -1190,7 +1275,11 @@ class UserPreferences(private val context: Context) {
                 }
             }
             if (myRoomId.isNotBlank()) prefs[Keys.MY_ROOM_ID] = myRoomId
-            if (!equippedFrameId.isNullOrBlank()) prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
+            if (!equippedFrameId.isNullOrBlank()) {
+                prefs[Keys.EQUIPPED_FRAME_ID] = equippedFrameId
+            } else {
+                prefs.remove(Keys.EQUIPPED_FRAME_ID)
+            }
             if (!equippedEntryId.isNullOrBlank()) {
                 val sameEntry = prefs[Keys.EQUIPPED_ENTRY_ID] == equippedEntryId
                 prefs[Keys.EQUIPPED_ENTRY_ID] = equippedEntryId
@@ -1217,8 +1306,16 @@ class UserPreferences(private val context: Context) {
                 prefs.remove(Keys.EQUIPPED_ENTRY_URL)
                 prefs.remove(Keys.EQUIPPED_ENTRY_TYPE)
             }
-            if (!equippedBubbleId.isNullOrBlank()) prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
-            if (!equippedGiftPattiId.isNullOrBlank()) prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
+            if (!equippedBubbleId.isNullOrBlank()) {
+                prefs[Keys.EQUIPPED_BUBBLE_ID] = equippedBubbleId
+            } else {
+                prefs.remove(Keys.EQUIPPED_BUBBLE_ID)
+            }
+            if (!equippedGiftPattiId.isNullOrBlank()) {
+                prefs[Keys.EQUIPPED_PATTI_ID] = equippedGiftPattiId
+            } else {
+                prefs.remove(Keys.EQUIPPED_PATTI_ID)
+            }
             if (equippedProfileCardId != null) prefs[Keys.EQUIPPED_PROFILE_CARD_ID] = equippedProfileCardId
         }
     }

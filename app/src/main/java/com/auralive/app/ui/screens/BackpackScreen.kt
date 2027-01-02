@@ -87,7 +87,9 @@ fun BackpackScreen(
             .toSet()
     }
     val visibleCategories = remember(profile.vipLevel) {
-        ShopCategory.entries.filter { it != ShopCategory.PROFILE_CARD || profile.vipLevel > 0 }
+        ShopCategory.entries.filter {
+            it != ShopCategory.PROFILE_CARD || profile.vipLevel > 0
+        }
     }
 
     val ownedFrames = remember(effectiveOwnedIds, selectedCategory, catalogRev) {
@@ -330,7 +332,7 @@ fun BackpackScreen(
                             ShopCategory.SPECIAL_UID -> profile.uid == item.previewLabel
                             ShopCategory.GIFT_PATTI -> profile.equippedGiftPattiId == item.id
                             ShopCategory.PROFILE_CARD -> profile.equippedProfileCardId == item.id
-                            ShopCategory.PROP -> false
+                            ShopCategory.WALLPAPER, ShopCategory.VIP, ShopCategory.GIFT, ShopCategory.PROP -> false
                         }
                         val itemColors = item.colorHexList.map { Color(it) }
 
@@ -361,7 +363,7 @@ fun BackpackScreen(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            if (item.category == ShopCategory.PROP) {
+                            if (item.category in setOf(ShopCategory.PROP, ShopCategory.WALLPAPER, ShopCategory.VIP, ShopCategory.GIFT)) {
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()

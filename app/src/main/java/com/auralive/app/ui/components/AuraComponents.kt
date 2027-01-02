@@ -933,18 +933,33 @@ fun ShopItemVisualPreview(
                     }
                 }
             }
+            com.auralive.app.data.ShopCategory.WALLPAPER,
+            com.auralive.app.data.ShopCategory.VIP,
+            com.auralive.app.data.ShopCategory.GIFT,
             com.auralive.app.data.ShopCategory.PROP -> {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(brush.let { Brush.radialGradient(itemColors) }),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = emoji,
-                        fontSize = 28.sp
+                val asset = frameAssetName?.trim().orEmpty()
+                if (asset.startsWith("http", ignoreCase = true)) {
+                    AsyncImage(
+                        model = asset,
+                        contentDescription = previewLabel,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(14.dp))
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(brush.let { Brush.radialGradient(itemColors) }),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = emoji,
+                            fontSize = 28.sp
+                        )
+                    }
                 }
             }
         }

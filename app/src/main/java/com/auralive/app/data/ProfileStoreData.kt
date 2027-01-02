@@ -59,6 +59,9 @@ data class WalletTransaction(
 enum class ShopCategory(val label: String) {
     FRAME("Frame"),
     ENTRY("Entry"),
+    WALLPAPER("Wallpaper"),
+    VIP("VIP"),
+    GIFT("Gift"),
     CHAT_BUBBLE("Chat Bubble"),
     SPECIAL_UID("Special UID"),
     GIFT_PATTI("Gift Patti"),
@@ -526,6 +529,11 @@ object ProfileStoreData {
     private var dynamicVipItems: List<ShopItem> = emptyList()
 
     @Volatile
+    private var cachedAdminShopRecords: List<AdminShopItemRecord> = emptyList()
+
+    fun adminShopRecords(): List<AdminShopItemRecord> = cachedAdminShopRecords
+
+    @Volatile
     var isRemoteCatalogLoaded: Boolean = false
         private set
 
@@ -804,6 +812,7 @@ object ProfileStoreData {
 
     fun mergeAdminShopItems(items: List<AdminShopItemRecord>) {
         val active = items.filter { it.isActive && it.fileUrl.isNotBlank() }
+        cachedAdminShopRecords = active
         val nextAdminFrames = active
             .filter { it.category.equals("frame", ignoreCase = true) }
             .map { item ->
@@ -811,7 +820,7 @@ object ProfileStoreData {
                 val parsedVip = rawLevel.removePrefix("vip").trim().toIntOrNull()?.coerceIn(1, 7) ?: 0
                 val isHiddenItem = !item.visibleInShop
                 FrameItem(
-                    id = "admin_${item.id}",
+                    id = item.id,
                     name = item.name,
                     svgaUrl = item.fileUrl.trim(),
                     previewImageUrl = item.previewUrl.trim().ifBlank { item.fileUrl.trim() },
@@ -829,25 +838,31 @@ object ProfileStoreData {
         val nextAdminNonFrames = active.mapNotNull { item ->
             val cat = when (item.category.trim().lowercase()) {
                 "entry", "entry_animation" -> ShopCategory.ENTRY
+                "wallpaper" -> ShopCategory.WALLPAPER
+                "vip" -> ShopCategory.VIP
+                "gift" -> ShopCategory.GIFT
                 "chat_bubble" -> ShopCategory.CHAT_BUBBLE
                 "special_uid" -> ShopCategory.SPECIAL_UID
                 "gift_patti" -> ShopCategory.GIFT_PATTI
-                "vip", "prop" -> ShopCategory.PROP
+                "prop" -> ShopCategory.PROP
                 else -> return@mapNotNull null
             }
             val (emoji, colors) = when (cat) {
                 ShopCategory.ENTRY -> "✨" to listOf(0xFF6366F1, 0xFFEC4899)
+                ShopCategory.WALLPAPER -> "🖼️" to listOf(0xFF0EA5E9, 0xFF6366F1)
+                ShopCategory.VIP -> "👑" to listOf(0xFFF59E0B, 0xFF9333EA)
+                ShopCategory.GIFT -> "🎁" to listOf(0xFFEC4899, 0xFFF97316)
                 ShopCategory.CHAT_BUBBLE -> "💬" to listOf(0xFF6D28D9, 0xFFA855F7)
                 ShopCategory.SPECIAL_UID -> "👑" to listOf(0xFFF59E0B, 0xFFEF4444)
                 ShopCategory.GIFT_PATTI -> "🎀" to listOf(0xFFD97706, 0xFFFACC15)
                 else -> "💎" to listOf(0xFFF59E0B, 0xFF9333EA)
             }
             ShopItem(
-                id = "admin_${item.id}",
+                id = item.id,
                 name = item.name,
                 category = cat,
                 priceDiamonds = item.price.coerceAtLeast(1),
-                previewLabel = if (item.validityDays > 0) "${item.validityDays} Days" else "Permanent",
+                previewLabel = if (item.validityDays > 0) "${item.validityDays} din" else "Permanent",
                 emoji = emoji,
                 colorHexList = colors,
                 frameAssetName = item.fileUrl.trim(),
@@ -895,7 +910,9 @@ object ProfileStoreData {
     fun shopItemById(id: String?): ShopItem? {
         val clean = id?.trim()
         if (clean.isNullOrBlank()) return null
+        val stripped = clean.removePrefix("admin_")
         return shopItems.firstOrNull { it.id == clean }
+            ?: shopItems.firstOrNull { it.id == stripped }
             ?: shopItems.firstOrNull { it.id.equals(clean, ignoreCase = true) }
     }
 
@@ -915,7 +932,9 @@ object ProfileStoreData {
             "frame_cyber", "frame_6" -> "frame_vip_6"
             else -> id
         }
+        val stripped = mappedId.removePrefix("admin_")
         return frames.firstOrNull { it.id == mappedId }
+            ?: frames.firstOrNull { it.id == stripped }
     }
 
     fun frameSvgaForId(id: String?): String? = svgaFrameById(id)?.svgaUrl

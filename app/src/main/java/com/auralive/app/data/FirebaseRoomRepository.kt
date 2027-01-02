@@ -76,7 +76,27 @@ data class FirebaseUserProfile(
     val grantedSpecialUid: String? = null,
     val grantedVipLevel: Int? = null,
     val backpackItemIds: Set<String> = emptySet(),
+    val ownedShopItems: Map<String, OwnedShopItemMeta> = emptyMap(),
     val equippedProfileCardId: String? = null
+)
+
+data class OwnedShopItemMeta(
+    val itemId: String,
+    val category: String = "",
+    val name: String = "",
+    val purchasedAtMs: Long = 0L,
+    val validityDays: Int = 0,
+    val isPermanent: Boolean = true,
+    val expiresAtMs: Long = 0L,
+    val expiresAtFormatted: String = ""
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        !isPermanent && expiresAtMs > 0L && nowMs > expiresAtMs
+}
+
+data class ShopPurchaseOutcome(
+    val newCoins: Long,
+    val itemMeta: OwnedShopItemMeta
 )
 
 data class RoomPresenceParticipant(
@@ -364,6 +384,15 @@ object FirebaseRoomRepository {
 
     @Volatile
     private var appContextRef: Context? = null
+
+    @Volatile
+    private var cachedShopAuthUid: String = ""
+
+    @Volatile
+    private var cachedAdminShopItemsList: List<AdminShopItemRecord>? = null
+
+    @Volatile
+    private var lastCleanedExpiredKey: String = ""
 
     private const val PREFS_DEDUPE = "aura_firestore_dedupe_cache"
     private val auraWriteTotal = java.util.concurrent.atomic.AtomicInteger(0)
@@ -817,12 +846,79 @@ object FirebaseRoomRepository {
         }
     }
 
+    private fun parseOwnedShopItemsMap(snap: com.google.firebase.firestore.DocumentSnapshot): Map<String, OwnedShopItemMeta> {
+        val rawMap = snap.get("ownedShopItems") as? Map<*, *> ?: return emptyMap()
+        val out = linkedMapOf<String, OwnedShopItemMeta>()
+        rawMap.forEach { (k, v) ->
+            val key = k?.toString()?.trim().orEmpty()
+            val entry = v as? Map<*, *> ?: return@forEach
+            if (key.isBlank()) return@forEach
+            val itemId = (entry["itemId"] as? String)?.trim().orEmpty().ifBlank { key }
+            val expiresAt = (entry["expiresAt"] as? Number)?.toLong() ?: 0L
+            val validity = (entry["validityDays"] as? Number)?.toInt() ?: 0
+            val isPerm = (entry["isPermanent"] as? Boolean) ?: (validity <= 0 && expiresAt <= 0L)
+            out[itemId] = OwnedShopItemMeta(
+                itemId = itemId,
+                category = (entry["category"] as? String).orEmpty().trim().lowercase(),
+                name = (entry["name"] as? String).orEmpty().trim(),
+                purchasedAtMs = (entry["purchasedAt"] as? Number)?.toLong() ?: 0L,
+                validityDays = validity,
+                isPermanent = isPerm,
+                expiresAtMs = expiresAt,
+                expiresAtFormatted = (entry["expiresAtFormatted"] as? String).orEmpty()
+            )
+        }
+        return out
+    }
+
     private fun parseUserProfileSnapshot(
         authUid: String,
         snap: com.google.firebase.firestore.DocumentSnapshot
     ): FirebaseUserProfile? {
         if (!snap.exists()) return null
+        val nowMs = System.currentTimeMillis()
         val numUid = (snap.getLong("uid") ?: START_USER_UID).coerceAtLeast(START_USER_UID)
+        val rawOwnedMap = parseOwnedShopItemsMap(snap)
+        val expiredIds = rawOwnedMap.values
+            .filter { it.isExpired(nowMs) }
+            .map { it.itemId }
+            .toSet()
+        val activeOwnedMap = rawOwnedMap.filterKeys { it !in expiredIds }
+        val activeOwnedIds = (readStringSet(snap, "backpackItemIds") + activeOwnedMap.keys)
+            .filterNot { id ->
+                id in expiredIds || id.removePrefix("admin_") in expiredIds
+            }
+            .toSet()
+
+        fun clearIfExpired(equippedId: String?): String? {
+            val clean = equippedId?.ifBlank { null } ?: return null
+            return if (clean in expiredIds || clean.removePrefix("admin_") in expiredIds) null else clean
+        }
+
+        val eqFrame = clearIfExpired(snap.getString("equippedFrameId"))
+        val eqEntry = clearIfExpired(snap.getString("equippedEntryId"))
+        val eqBubble = clearIfExpired(snap.getString("equippedBubbleId"))
+        val eqPatti = clearIfExpired(snap.getString("equippedGiftPattiId"))
+        val eqProfileCard = clearIfExpired(snap.getString("equippedProfileCardId"))
+
+        if (expiredIds.isNotEmpty()) {
+            val cleanKey = "$authUid:${expiredIds.sorted().joinToString(",")}"
+            if (lastCleanedExpiredKey != cleanKey) {
+                lastCleanedExpiredKey = cleanKey
+                cleanupExpiredShopItemsAsync(
+                    authUid = authUid,
+                    expiredIds = expiredIds,
+                    activeBackpackIds = activeOwnedIds,
+                    activeOwnedMap = activeOwnedMap,
+                    clearFrame = snap.getString("equippedFrameId")?.ifBlank { null } != eqFrame,
+                    clearEntry = snap.getString("equippedEntryId")?.ifBlank { null } != eqEntry,
+                    clearBubble = snap.getString("equippedBubbleId")?.ifBlank { null } != eqBubble,
+                    clearPatti = snap.getString("equippedGiftPattiId")?.ifBlank { null } != eqPatti,
+                    clearCard = snap.getString("equippedProfileCardId")?.ifBlank { null } != eqProfileCard
+                )
+            }
+        }
+
         return FirebaseUserProfile(
             googleUid = authUid,
             ownerUid = numUid.toString(),
@@ -839,17 +935,63 @@ object FirebaseRoomRepository {
             wealthXp = snap.getLong("wealthXp") ?: 0L,
             isBanned = snap.getBoolean("isBanned") ?: false,
             myRoomId = snap.getString("myRoomId").orEmpty().ifBlank { computeRoomIdForUid(numUid) },
-            equippedFrameId = snap.getString("equippedFrameId")?.ifBlank { null },
-            equippedEntryId = snap.getString("equippedEntryId")?.ifBlank { null },
-            equippedEntryUrl = snap.getString("equippedEntryUrl").orEmpty(),
-            equippedEntryType = snap.getString("equippedEntryType").orEmpty(),
-            equippedBubbleId = snap.getString("equippedBubbleId")?.ifBlank { null },
-            equippedGiftPattiId = snap.getString("equippedGiftPattiId")?.ifBlank { null },
+            equippedFrameId = eqFrame,
+            equippedEntryId = eqEntry,
+            equippedEntryUrl = if (eqEntry == null) "" else snap.getString("equippedEntryUrl").orEmpty(),
+            equippedEntryType = if (eqEntry == null) "" else snap.getString("equippedEntryType").orEmpty(),
+            equippedBubbleId = eqBubble,
+            equippedGiftPattiId = eqPatti,
             grantedSpecialUid = snap.getString("grantedSpecialUid")?.ifBlank { null },
             grantedVipLevel = snap.getLong("vipLevel")?.toInt(),
-            backpackItemIds = readStringSet(snap, "backpackItemIds"),
-            equippedProfileCardId = snap.getString("equippedProfileCardId")
+            backpackItemIds = activeOwnedIds,
+            ownedShopItems = activeOwnedMap,
+            equippedProfileCardId = eqProfileCard
         )
+    }
+
+    private fun cleanupExpiredShopItemsAsync(
+        authUid: String,
+        expiredIds: Set<String>,
+        activeBackpackIds: Set<String>,
+        activeOwnedMap: Map<String, OwnedShopItemMeta>,
+        clearFrame: Boolean,
+        clearEntry: Boolean,
+        clearBubble: Boolean,
+        clearPatti: Boolean,
+        clearCard: Boolean
+    ) {
+        val ctx = appContextRef ?: return
+        val fs = getFirestore(ctx) ?: return
+        val ownedPayload = activeOwnedMap.mapValues { (_, m) ->
+            mutableMapOf<String, Any>(
+                "itemId" to m.itemId,
+                "category" to m.category,
+                "name" to m.name,
+                "purchasedAt" to m.purchasedAtMs,
+                "validityDays" to m.validityDays,
+                "isPermanent" to m.isPermanent
+            ).apply {
+                if (!m.isPermanent && m.expiresAtMs > 0L) {
+                    put("expiresAt", m.expiresAtMs)
+                    put("expiresAtFormatted", m.expiresAtFormatted)
+                }
+            }
+        }
+        val updates = mutableMapOf<String, Any>(
+            "backpackItemIds" to activeBackpackIds.sorted(),
+            "ownedShopItems" to ownedPayload
+        )
+        if (clearFrame) updates["equippedFrameId"] = ""
+        if (clearEntry) {
+            updates["equippedEntryId"] = ""
+            updates["equippedEntryUrl"] = ""
+            updates["equippedEntryType"] = ""
+        }
+        if (clearBubble) updates["equippedBubbleId"] = ""
+        if (clearPatti) updates["equippedGiftPattiId"] = ""
+        if (clearCard) updates["equippedProfileCardId"] = ""
+        logWrite("cleanupExpiredShopItems", "$COL_USERS/$authUid")
+        fs.collection(COL_USERS).document(authUid).update(updates)
     }
 
     /** Lightweight real-time listener on own user doc so Admin ban/coins/diamonds/VIP/frame sync immediately. */
@@ -3734,25 +3876,37 @@ object FirebaseRoomRepository {
         }
     }
 
-    suspend fun fetchAdminShopItems(context: Context): List<AdminShopItemRecord> {
+    suspend fun fetchAdminShopItems(
+        context: Context,
+        forceRefresh: Boolean = false
+    ): List<AdminShopItemRecord> {
         val fs = getFirestore(context) ?: return emptyList()
-        if (currentAuthUid().isBlank()) return emptyList()
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return emptyList()
+        if (!forceRefresh && cachedShopAuthUid == authUid && cachedAdminShopItemsList != null) {
+            return cachedAdminShopItemsList.orEmpty()
+        }
         return try {
             val snap = fs.collection(COL_SHOP_ITEMS).get().await()
-            snap.documents.mapNotNull { d ->
+            val list = snap.documents.mapNotNull { d ->
                 val name = d.getString("name").orEmpty().trim()
-                val fileUrl = d.getString("fileUrl").orEmpty().trim()
+                val previewUrl = d.getString("previewUrl").orEmpty().trim()
+                    .ifBlank { d.getString("imageUrl").orEmpty().trim() }
+                val fileUrl = d.getString("fileUrl").orEmpty().trim().ifBlank { previewUrl }
                 if (name.isBlank() || fileUrl.isBlank()) return@mapNotNull null
+                val visibleInShop = d.getBoolean("visibleInShop")
+                    ?: d.getBoolean("isVisible")
+                    ?: true
                 AdminShopItemRecord(
                     id = d.id,
-                    category = d.getString("category").orEmpty().lowercase(),
+                    category = d.getString("category").orEmpty().trim().lowercase(),
                     name = name,
-                    price = (d.getLong("price") ?: 0L).toInt(),
-                    priceType = d.getString("priceType").orEmpty().ifBlank { "diamonds" }.lowercase(),
-                    validityDays = (d.getLong("validityDays") ?: 0L).toInt(),
+                    price = (d.getLong("price") ?: 0L).toInt().coerceAtLeast(0),
+                    priceType = d.getString("priceType").orEmpty().ifBlank { "coins" }.lowercase(),
+                    validityDays = (d.getLong("validityDays") ?: 0L).toInt().coerceAtLeast(0),
                     fileUrl = fileUrl,
-                    previewUrl = d.getString("previewUrl").orEmpty().trim(),
-                    visibleInShop = d.getBoolean("visibleInShop") ?: true,
+                    previewUrl = previewUrl,
+                    visibleInShop = visibleInShop,
                     isActive = d.getBoolean("isActive") ?: true,
                     giftType = d.getString("giftType").orEmpty().ifBlank { "normal" }.lowercase(),
                     animationFormat = d.getString("animationFormat").orEmpty().ifBlank { "svga" }.lowercase(),
@@ -3760,8 +3914,153 @@ object FirebaseRoomRepository {
                     frameLevel = d.getString("frameLevel").orEmpty().ifBlank { "normal" }.lowercase()
                 )
             }
-        } catch (_: Exception) {
+            cachedShopAuthUid = authUid
+            cachedAdminShopItemsList = list
+            list
+        } catch (e: Exception) {
+            Log.w("AuraShop", "fetchAdminShopItems failed: ${e.message}")
             emptyList()
+        }
+    }
+
+    /**
+     * Atomically buys a Shop item in ONE Firestore transaction:
+     * 1) Deducts Coins from users/{authUid}.
+     * 2) Adds item's Firestore doc ID to backpackItemIds + ownedShopItems (with expiresAt only when validityDays > 0).
+     * 3) Creates a "Shop Kharid" entry in coinHistory.
+     */
+    suspend fun purchaseAdminShopItem(
+        context: Context,
+        item: AdminShopItemRecord,
+        ownerUid: String,
+        ownerName: String
+    ): Result<ShopPurchaseOutcome> {
+        val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
+        val price = item.price.coerceAtLeast(0)
+        if (price <= 0) return Result.failure(IllegalArgumentException("Invalid item price"))
+
+        val userRef = fs.collection(COL_USERS).document(authUid)
+        val historyRef = fs.collection(COL_COIN_HISTORY).document()
+        val nowMs = System.currentTimeMillis()
+        val dateFmt = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
+        val dateTimeFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH)
+        val isPerm = item.validityDays <= 0
+        val expiresAtMs = if (isPerm) 0L else nowMs + item.validityDays.toLong() * 86_400_000L
+        val expiresAtFormatted = if (isPerm) "" else dateFmt.format(Date(expiresAtMs))
+
+        val itemMeta = OwnedShopItemMeta(
+            itemId = item.id,
+            category = item.category,
+            name = item.name,
+            purchasedAtMs = nowMs,
+            validityDays = item.validityDays,
+            isPermanent = isPerm,
+            expiresAtMs = expiresAtMs,
+            expiresAtFormatted = expiresAtFormatted
+        )
+
+        return try {
+            val newCoinBalance = fs.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("User account nahi mila")
+                }
+                if (userSnap.getBoolean("isBanned") == true) {
+                    throw IllegalStateException("Account banned hai")
+                }
+                val currentCoins = userSnap.getLong("coin") ?: 0L
+                if (currentCoins < price.toLong()) {
+                    throw IllegalStateException("Coin kam hain")
+                }
+
+                val existingOwned = parseOwnedShopItemsMap(userSnap).toMutableMap()
+                val already = existingOwned[item.id] ?: existingOwned["admin_${item.id}"]
+                if (already != null && !already.isExpired(nowMs)) {
+                    throw IllegalStateException("Ye item pehle se kharida hua hai")
+                }
+
+                val activeOwned = existingOwned.filterValues { !it.isExpired(nowMs) }.toMutableMap()
+                val entryMap = mutableMapOf<String, Any>(
+                    "itemId" to item.id,
+                    "category" to item.category,
+                    "name" to item.name,
+                    "purchasedAt" to nowMs,
+                    "validityDays" to item.validityDays,
+                    "isPermanent" to isPerm
+                )
+                if (!isPerm) {
+                    entryMap["expiresAt"] = expiresAtMs
+                    entryMap["expiresAtFormatted"] = expiresAtFormatted
+                }
+
+                val nextOwnedPayload = mutableMapOf<String, Any>()
+                activeOwned.forEach { (k, m) ->
+                    val map = mutableMapOf<String, Any>(
+                        "itemId" to m.itemId,
+                        "category" to m.category,
+                        "name" to m.name,
+                        "purchasedAt" to m.purchasedAtMs,
+                        "validityDays" to m.validityDays,
+                        "isPermanent" to m.isPermanent
+                    )
+                    if (!m.isPermanent && m.expiresAtMs > 0L) {
+                        map["expiresAt"] = m.expiresAtMs
+                        map["expiresAtFormatted"] = m.expiresAtFormatted
+                    }
+                    nextOwnedPayload[k] = map
+                }
+                nextOwnedPayload[item.id] = entryMap
+
+                val currentBackpack = readStringSet(userSnap, "backpackItemIds")
+                    .filter { id -> existingOwned[id]?.isExpired(nowMs) != true }
+                    .toMutableSet()
+                currentBackpack.add(item.id)
+
+                val resolvedUid = ownerUid.trim().ifBlank {
+                    userSnap.getLong("uid")?.toString().orEmpty()
+                }
+                val resolvedName = ownerName.trim().ifBlank {
+                    userSnap.getString("name").orEmpty().ifBlank { "Aura User" }
+                }
+
+                val nextCoins = (currentCoins - price.toLong()).coerceAtLeast(0L)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "coin" to nextCoins,
+                        "backpackItemIds" to currentBackpack.sorted(),
+                        "ownedShopItems" to nextOwnedPayload
+                    )
+                )
+
+                val historyPayload = mapOf(
+                    "uid" to resolvedUid,
+                    "authUid" to authUid,
+                    "senderAuthUid" to authUid,
+                    "userName" to resolvedName,
+                    "type" to "shop_purchase",
+                    "title" to "Shop Kharid",
+                    "itemName" to item.name,
+                    "itemId" to item.id,
+                    "amount" to price,
+                    "currency" to "Coins",
+                    "sign" to "-",
+                    "actor" to "Shop Kharid",
+                    "note" to "Shop Kharid: ${item.name}",
+                    "createdAtMs" to nowMs,
+                    "dateTime" to dateTimeFmt.format(Date(nowMs))
+                )
+                tx.set(historyRef, historyPayload)
+                nextCoins
+            }.await()
+
+            saveSyncedBackpackCached(context, authUid, getSyncedBackpackCached(context, authUid) + item.id)
+            logWrite("purchaseAdminShopItem", "$COL_USERS+$COL_COIN_HISTORY")
+            Result.success(ShopPurchaseOutcome(newCoins = newCoinBalance, itemMeta = itemMeta))
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

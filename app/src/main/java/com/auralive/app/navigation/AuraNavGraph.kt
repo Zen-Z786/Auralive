@@ -478,6 +478,7 @@ fun AuraNavGraph(
     val discoverListState = rememberLazyListState()
     val messagesListState = rememberLazyListState()
     var rooms by remember { mutableStateOf(savedRooms) }
+    val ownedShopMeta by userPreferences.ownedShopMetaFlow.collectAsState(initial = emptyMap())
     var adminBanners by remember { mutableStateOf<List<BannerItem>>(emptyList()) }
     var adminNotices by remember { mutableStateOf<List<AdminNoticeRecord>>(emptyList()) }
     var activePopupNotice by remember { mutableStateOf<AdminNoticeRecord?>(null) }
@@ -1361,6 +1362,7 @@ fun AuraNavGraph(
                     .filterNot { ProfileStoreData.isVipCosmeticForOtherTier(it, activeVipLvl) }
                     .toSet()
             )
+            userPreferences.syncOwnedShopMeta(fbUser.ownedShopItems)
             userPreferences.syncVipBackpackItems(activeVipLvl)
             val missingEquipped = equippedIds.filterNot { it in fbUser.backpackItemIds }.toSet()
             if (missingEquipped.isNotEmpty()) {
@@ -1483,6 +1485,7 @@ fun AuraNavGraph(
                     remoteVipLevel = liveUser.grantedVipLevel ?: 0
                 )
                 userPreferences.mergeBackpackItems(liveUser.backpackItemIds)
+                userPreferences.syncOwnedShopMeta(liveUser.ownedShopItems)
             }
         }
         val grantsListener = FirebaseRoomRepository.observeUserGrants(context, currentProfile.uid) { grantedIds, specialUid, vipLevel ->
@@ -3194,38 +3197,71 @@ fun AuraNavGraph(
                 ShopScreen(
                     profile = currentProfile,
                     ownedItemIds = backpackItemIds,
+                    ownedShopMeta = ownedShopMeta,
                     onBack = { navController.popBackStack() },
-                    onBuyItem = { item ->
-                        coroutineScope.launch {
-                            if (userPreferences.purchaseShopItem(item)) {
-                                FirebaseRoomRepository.spendDiamondsInFirestore(
-                                    context = context,
-                                    amount = item.priceDiamonds,
-                                    newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + item.priceDiamonds.toLong()),
-                                    newWealthXp = currentProfile.wealthXp + item.priceDiamonds.toLong()
-                                )
-                                // Save purchased item to Firestore so it restores on any device/login.
-                                FirebaseRoomRepository.addBackpackItemsToFirestore(
-                                    context = context,
-                                    itemIds = setOf(item.id)
-                                )
-                            }
+                    onPurchaseAdminItem = { item ->
+                        FirebaseRoomRepository.purchaseAdminShopItem(
+                            context = context,
+                            item = item,
+                            ownerUid = currentProfile.uid,
+                            ownerName = currentProfile.name
+                        ).onSuccess { outcome ->
+                            userPreferences.recordAdminShopPurchase(
+                                itemMeta = outcome.itemMeta,
+                                newCoins = outcome.newCoins,
+                                pricePaid = item.price
+                            )
                         }
                     },
-                    onBuyFrame = { frame ->
+                    onEquipAdminItem = { item ->
                         coroutineScope.launch {
-                            if (userPreferences.purchaseFrameItem(frame)) {
-                                FirebaseRoomRepository.spendDiamondsInFirestore(
-                                    context = context,
-                                    amount = frame.priceDiamonds,
-                                    newLevel = ProfileStoreData.wealthLevelForXp(currentProfile.wealthXp + frame.priceDiamonds.toLong()),
-                                    newWealthXp = currentProfile.wealthXp + frame.priceDiamonds.toLong()
-                                )
-                                FirebaseRoomRepository.addBackpackItemsToFirestore(
-                                    context = context,
-                                    itemIds = setOf(frame.id)
-                                )
+                            val cat = item.category.trim().lowercase()
+                            val updatedProfile = when (cat) {
+                                "frame" -> {
+                                    userPreferences.equipFrameById(item.id)
+                                    val nextId = if (currentProfile.equippedFrameId == item.id) null else item.id
+                                    syncEquippedFrameEverywhere(nextId)
+                                    currentProfile.copy(equippedFrameId = nextId)
+                                }
+                                "entry", "entry_animation" -> {
+                                    val isUnequip = currentProfile.equippedEntryId == item.id
+                                    val resolvedUrl = if (isUnequip) "" else item.fileUrl.trim()
+                                    val type = if (isUnequip || resolvedUrl.isBlank()) {
+                                        ""
+                                    } else {
+                                        RoomController.normalizeEntryMediaType(resolvedUrl, item.animationFormat)
+                                    }
+                                    val nextEntryId = if (isUnequip) null else item.id
+                                    userPreferences.equipEntry(
+                                        entryId = nextEntryId,
+                                        entryUrl = resolvedUrl,
+                                        entryType = type
+                                    )
+                                    if (resolvedUrl.isNotBlank()) {
+                                        RoomEntryVideoPrefetcher.prefetch(context, resolvedUrl)
+                                    }
+                                    currentProfile.copy(
+                                        equippedEntryId = nextEntryId,
+                                        equippedEntryUrl = resolvedUrl,
+                                        equippedEntryType = type
+                                    )
+                                }
+                                else -> currentProfile
                             }
+                            roomController.updateLocalUserProfile(updatedProfile)
+                            FirebaseRoomRepository.saveUserProfile(
+                                context = context,
+                                ownerUid = updatedProfile.uid,
+                                name = updatedProfile.name,
+                                avatarUrl = updatedProfile.avatarUrl,
+                                equippedFrameId = updatedProfile.equippedFrameId.orEmpty(),
+                                equippedEntryId = updatedProfile.equippedEntryId.orEmpty(),
+                                equippedBubbleId = updatedProfile.equippedBubbleId.orEmpty(),
+                                equippedGiftPattiId = updatedProfile.equippedGiftPattiId.orEmpty(),
+                                equippedEntryUrl = updatedProfile.equippedEntryUrl,
+                                equippedEntryType = updatedProfile.equippedEntryType,
+                                equippedProfileCardId = updatedProfile.equippedProfileCardId
+                            )
                         }
                     },
                     onOpenWallet = {
@@ -3308,7 +3344,7 @@ fun AuraNavGraph(
                                         equippedProfileCardId = if (currentProfile.equippedProfileCardId == item.id) "" else item.id
                                     )
                                 }
-                                ShopCategory.PROP -> {
+                                ShopCategory.WALLPAPER, ShopCategory.VIP, ShopCategory.GIFT, ShopCategory.PROP -> {
                                     userPreferences.equipBackpackItem(item)
                                     currentProfile
                                 }
