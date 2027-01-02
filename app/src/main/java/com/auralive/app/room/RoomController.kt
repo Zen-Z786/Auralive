@@ -419,6 +419,7 @@ class RoomController(
         val ctx = appContext
 
         // Clear UI & local state immediately so navigation back to HomeScreen never stalls.
+        voiceEngine.setMicEnabled(false)
         liveRoomListener = null
         observingRoomId = null
         knownRemotePresenceIds = null
@@ -2297,6 +2298,14 @@ class RoomController(
     private fun applyRealtimeSnapshot(snapshot: LiveRoomRealtimeSnapshot) {
         val current = _session.value ?: return
         if (current.room.id != snapshot.roomId) return
+
+        if (snapshot.isBlocked) {
+            voiceEngine.setMicEnabled(false)
+            voiceEngine.leaveChannel()
+            leaveRoom()
+            onForcedExit("Ye room admin dwara band kar diya gaya hai")
+            return
+        }
 
         val isLocalOwner = current.room.ownerId == LOCAL_USER_ID || current.room.isUserCreated
         val netId = myNetworkId

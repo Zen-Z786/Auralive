@@ -50,7 +50,8 @@ data class RankedEntry(
     val roomEmoji: String = "🎙️",
     val room: LiveRoom? = null,
     val user: DiscoverUser? = null,
-    val isCurrentUser: Boolean = false
+    val isCurrentUser: Boolean = false,
+    val isHiddenFromRanking: Boolean = false
 )
 
 data class LeaderboardResult(
@@ -209,7 +210,9 @@ object DiscoverCatalog {
         giftScoreBoosts: Map<String, Long>,
         myGiftActivityScore: Long,
         remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
-        remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList()
+        remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList(),
+        roomStatsMap: Map<String, FirebaseRoomStatRecord> = emptyMap(),
+        myAuthUid: String = ""
     ): LeaderboardResult {
         return when (option.kind) {
             RankingKind.USER -> computeUserLeaderboard(
@@ -218,20 +221,24 @@ object DiscoverCatalog {
                 currentProfile = currentProfile,
                 myGiftActivityScore = myGiftActivityScore,
                 giftScoreBoosts = giftScoreBoosts,
-                remoteUsers = remoteUsers
+                remoteUsers = remoteUsers,
+                myAuthUid = myAuthUid
             )
             RankingKind.ROOM -> computeRoomLeaderboard(
                 option = option,
                 period = period,
                 activeRooms = activeRooms,
-                currentProfile = currentProfile
+                currentProfile = currentProfile,
+                remoteUsers = remoteUsers,
+                roomStatsMap = roomStatsMap
             )
             RankingKind.FAMILY -> computeFamilyLeaderboard(
                 option = option,
                 period = period,
                 currentProfile = currentProfile,
                 familyState = familyState,
-                remoteFamilies = remoteFamilies
+                remoteFamilies = remoteFamilies,
+                remoteUsers = remoteUsers
             )
         }
     }
@@ -242,10 +249,17 @@ object DiscoverCatalog {
         currentProfile: UserProfile,
         myGiftActivityScore: Long,
         giftScoreBoosts: Map<String, Long>,
-        remoteUsers: List<FirebaseUserRankRecord>
+        remoteUsers: List<FirebaseUserRankRecord>,
+        myAuthUid: String = ""
     ): LeaderboardResult {
         val myUid = currentProfile.uid.ifBlank { "1001" }
         val myCountry = currentProfile.country.trim()
+        val isCurrentUserHidden = remoteUsers.any { rec ->
+            rec.hiddenFromRanking && (
+                (myUid.isNotBlank() && rec.uid == myUid) ||
+                    (myAuthUid.isNotBlank() && rec.userId == myAuthUid)
+                )
+        }
         val dedupedRemote = remoteUsers
             .filter { !it.hiddenFromRanking }
             .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
@@ -333,33 +347,34 @@ object DiscoverCatalog {
             )
         }
 
-        if (!foundCurrentUser) {
-            val myScore = when (option.id) {
-                "gift" -> myGiftActivityScore
-                "wealth" -> currentProfile.wealthXp.toLong()
-                "host" -> (currentProfile.followers * 10L)
-                else -> myGiftActivityScore
-            }
-            combinedEntries.add(
-                RankedEntry(
-                    rank = 0,
-                    entityId = RoomController.LOCAL_USER_ID,
-                    title = currentProfile.name.ifBlank { "Aura User" },
-                    subtitle = "UID: $myUid",
-                    uid = myUid,
-                    level = currentProfile.level,
-                    avatarIndex = currentProfile.avatarIndex,
-                    avatarUrl = currentProfile.avatarUrl,
-                    equippedFrameId = currentProfile.equippedFrameId,
-                    frameColors = frameColorsForId(currentProfile.equippedFrameId),
-                    score = myScore,
-                    isCurrentUser = true
-                )
-            )
+        val mySelfScore = when (option.id) {
+            "gift" -> myGiftActivityScore
+            "wealth" -> currentProfile.wealthXp.toLong()
+            "host" -> (currentProfile.followers * 10L)
+            else -> myGiftActivityScore
+        }
+        val selfFallbackEntry = RankedEntry(
+            rank = 0,
+            entityId = RoomController.LOCAL_USER_ID,
+            title = currentProfile.name.ifBlank { "Aura User" },
+            subtitle = "UID: $myUid",
+            uid = myUid,
+            level = currentProfile.level,
+            avatarIndex = currentProfile.avatarIndex,
+            avatarUrl = currentProfile.avatarUrl,
+            equippedFrameId = currentProfile.equippedFrameId,
+            frameColors = frameColorsForId(currentProfile.equippedFrameId),
+            score = mySelfScore,
+            isCurrentUser = true,
+            isHiddenFromRanking = isCurrentUserHidden
+        )
+
+        if (!foundCurrentUser && !isCurrentUserHidden) {
+            combinedEntries.add(selfFallbackEntry)
         }
 
         val sorted = combinedEntries
-            .filter { it.score > 0L || it.isCurrentUser && combinedEntries.size <= 1 && it.score > 0L }
+            .filter { it.score > 0L || (it.isCurrentUser && combinedEntries.size <= 1 && it.score > 0L) }
             .sortedWith(compareByDescending<RankedEntry> { it.score }.thenByDescending { it.level })
             .mapIndexed { idx, entry ->
                 entry.copy(
@@ -368,7 +383,13 @@ object DiscoverCatalog {
                 )
             }
 
-        val myEntry = sorted.firstOrNull { it.isCurrentUser } ?: combinedEntries.first { it.isCurrentUser }
+        val myEntry = if (isCurrentUserHidden) {
+            selfFallbackEntry.copy(rank = 0, isHiddenFromRanking = true)
+        } else {
+            sorted.firstOrNull { it.isCurrentUser }
+                ?: combinedEntries.firstOrNull { it.isCurrentUser }
+                ?: selfFallbackEntry
+        }
         return LeaderboardResult(option = option, period = period, entries = sorted, myEntry = myEntry)
     }
 
@@ -376,17 +397,33 @@ object DiscoverCatalog {
         option: RankingOption,
         period: RankingPeriod,
         activeRooms: List<LiveRoom>,
-        currentProfile: UserProfile
+        currentProfile: UserProfile,
+        remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
+        roomStatsMap: Map<String, FirebaseRoomStatRecord> = emptyMap()
     ): LeaderboardResult {
         val myCountry = currentProfile.country.trim()
+        val myUid = currentProfile.uid.ifBlank { "1001" }
+        val hiddenUids = remoteUsers.filter { it.hiddenFromRanking }.mapNotNull { it.uid.ifBlank { null } }.toSet()
+        val hiddenUserIds = remoteUsers.filter { it.hiddenFromRanking }.map { it.userId }.toSet()
+
+        fun isRoomHidden(room: LiveRoom): Boolean {
+            if (room.hiddenFromRanking) return true
+            if (roomStatsMap[room.id]?.hiddenFromRanking == true) return true
+            if (room.ownerUid.isNotBlank() && room.ownerUid in hiddenUids) return true
+            val rawOwner = room.ownerId.removePrefix("owner_").trim()
+            if (rawOwner.isNotBlank() && rawOwner in hiddenUserIds) return true
+            return false
+        }
+
         val sorted = activeRooms
-            .filter { !it.isBlocked && !it.hiddenFromRanking }
+            .filter { !it.isBlocked && !isRoomHidden(it) }
             .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .map { room ->
+                val stat = roomStatsMap[room.id]
                 val periodHeat = when (period) {
-                    RankingPeriod.TODAY -> room.giftScoreToday
-                    RankingPeriod.THIS_WEEK -> room.giftScoreWeek
-                    RankingPeriod.THIS_MONTH -> maxOf(room.giftScoreMonth, room.giftScoreTotal)
+                    RankingPeriod.TODAY -> maxOf(room.giftScoreToday, stat?.giftScoreToday ?: 0L)
+                    RankingPeriod.THIS_WEEK -> maxOf(room.giftScoreWeek, stat?.giftScoreWeek ?: 0L)
+                    RankingPeriod.THIS_MONTH -> maxOf(room.giftScoreMonth, room.giftScoreTotal, stat?.giftScoreMonth ?: 0L, stat?.giftScoreTotal ?: 0L)
                 }
                 val livePeopleBonus = if (room.isLive) {
                     RoomCatalog.parseListenerCount(room.listenerCount).coerceAtLeast(1L) * 50L
@@ -428,24 +465,48 @@ object DiscoverCatalog {
                 )
             }
 
-        val myUid = currentProfile.uid.ifBlank { "1001" }
-        val myEntry = sorted.firstOrNull { it.isCurrentUser } ?: RankedEntry(
-            rank = 0,
-            entityId = "my_personal_room",
-            title = "${currentProfile.name.ifBlank { runtimeStr("My", "मेरा") }}'s Room",
-            subtitle = "Room ID: $myUid",
-            uid = myUid,
-            level = currentProfile.level,
-            avatarIndex = currentProfile.avatarIndex,
-            avatarUrl = currentProfile.avatarUrl,
-            equippedFrameId = currentProfile.equippedFrameId,
-            frameColors = frameColorsForId(currentProfile.equippedFrameId),
-            score = 0L,
-            livePeopleLabel = runtimeStr("Not live right now", "अभी लाइव नहीं"),
-            roomEmoji = "🎙️",
-            room = null,
-            isCurrentUser = true
-        )
+        val myOwnedRoom = activeRooms.firstOrNull {
+            it.ownerId == RoomController.LOCAL_USER_ID || (myUid.isNotBlank() && it.ownerUid == myUid)
+        }
+        val isMyRoomHidden = (myOwnedRoom != null && isRoomHidden(myOwnedRoom)) || (myUid in hiddenUids)
+        val myEntry = if (isMyRoomHidden) {
+            RankedEntry(
+                rank = 0,
+                entityId = myOwnedRoom?.id ?: "my_personal_room",
+                title = myOwnedRoom?.name ?: "${currentProfile.name.ifBlank { runtimeStr("My", "मेरा") }}'s Room",
+                subtitle = "Room ID: ${myOwnedRoom?.uid ?: myUid}",
+                uid = myOwnedRoom?.uid ?: myUid,
+                level = currentProfile.level,
+                avatarIndex = currentProfile.avatarIndex,
+                avatarUrl = currentProfile.avatarUrl,
+                equippedFrameId = currentProfile.equippedFrameId,
+                frameColors = frameColorsForId(currentProfile.equippedFrameId),
+                score = 0L,
+                livePeopleLabel = "Ranking me nahi",
+                roomEmoji = myOwnedRoom?.emoji ?: "🎙️",
+                room = myOwnedRoom,
+                isCurrentUser = true,
+                isHiddenFromRanking = true
+            )
+        } else {
+            sorted.firstOrNull { it.isCurrentUser } ?: RankedEntry(
+                rank = 0,
+                entityId = "my_personal_room",
+                title = "${currentProfile.name.ifBlank { runtimeStr("My", "मेरा") }}'s Room",
+                subtitle = "Room ID: $myUid",
+                uid = myUid,
+                level = currentProfile.level,
+                avatarIndex = currentProfile.avatarIndex,
+                avatarUrl = currentProfile.avatarUrl,
+                equippedFrameId = currentProfile.equippedFrameId,
+                frameColors = frameColorsForId(currentProfile.equippedFrameId),
+                score = 0L,
+                livePeopleLabel = runtimeStr("Not live right now", "अभी लाइव नहीं"),
+                roomEmoji = "🎙️",
+                room = null,
+                isCurrentUser = true
+            )
+        }
         return LeaderboardResult(option = option, period = period, entries = sorted, myEntry = myEntry)
     }
 
@@ -454,51 +515,61 @@ object DiscoverCatalog {
         period: RankingPeriod,
         currentProfile: UserProfile,
         familyState: FamilyState?,
-        remoteFamilies: List<FirebaseFamilyRankRecord>
+        remoteFamilies: List<FirebaseFamilyRankRecord>,
+        remoteUsers: List<FirebaseUserRankRecord> = emptyList()
     ): LeaderboardResult {
         val myCountry = currentProfile.country.trim()
+        val myUid = currentProfile.uid.ifBlank { "1001" }
         val myFamNameKey = familyState?.name?.trim()?.lowercase().orEmpty()
+        val hiddenLeaderUids = remoteUsers.filter { it.hiddenFromRanking }.mapNotNull { it.uid.ifBlank { null } }.toSet()
         val entriesMap = linkedMapOf<String, RankedEntry>()
+        var isMyFamilyHidden = myUid in hiddenLeaderUids
 
         remoteFamilies
             .filter { myCountry.isBlank() || it.country.isBlank() || it.country.equals(myCountry, ignoreCase = true) }
             .forEach { rf ->
-            val key = rf.name.trim().lowercase()
-            val isMine = myFamNameKey.isNotBlank() && key == myFamNameKey
-            val periodPts = when (period) {
-                RankingPeriod.TODAY -> rf.pointsToday
-                RankingPeriod.THIS_WEEK -> rf.pointsWeek
-                RankingPeriod.THIS_MONTH -> maxOf(rf.pointsMonth, rf.pointsTotal)
+                val key = rf.name.trim().lowercase()
+                val isMine = myFamNameKey.isNotBlank() && key == myFamNameKey
+                val hiddenByAdmin = rf.hiddenFromRanking || rf.isBlocked ||
+                    (rf.leaderUid.isNotBlank() && rf.leaderUid in hiddenLeaderUids)
+                if (hiddenByAdmin) {
+                    if (isMine) isMyFamilyHidden = true
+                    return@forEach
+                }
+                val periodPts = when (period) {
+                    RankingPeriod.TODAY -> rf.pointsToday
+                    RankingPeriod.THIS_WEEK -> rf.pointsWeek
+                    RankingPeriod.THIS_MONTH -> maxOf(rf.pointsMonth, rf.pointsTotal)
+                }
+                val effectivePts = if (isMine && familyState != null) {
+                    maxOf(periodPts, familyState.points.toLong())
+                } else {
+                    periodPts
+                }
+                entriesMap[key] = RankedEntry(
+                    rank = 0,
+                    entityId = rf.id,
+                    title = rf.name,
+                    subtitle = "${rf.memberCount} Members",
+                    uid = rf.leaderUid,
+                    level = if (isMine) currentProfile.level else 1,
+                    avatarIndex = 0,
+                    avatarUrl = rf.leaderAvatarUrl,
+                    equippedFrameId = rf.leaderFrameId,
+                    frameColors = frameColorsForId(rf.leaderFrameId),
+                    score = effectivePts,
+                    memberCount = rf.memberCount,
+                    isCurrentUser = isMine
+                )
             }
-            val effectivePts = if (isMine && familyState != null) {
-                maxOf(periodPts, familyState.points.toLong())
-            } else {
-                periodPts
-            }
-            entriesMap[key] = RankedEntry(
-                rank = 0,
-                entityId = rf.id,
-                title = rf.name,
-                subtitle = "${rf.memberCount} Members",
-                uid = rf.leaderUid,
-                level = if (isMine) currentProfile.level else 1,
-                avatarIndex = 0,
-                avatarUrl = rf.leaderAvatarUrl,
-                equippedFrameId = rf.leaderFrameId,
-                frameColors = frameColorsForId(rf.leaderFrameId),
-                score = effectivePts,
-                memberCount = rf.memberCount,
-                isCurrentUser = isMine
-            )
-        }
 
-        if (familyState != null && myFamNameKey.isNotBlank() && !entriesMap.containsKey(myFamNameKey)) {
+        if (!isMyFamilyHidden && familyState != null && myFamNameKey.isNotBlank() && !entriesMap.containsKey(myFamNameKey)) {
             entriesMap[myFamNameKey] = RankedEntry(
                 rank = 0,
                 entityId = "my_family",
                 title = familyState.name,
                 subtitle = "${familyState.members.size} Members",
-                uid = currentProfile.uid.ifBlank { "1001" },
+                uid = myUid,
                 level = currentProfile.level,
                 avatarIndex = currentProfile.avatarIndex,
                 avatarUrl = currentProfile.avatarUrl,
@@ -519,21 +590,40 @@ object DiscoverCatalog {
                 )
             }
 
-        val myEntry = sorted.firstOrNull { it.isCurrentUser } ?: RankedEntry(
-            rank = 0,
-            entityId = "no_family",
-            title = runtimeStr("No Family yet", "अभी कोई फैमिली नहीं"),
-            subtitle = runtimeStr("Join from Profile > Family", "प्रोफ़ाइल > फैमिली से जुड़ें"),
-            uid = currentProfile.uid.ifBlank { "1001" },
-            level = currentProfile.level,
-            avatarIndex = currentProfile.avatarIndex,
-            avatarUrl = currentProfile.avatarUrl,
-            equippedFrameId = currentProfile.equippedFrameId,
-            frameColors = option.frameColorsByTier,
-            score = 0L,
-            memberCount = 0,
-            isCurrentUser = true
-        )
+        val myEntry = if (isMyFamilyHidden && familyState != null && myFamNameKey.isNotBlank()) {
+            RankedEntry(
+                rank = 0,
+                entityId = "my_family",
+                title = familyState.name,
+                subtitle = "${familyState.members.size} Members",
+                uid = myUid,
+                level = currentProfile.level,
+                avatarIndex = currentProfile.avatarIndex,
+                avatarUrl = currentProfile.avatarUrl,
+                equippedFrameId = currentProfile.equippedFrameId,
+                frameColors = frameColorsForId(currentProfile.equippedFrameId),
+                score = familyState.points.toLong(),
+                memberCount = familyState.members.size,
+                isCurrentUser = true,
+                isHiddenFromRanking = true
+            )
+        } else {
+            sorted.firstOrNull { it.isCurrentUser } ?: RankedEntry(
+                rank = 0,
+                entityId = "no_family",
+                title = runtimeStr("No Family yet", "अभी कोई फैमिली नहीं"),
+                subtitle = runtimeStr("Join from Profile > Family", "प्रोफ़ाइल > फैमिली से जुड़ें"),
+                uid = myUid,
+                level = currentProfile.level,
+                avatarIndex = currentProfile.avatarIndex,
+                avatarUrl = currentProfile.avatarUrl,
+                equippedFrameId = currentProfile.equippedFrameId,
+                frameColors = option.frameColorsByTier,
+                score = 0L,
+                memberCount = 0,
+                isCurrentUser = true
+            )
+        }
         return LeaderboardResult(option = option, period = period, entries = sorted, myEntry = myEntry)
     }
 }

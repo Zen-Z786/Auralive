@@ -102,6 +102,7 @@ import com.auralive.app.data.FamilyRepository
 import com.auralive.app.data.FeedbackEntry
 import com.auralive.app.data.FirebaseFamilyRankRecord
 import com.auralive.app.data.FirebaseRoomRepository
+import com.auralive.app.data.FirebaseRoomStatRecord
 import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.GiftMediaType
 import com.auralive.app.data.GlobalBlockedUser
@@ -510,6 +511,8 @@ fun AuraNavGraph(
     val shownPopupNoticeIds = remember { mutableSetOf<String>() }
     var rankedUsers by remember { mutableStateOf<List<FirebaseUserRankRecord>>(emptyList()) }
     var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
+    var roomStatsMap by remember { mutableStateOf<Map<String, FirebaseRoomStatRecord>>(emptyMap()) }
+    var forcedExitNoticeMessage by remember { mutableStateOf<String?>(null) }
     var myFamilyDetail by remember { mutableStateOf<FamilyDetail?>(null) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
@@ -1471,9 +1474,7 @@ fun AuraNavGraph(
             rooms = remoteRooms
             remoteRooms.firstOrNull { it.id == activeRoomSession?.room?.id }?.let { latestRoom ->
                 if (latestRoom.isBlocked) {
-                    onForcedRoomExit(
-                        runtimeStr("This room has been blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक कर दिया गया है")
-                    )
+                    onForcedRoomExit("Ye room admin dwara band kar diya gaya hai")
                 } else {
                     roomController.syncRoomMetadata(latestRoom)
                 }
@@ -1536,7 +1537,8 @@ fun AuraNavGraph(
         }
         val leaderboardListeners = FirebaseRoomRepository.observeLeaderboardData(
             context = context,
-            country = currentProfile.country
+            country = currentProfile.country,
+            onRoomStatsLoaded = { stats -> roomStatsMap = stats }
         ) { usersList, familiesList ->
             rankedUsers = usersList
             rankedFamilies = familiesList
@@ -1905,6 +1907,7 @@ fun AuraNavGraph(
                 popToHomeSafely()
             }
 
+            voiceEngine.setMicEnabled(false)
             voiceEngine.stopAudioMixing()
             musicPlayer.stopAndClear()
             roomController.leaveRoom()
@@ -1932,6 +1935,7 @@ fun AuraNavGraph(
 
     onForcedRoomExit = { reason ->
         closeActiveRoomCompletely()
+        forcedExitNoticeMessage = reason
         Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
     }
 
@@ -2028,10 +2032,11 @@ fun AuraNavGraph(
         ) {
             return
         }
-        if (room.isBlocked) {
+        val latestRoom = rooms.firstOrNull { it.id == room.id } ?: room
+        if (room.isBlocked || latestRoom.isBlocked) {
             Toast.makeText(
                 context,
-                runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है"),
+                "Ye room band kar diya gaya hai",
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -2088,10 +2093,11 @@ fun AuraNavGraph(
     }
 
     fun joinRoomWithChecks(room: LiveRoom) {
-        if (room.isBlocked) {
+        val latestRoom = rooms.firstOrNull { it.id == room.id } ?: room
+        if (room.isBlocked || latestRoom.isBlocked) {
             Toast.makeText(
                 context,
-                runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है"),
+                "Ye room band kar diya gaya hai",
                 Toast.LENGTH_SHORT
             ).show()
             return
@@ -2132,8 +2138,16 @@ fun AuraNavGraph(
 
     fun openOrCreateMyRoom() {
         coroutineScope.launch {
-            val existing = findMyRoom() ?: FirebaseRoomRepository.fetchMyOwnedRoom(context)
+            val localMine = findMyRoom()
+            val remoteMine = FirebaseRoomRepository.fetchMyOwnedRoom(context)
+            val existing = remoteMine ?: localMine
             if (existing != null) {
+                if (existing.isBlocked) {
+                    rooms = rooms.map { if (it.id == existing.id) existing else it }
+                    userPreferences.upsertSavedRoom(existing)
+                    Toast.makeText(context, "Ye room band kar diya gaya hai", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
                 val myUid = currentProfile.uid.ifBlank { existing.ownerUid }
                 val canonicalRoomId = existing.id.ifBlank {
                     FirebaseRoomRepository.computeRoomIdForUidString(myUid)
@@ -2819,7 +2833,7 @@ fun AuraNavGraph(
                 val joinedRooms = remember(rooms, joinedRoomIds, roomModerationMap, myRoom?.id, myUid) {
                     rooms
                         .filter { room ->
-                            room.id != myRoom?.id && (
+                            !room.isBlocked && room.id != myRoom?.id && (
                                 joinedRoomIds.contains(room.id) ||
                                     roomModerationMap[room.id]?.savedMembers?.any { it.uid == myUid } == true
                                 )
@@ -2899,6 +2913,8 @@ fun AuraNavGraph(
                     myGiftActivityScore = myGiftActivityScore,
                     remoteUsers = rankedUsers,
                     remoteFamilies = rankedFamilies,
+                    roomStatsMap = roomStatsMap,
+                    myAuthUid = myAuthUid,
                     followedUserIds = followedUserIds,
                     listState = discoverListState,
                     unreadMessagesCount = unreadChatsCount,
@@ -3016,6 +3032,8 @@ fun AuraNavGraph(
                     myGiftActivityScore = myGiftActivityScore,
                     remoteUsers = rankedUsers,
                     remoteFamilies = rankedFamilies,
+                    roomStatsMap = roomStatsMap,
+                    myAuthUid = myAuthUid,
                     onBack = { navController.popBackStack() },
                     onUserClick = { user ->
                         navController.navigate(Screen.UserProfileRoute.createRoute(user.id))
@@ -4920,6 +4938,33 @@ fun AuraNavGraph(
         )
     }
 
+    val forcedExitNotice = forcedExitNoticeMessage
+    if (forcedExitNotice != null) {
+        val colors = AuraTheme.colors
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { forcedExitNoticeMessage = null },
+            containerColor = colors.surface,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            title = {
+                Text(
+                    text = appStr("Room Closed", "रूम बंद"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(text = forcedExitNotice)
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = { forcedExitNoticeMessage = null }
+                ) {
+                    Text("OK", color = colors.accentPink, fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     val activeReportTarget = pendingReportTarget
     if (activeReportTarget != null) {
         AuraReportDialog(
@@ -5402,9 +5447,19 @@ fun AuraNavGraph(
                     memberCount = 1,
                     createdAt = System.currentTimeMillis()
                 )
-                rooms = listOf(createdRoom) + rooms.filterNot { it.id == createdRoom.id }
                 showCreateRoomSheet = false
                 coroutineScope.launch {
+                    val localBlocked = findMyRoom()?.isBlocked == true
+                    val remoteExisting = FirebaseRoomRepository.fetchMyOwnedRoom(context)
+                    if (localBlocked || remoteExisting?.isBlocked == true) {
+                        if (remoteExisting != null) {
+                            rooms = rooms.map { if (it.id == remoteExisting.id) remoteExisting else it }
+                            userPreferences.upsertSavedRoom(remoteExisting)
+                        }
+                        Toast.makeText(context, "Ye room band kar diya gaya hai", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    rooms = listOf(createdRoom) + rooms.filterNot { it.id == createdRoom.id }
                     userPreferences.setMyRoomId(newRoomId)
                     userPreferences.upsertSavedRoom(createdRoom)
                     userPreferences.saveRoomModeration(newRoomId, initialMod)
@@ -5415,8 +5470,8 @@ fun AuraNavGraph(
                         members = listOf(ownerMember),
                         moderation = initialMod
                     )
+                    enterRoomInternal(createdRoom)
                 }
-                enterRoomInternal(createdRoom)
             }
         )
     }

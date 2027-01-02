@@ -122,7 +122,8 @@ data class LiveRoomRealtimeSnapshot(
     val kickedTimestamps: Map<String, Long>,
     val chatClearedAt: Long,
     val giftBanners: List<RoomGiftBannerEvent> = emptyList(),
-    val entryEvents: List<RoomEntryEvent> = emptyList()
+    val entryEvents: List<RoomEntryEvent> = emptyList(),
+    val isBlocked: Boolean = false
 )
 
 data class TopGifterEntry(
@@ -326,7 +327,19 @@ data class FirebaseFamilyRankRecord(
     val pointsTotal: Long = 0L,
     val pointsToday: Long = 0L,
     val pointsWeek: Long = 0L,
-    val pointsMonth: Long = 0L
+    val pointsMonth: Long = 0L,
+    val hiddenFromRanking: Boolean = false,
+    val isBlocked: Boolean = false
+)
+
+data class FirebaseRoomStatRecord(
+    val roomId: String,
+    val country: String = "",
+    val giftScoreTotal: Long = 0L,
+    val giftScoreToday: Long = 0L,
+    val giftScoreWeek: Long = 0L,
+    val giftScoreMonth: Long = 0L,
+    val hiddenFromRanking: Boolean = false
 )
 
 sealed interface SeatTransactionOutcome {
@@ -3443,6 +3456,7 @@ object FirebaseRoomRepository {
         val authUid = currentAuthUid()
 
         var isLive = true
+        var isBlocked = false
         var seatCount = 8
         var chatClearedAt = 0L
         var adminIds = emptySet<String>()
@@ -3481,7 +3495,8 @@ object FirebaseRoomRepository {
                     kickedTimestamps = kickedTimestamps,
                     chatClearedAt = chatClearedAt,
                     giftBanners = giftBanners,
-                    entryEvents = entryEvents
+                    entryEvents = entryEvents,
+                    isBlocked = isBlocked
                 )
             )
         }
@@ -3499,6 +3514,7 @@ object FirebaseRoomRepository {
             regs += roomRef.addSnapshotListener { snap, _ ->
                 if (snap != null && snap.exists()) {
                     isLive = snap.getBoolean("isLive") ?: true
+                    isBlocked = snap.getBoolean("isBlocked") ?: false
                     seatCount = (snap.getLong("seatCount") ?: 8L).toInt().coerceIn(8, 20)
                     chatClearedAt = snap.getLong("chatClearedAt") ?: 0L
                     @Suppress("UNCHECKED_CAST")
@@ -3823,11 +3839,10 @@ object FirebaseRoomRepository {
     fun observeLeaderboardData(
         context: Context,
         country: String,
+        onRoomStatsLoaded: (Map<String, FirebaseRoomStatRecord>) -> Unit = {},
         onChanged: (users: List<FirebaseUserRankRecord>, families: List<FirebaseFamilyRankRecord>) -> Unit
     ): LeaderboardObserverHandle? {
         val fs = getFirestore(context) ?: return null
-        var latestUsers = emptyList<FirebaseUserRankRecord>()
-        var latestFamilies = emptyList<FirebaseFamilyRankRecord>()
 
         val usersQuery = if (country.isNotBlank()) {
             fs.collection(COL_RANK_STATS).whereEqualTo("country", country).limit(100)
@@ -3839,6 +3854,11 @@ object FirebaseRoomRepository {
         } else {
             fs.collection(COL_FAMILIES).limit(50)
         }
+        val roomStatsQuery = if (country.isNotBlank()) {
+            fs.collection(COL_ROOM_STATS).whereEqualTo("country", country).limit(60)
+        } else {
+            fs.collection(COL_ROOM_STATS).limit(60)
+        }
 
         // One-shot load (no live listeners): ranking / discover / profile open par hi read hota hai.
         CoroutineScope(Dispatchers.IO).launch {
@@ -3848,8 +3868,9 @@ object FirebaseRoomRepository {
                 val monthKey = currentMonthKey()
                 val usersSnap = usersQuery.get().await()
                 val famsSnap = famQuery.get().await()
+                val roomStatsSnap = runCatching { roomStatsQuery.get().await() }.getOrNull()
                 val users = usersSnap.documents.mapNotNull { d ->
-                    val uid = d.getString("uid").orEmpty()
+                    val uid = (d.getString("uid") ?: d.getLong("uid")?.toString()).orEmpty()
                     val name = d.getString("name").orEmpty()
                     if (uid.isBlank() && name.isBlank()) return@mapNotNull null
                     FirebaseUserRankRecord(
@@ -3891,8 +3912,26 @@ object FirebaseRoomRepository {
                         pointsTotal = d.getLong("pointsTotal") ?: 0L,
                         pointsToday = if (d.getString("pointsDayKey") == dayKey) (d.getLong("pointsToday") ?: 0L) else 0L,
                         pointsWeek = if (d.getString("pointsWeekKey") == weekKey) (d.getLong("pointsWeek") ?: 0L) else 0L,
-                        pointsMonth = if (d.getString("pointsMonthKey") == monthKey) (d.getLong("pointsMonth") ?: 0L) else 0L
+                        pointsMonth = if (d.getString("pointsMonthKey") == monthKey) (d.getLong("pointsMonth") ?: 0L) else 0L,
+                        hiddenFromRanking = d.getBoolean("hiddenFromRanking") ?: false,
+                        isBlocked = d.getBoolean("isBlocked") ?: false
                     )
+                }
+                val roomStats = roomStatsSnap?.documents?.mapNotNull { d ->
+                    val rid = d.getString("roomId").orEmpty().ifBlank { d.id }
+                    if (rid.isBlank()) return@mapNotNull null
+                    rid to FirebaseRoomStatRecord(
+                        roomId = rid,
+                        country = d.getString("country").orEmpty(),
+                        giftScoreTotal = d.getLong("giftScoreTotal") ?: 0L,
+                        giftScoreToday = if (d.getString("giftDayKey") == dayKey) (d.getLong("giftScoreToday") ?: 0L) else 0L,
+                        giftScoreWeek = if (d.getString("giftWeekKey") == weekKey) (d.getLong("giftScoreWeek") ?: 0L) else 0L,
+                        giftScoreMonth = if (d.getString("giftMonthKey") == monthKey) (d.getLong("giftScoreMonth") ?: 0L) else 0L,
+                        hiddenFromRanking = d.getBoolean("hiddenFromRanking") ?: false
+                    )
+                }?.toMap().orEmpty()
+                if (roomStats.isNotEmpty()) {
+                    onRoomStatsLoaded(roomStats)
                 }
                 onChanged(users, families)
             } catch (_: Exception) {

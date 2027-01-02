@@ -62,6 +62,7 @@ import java.io.File
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
 import com.auralive.app.data.FirebaseFamilyRankRecord
+import com.auralive.app.data.FirebaseRoomStatRecord
 import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.ProfileStoreData
@@ -93,6 +94,8 @@ fun RankingScreen(
     myGiftActivityScore: Long,
     remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
     remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList(),
+    roomStatsMap: Map<String, FirebaseRoomStatRecord> = emptyMap(),
+    myAuthUid: String = "",
     onBack: () -> Unit,
     onUserClick: (DiscoverUser) -> Unit,
     onOwnProfileClick: () -> Unit,
@@ -116,7 +119,9 @@ fun RankingScreen(
         giftScoreBoosts,
         myGiftActivityScore,
         remoteUsers,
-        remoteFamilies
+        remoteFamilies,
+        roomStatsMap,
+        myAuthUid
     ) {
         DiscoverCatalog.computeLeaderboard(
             option = option,
@@ -127,7 +132,9 @@ fun RankingScreen(
             giftScoreBoosts = giftScoreBoosts,
             myGiftActivityScore = myGiftActivityScore,
             remoteUsers = remoteUsers,
-            remoteFamilies = remoteFamilies
+            remoteFamilies = remoteFamilies,
+            roomStatsMap = roomStatsMap,
+            myAuthUid = myAuthUid
         )
     }
 
@@ -737,10 +744,10 @@ private fun StickyMyRankBar(
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Text(
-                    text = if (myEntry.rank > 0) {
-                        appStr("My Rank: ${myEntry.rank}", "मेरी रैंक: ${myEntry.rank}")
-                    } else {
-                        appStr("My Rank: -", "मेरी रैंक: -")
+                    text = when {
+                        myEntry.isHiddenFromRanking -> appStr("Not in Ranking", "Ranking me nahi")
+                        myEntry.rank > 0 -> appStr("My Rank: ${myEntry.rank}", "मेरी रैंक: ${myEntry.rank}")
+                        else -> appStr("My Rank: -", "मेरी रैंक: -")
                     },
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.onGradient,

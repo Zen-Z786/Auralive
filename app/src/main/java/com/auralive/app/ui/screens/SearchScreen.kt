@@ -158,7 +158,7 @@ fun SearchScreen(
         }
         if (matchedLocal != null) {
             if (matchedLocal.isBlocked) {
-                roomErrorText = runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है")
+                roomErrorText = "Ye room band kar diya gaya hai"
             } else if (!matchedLocal.isLive) {
                 roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")
             } else if (matchedLocal.isFull) {
@@ -189,7 +189,7 @@ fun SearchScreen(
                     )
                 }
                 remoteRoom.isBlocked -> {
-                    roomErrorText = runtimeStr("This room is blocked by Admin", "यह रूम एडमिन द्वारा ब्लॉक किया गया है")
+                    roomErrorText = "Ye room band kar diya gaya hai"
                 }
                 !remoteRoom.isLive -> {
                     roomErrorText = runtimeStr("This room is currently offline", "यह रूम अभी लाइव नहीं है")

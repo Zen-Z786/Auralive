@@ -108,6 +108,7 @@ import com.auralive.app.data.DiscoverCatalog
 import com.auralive.app.data.DiscoverUser
 import com.auralive.app.data.FamilyState
 import com.auralive.app.data.FirebaseFamilyRankRecord
+import com.auralive.app.data.FirebaseRoomStatRecord
 import com.auralive.app.data.FirebaseUserRankRecord
 import com.auralive.app.data.LiveRoom
 import com.auralive.app.data.MomentGiftItem
@@ -153,6 +154,8 @@ fun DiscoverScreen(
     myGiftActivityScore: Long = 0L,
     remoteUsers: List<FirebaseUserRankRecord> = emptyList(),
     remoteFamilies: List<FirebaseFamilyRankRecord> = emptyList(),
+    roomStatsMap: Map<String, FirebaseRoomStatRecord> = emptyMap(),
+    myAuthUid: String = "",
     followedUserIds: Set<String>,
     listState: LazyListState,
     unreadMessagesCount: Int,
@@ -200,7 +203,9 @@ fun DiscoverScreen(
         giftScoreBoosts,
         myGiftActivityScore,
         remoteUsers,
-        remoteFamilies
+        remoteFamilies,
+        roomStatsMap,
+        myAuthUid
     ) {
         DiscoverCatalog.options.associate { option ->
             val board = DiscoverCatalog.computeLeaderboard(
@@ -212,7 +217,9 @@ fun DiscoverScreen(
                 giftScoreBoosts = giftScoreBoosts,
                 myGiftActivityScore = myGiftActivityScore,
                 remoteUsers = remoteUsers,
-                remoteFamilies = remoteFamilies
+                remoteFamilies = remoteFamilies,
+                roomStatsMap = roomStatsMap,
+                myAuthUid = myAuthUid
             )
             option.id to board.entries.take(3)
         }
