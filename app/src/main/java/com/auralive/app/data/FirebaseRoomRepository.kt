@@ -298,7 +298,8 @@ data class SellerHistoryRecord(
     val amount: Long,
     val sign: String,
     val createdAt: String,
-    val note: String = ""
+    val note: String = "",
+    val createdAtMs: Long = 0L
 )
 
 data class OfficialMessageRecord(
@@ -4676,13 +4677,229 @@ object FirebaseRoomRepository {
                     targetUid = h.getString("targetUid").orEmpty(),
                     amount = h.getLong("amount") ?: 0L,
                     sign = h.getString("sign").orEmpty(),
-                    createdAt = h.getString("createdAt").orEmpty(),
-                    note = h.getString("note").orEmpty()
+                    createdAt = h.getString("dateTime").orEmpty()
+                        .ifBlank { h.getString("createdAt").orEmpty() },
+                    note = h.getString("note").orEmpty(),
+                    createdAtMs = h.getLong("createdAtMs") ?: 0L
                 )
-            }.sortedByDescending { it.id }
+            }.sortedByDescending { if (it.createdAtMs > 0L) it.createdAtMs else 0L }
             seller to history
         } catch (_: Exception) {
             null to emptyList()
+        }
+    }
+
+    fun observeMySellerLive(
+        context: Context,
+        numericUid: String,
+        onChanged: (SellerProfileRecord?) -> Unit
+    ): ListenerRegistration? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        val cleanUid = numericUid.trim()
+        if (authUid.isBlank() || cleanUid.isBlank()) return null
+        return try {
+            logListener("ATTACH", "observeMySellerLive", "$COL_SELLERS/$cleanUid")
+            fs.collection(COL_SELLERS).document(cleanUid).addSnapshotListener { snap, _ ->
+                if (snap == null || !snap.exists()) {
+                    onChanged(null)
+                    return@addSnapshotListener
+                }
+                onChanged(
+                    SellerProfileRecord(
+                        uid = snap.getString("uid").orEmpty().ifBlank { snap.id },
+                        authUid = snap.getString("authUid").orEmpty(),
+                        name = snap.getString("name").orEmpty(),
+                        sellerType = snap.getString("sellerType").orEmpty().ifBlank { "coin_seller" },
+                        coinBalance = snap.getLong("coinBalance") ?: 0L,
+                        totalSold = snap.getLong("totalSold") ?: 0L,
+                        totalReceivedFromAdmin = snap.getLong("totalReceivedFromAdmin") ?: 0L,
+                        isBlocked = snap.getBoolean("isBlocked") ?: false
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun observeMySellerHistory(
+        context: Context,
+        numericUid: String,
+        onChanged: (List<SellerHistoryRecord>) -> Unit
+    ): ListenerRegistration? {
+        val fs = getFirestore(context) ?: return null
+        val authUid = currentAuthUid()
+        val cleanUid = numericUid.trim()
+        if (authUid.isBlank() || cleanUid.isBlank()) return null
+        return try {
+            logListener("ATTACH", "observeMySellerHistory", "$COL_SELLERS/$cleanUid/$SUB_HISTORY")
+            fs.collection(COL_SELLERS).document(cleanUid).collection(SUB_HISTORY)
+                .addSnapshotListener { snap, _ ->
+                    if (snap == null) return@addSnapshotListener
+                    val history = snap.documents.map { h ->
+                        SellerHistoryRecord(
+                            id = h.id,
+                            type = h.getString("type").orEmpty(),
+                            targetUid = h.getString("targetUid").orEmpty(),
+                            amount = h.getLong("amount") ?: 0L,
+                            sign = h.getString("sign").orEmpty(),
+                            createdAt = h.getString("dateTime").orEmpty()
+                                .ifBlank { h.getString("createdAt").orEmpty() },
+                            note = h.getString("note").orEmpty(),
+                            createdAtMs = h.getLong("createdAtMs") ?: 0L
+                        )
+                    }.sortedByDescending { it.createdAtMs }
+                    onChanged(history)
+                }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Atomic Coin Sale in ONE Firestore transaction:
+     * 1) Deducts sellers/{sellerUid}.coinBalance and increments totalSold.
+     * 2) Adds users/{buyerAuthUid}.coin.
+     * 3) Creates sellers/{sellerUid}/history sale entry.
+     * 4) Creates coinHistory entries for both Seller ("Coin Becha") and Buyer ("Seller Se Coin Mila").
+     */
+    suspend fun sellCoinsAtomic(
+        context: Context,
+        sellerNumericUid: String,
+        sellerName: String,
+        buyerUid: String,
+        buyerAuthUid: String,
+        buyerName: String,
+        amount: Long,
+        note: String = ""
+    ): Result<Pair<Long, Long>> {
+        val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        val myAuthUid = currentAuthUid()
+        val cleanSellerUid = sellerNumericUid.trim()
+        val cleanBuyerUid = buyerUid.trim()
+        val cleanBuyerAuth = buyerAuthUid.trim()
+        if (myAuthUid.isBlank() || cleanSellerUid.isBlank()) {
+            return Result.failure(IllegalStateException("Not signed in"))
+        }
+        if (cleanBuyerUid.isBlank() || cleanBuyerAuth.isBlank()) {
+            return Result.failure(IllegalArgumentException("Ye UID nahi mili"))
+        }
+        if (cleanBuyerAuth == myAuthUid || cleanBuyerUid == cleanSellerUid) {
+            return Result.failure(IllegalArgumentException("Khud ko coin nahi bhej sakte"))
+        }
+        if (amount <= 0L) {
+            return Result.failure(IllegalArgumentException("Sahi coin amount dalen"))
+        }
+
+        val sellerRef = fs.collection(COL_SELLERS).document(cleanSellerUid)
+        val buyerRef = fs.collection(COL_USERS).document(cleanBuyerAuth)
+        val sellerHistRef = sellerRef.collection(SUB_HISTORY).document()
+        val sellerCoinHistRef = fs.collection(COL_COIN_HISTORY).document()
+        val buyerCoinHistRef = fs.collection(COL_COIN_HISTORY).document()
+        val nowMs = System.currentTimeMillis()
+        val dateTimeStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+        val cleanNote = note.trim()
+
+        return try {
+            val resultPair = fs.runTransaction { tx ->
+                val sellerSnap = tx.get(sellerRef)
+                if (!sellerSnap.exists()) {
+                    throw IllegalStateException("Seller access hata diya gaya hai")
+                }
+                if (sellerSnap.getBoolean("isBlocked") == true) {
+                    throw IllegalStateException("Aapka seller account block hai")
+                }
+                val curBal = sellerSnap.getLong("coinBalance") ?: 0L
+                val curTotalSold = sellerSnap.getLong("totalSold") ?: 0L
+                if (curBal < amount) {
+                    throw IllegalStateException("Coin kam hain, admin se aur lo")
+                }
+
+                val buyerSnap = tx.get(buyerRef)
+                if (!buyerSnap.exists()) {
+                    throw IllegalStateException("Ye UID nahi mili")
+                }
+                val buyerCurCoins = buyerSnap.getLong("coin") ?: 0L
+                val nextSellerBal = curBal - amount
+                val nextBuyerCoins = buyerCurCoins + amount
+
+                tx.update(
+                    sellerRef,
+                    mapOf(
+                        "coinBalance" to nextSellerBal,
+                        "totalSold" to (curTotalSold + amount)
+                    )
+                )
+                tx.update(buyerRef, "coin", nextBuyerCoins)
+
+                tx.set(
+                    sellerHistRef,
+                    mapOf(
+                        "type" to "coin_sale",
+                        "targetUid" to cleanBuyerUid,
+                        "amount" to amount,
+                        "sign" to "-",
+                        "note" to cleanNote,
+                        "createdAtMs" to nowMs,
+                        "dateTime" to dateTimeStr,
+                        "createdAt" to dateTimeStr
+                    )
+                )
+
+                val resolvedSellerName = sellerName.trim()
+                    .ifBlank { sellerSnap.getString("name").orEmpty() }
+                    .ifBlank { "Seller" }
+                val resolvedBuyerName = buyerName.trim()
+                    .ifBlank { buyerSnap.getString("name").orEmpty() }
+                    .ifBlank { "User" }
+
+                tx.set(
+                    sellerCoinHistRef,
+                    mapOf(
+                        "uid" to cleanSellerUid,
+                        "authUid" to myAuthUid,
+                        "senderAuthUid" to myAuthUid,
+                        "userName" to resolvedSellerName,
+                        "type" to "coin_sold",
+                        "title" to "Coin Becha",
+                        "otherUid" to cleanBuyerUid,
+                        "amount" to amount,
+                        "currency" to "Coins",
+                        "sign" to "-",
+                        "actor" to "To UID $cleanBuyerUid",
+                        "note" to (cleanNote.ifBlank { "UID $cleanBuyerUid ko Coin Becha" }),
+                        "createdAtMs" to nowMs,
+                        "dateTime" to dateTimeStr
+                    )
+                )
+
+                tx.set(
+                    buyerCoinHistRef,
+                    mapOf(
+                        "uid" to cleanBuyerUid,
+                        "authUid" to cleanBuyerAuth,
+                        "senderAuthUid" to myAuthUid,
+                        "userName" to resolvedBuyerName,
+                        "type" to "seller_recharge",
+                        "title" to "Seller Se Coin Mila",
+                        "otherUid" to cleanSellerUid,
+                        "amount" to amount,
+                        "currency" to "Coins",
+                        "sign" to "+",
+                        "actor" to "Seller UID $cleanSellerUid",
+                        "note" to (cleanNote.ifBlank { "Seller UID $cleanSellerUid se Coin Mila" }),
+                        "createdAtMs" to nowMs,
+                        "dateTime" to dateTimeStr
+                    )
+                )
+
+                nextSellerBal to nextBuyerCoins
+            }.await()
+            logWrite("sellCoinsAtomic", "$COL_SELLERS/$cleanSellerUid -> $cleanBuyerUid ($amount)")
+            Result.success(resultPair)
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 

@@ -113,6 +113,8 @@ import com.auralive.app.data.RoomEmojiCatalog
 import com.auralive.app.data.RoomGift
 import com.auralive.app.data.RoomGiftCatalog
 import com.auralive.app.data.RoomModerationState
+import com.auralive.app.data.SellerHistoryRecord
+import com.auralive.app.data.SellerProfileRecord
 import com.auralive.app.data.ShopCategory
 import com.auralive.app.data.UserPreferences
 import com.auralive.app.data.UserProfile
@@ -163,6 +165,7 @@ import com.auralive.app.ui.screens.RoomEditScreen
 import com.auralive.app.ui.screens.RoomScreen
 import com.auralive.app.ui.screens.RoomSettingsScreen
 import com.auralive.app.ui.screens.SearchScreen
+import com.auralive.app.ui.screens.SellerPanelScreen
 import com.auralive.app.ui.screens.SettingsScreen
 import com.auralive.app.ui.screens.ShopScreen
 import com.auralive.app.ui.screens.SoundQualityScreen
@@ -252,6 +255,7 @@ sealed class Screen(val route: String) {
     data object Shop : Screen("shop")
     data object Backpack : Screen("backpack")
     data object DataCenter : Screen("data_center")
+    data object SellerPanel : Screen("seller_panel")
     data object Family : Screen("family")
     data object FamilyDetailRoute : Screen("family/{familyId}") {
         fun createRoute(familyId: String): String = "family/$familyId"
@@ -513,6 +517,7 @@ fun AuraNavGraph(
     var rankedFamilies by remember { mutableStateOf<List<FirebaseFamilyRankRecord>>(emptyList()) }
     var roomStatsMap by remember { mutableStateOf<Map<String, FirebaseRoomStatRecord>>(emptyMap()) }
     var forcedExitNoticeMessage by remember { mutableStateOf<String?>(null) }
+    var mySellerProfile by remember { mutableStateOf<SellerProfileRecord?>(null) }
     var myFamilyDetail by remember { mutableStateOf<FamilyDetail?>(null) }
     var showCreateRoomSheet by remember { mutableStateOf(false) }
     var passwordPromptRoom by remember { mutableStateOf<LiveRoom?>(null) }
@@ -1468,6 +1473,7 @@ fun AuraNavGraph(
 
     DisposableEffect(currentProfile.isLoggedIn, currentProfile.country, currentProfile.uid) {
         if (!currentProfile.isLoggedIn || currentProfile.uid.isBlank()) {
+            mySellerProfile = null
             return@DisposableEffect onDispose {}
         }
         val roomsHandle = FirebaseRoomRepository.observeRooms(context, currentProfile.country) { remoteRooms, modMap ->
@@ -1543,9 +1549,16 @@ fun AuraNavGraph(
             rankedUsers = usersList
             rankedFamilies = familiesList
         }
+        val sellerReg = FirebaseRoomRepository.observeMySellerLive(
+            context = context,
+            numericUid = currentProfile.uid
+        ) { seller ->
+            mySellerProfile = seller
+        }
         onDispose {
             FirebaseRoomRepository.removeRoomsObserver(roomsHandle)
             runCatching { ownUserReg?.remove() }
+            runCatching { sellerReg?.remove() }
             FirebaseRoomRepository.removeUserGrantsObserver(context, currentProfile.uid, grantsListener)
             FirebaseRoomRepository.removeLeaderboardObserver(leaderboardListeners)
         }
@@ -3185,7 +3198,41 @@ fun AuraNavGraph(
                         val targetId = AuthManager.currentAuthUid()
                             .ifBlank { currentProfile.uid.ifBlank { "me" } }
                         navController.navigate(Screen.UserProfileRoute.createRoute(targetId))
+                    },
+                    isSeller = mySellerProfile != null,
+                    sellerCoinBalance = mySellerProfile?.coinBalance ?: 0L,
+                    onOpenSellerPanel = {
+                        if (mySellerProfile != null) {
+                            navController.navigate(Screen.SellerPanel.route)
+                        }
                     }
+                )
+            }
+
+            composable(Screen.SellerPanel.route) {
+                val activeSeller = mySellerProfile
+                LaunchedEffect(activeSeller) {
+                    if (activeSeller == null) {
+                        navController.popBackStack()
+                    }
+                }
+                var liveSellerHistory by remember(activeSeller?.uid) {
+                    mutableStateOf<List<SellerHistoryRecord>>(emptyList())
+                }
+                DisposableEffect(activeSeller?.uid) {
+                    val uidStr = activeSeller?.uid.orEmpty()
+                    val reg = if (uidStr.isNotBlank()) {
+                        FirebaseRoomRepository.observeMySellerHistory(context, uidStr) { hist ->
+                            liveSellerHistory = hist
+                        }
+                    } else null
+                    onDispose { runCatching { reg?.remove() } }
+                }
+                SellerPanelScreen(
+                    profile = currentProfile,
+                    sellerProfile = activeSeller,
+                    sellerHistory = liveSellerHistory,
+                    onBack = { navController.popBackStack() }
                 )
             }
 

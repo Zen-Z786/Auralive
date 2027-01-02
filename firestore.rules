@@ -113,7 +113,8 @@ service cloud.firestore {
         && request.resource.data.diamond >= 0
         && request.resource.data.isBanned == false;
 
-      allow update: if isSignedIn()
+      allow update: if (
+        isSignedIn()
         && request.auth.uid == userId
         && request.resource.data.googleUid == resource.data.googleUid
         && request.resource.data.uid == resource.data.uid
@@ -127,7 +128,24 @@ service cloud.firestore {
         && request.resource.data.coin <= 1000000000
         // Diamonds are earned via gifts or admin adjustments.
         && request.resource.data.diamond >= 0
-        && request.resource.data.diamond <= 1000000000;
+        && request.resource.data.diamond <= 1000000000
+      ) || (
+        // Atomic Coin Seller transfer: ONLY an active non-blocked seller can increment buyer coin,
+        // and the exact coin increase MUST match the deduction from sellers/{myUid}.coinBalance in the same transaction.
+        isSignedIn()
+        && isNotBanned()
+        && request.auth.uid != userId
+        && userDocExists()
+        && exists(/databases/$(database)/documents/sellers/$(string(myUserData().uid)))
+        && get(/databases/$(database)/documents/sellers/$(string(myUserData().uid))).data.isBlocked != true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coin'])
+        && request.resource.data.coin is int
+        && request.resource.data.coin > resource.data.coin
+        && (
+          get(/databases/$(database)/documents/sellers/$(string(myUserData().uid))).data.coinBalance
+          - getAfter(/databases/$(database)/documents/sellers/$(string(myUserData().uid))).data.coinBalance
+        ) == (request.resource.data.coin - resource.data.coin)
+      );
 
       allow delete: if false;
     }
@@ -535,16 +553,36 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    function isMyActiveSeller(sellerUidStr) {
+      return isSignedIn()
+        && isNotBanned()
+        && userDocExists()
+        && string(myUserData().uid) == sellerUidStr
+        && exists(/databases/$(database)/documents/sellers/$(sellerUidStr))
+        && get(/databases/$(database)/documents/sellers/$(sellerUidStr)).data.isBlocked != true;
+    }
+
     match /sellers/{sellerUid} {
       allow read: if isSignedIn();
-      allow write: if false;
+      allow create, delete: if false;
+      allow update: if isMyActiveSeller(sellerUid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coinBalance', 'totalSold'])
+        && request.resource.data.coinBalance is int
+        && request.resource.data.coinBalance >= 0
+        && request.resource.data.coinBalance < resource.data.coinBalance
+        && request.resource.data.totalSold == resource.data.totalSold + (resource.data.coinBalance - request.resource.data.coinBalance);
 
       match /history/{entryId} {
         allow read: if isSignedIn() && (
           sellerUid == request.auth.uid
           || (userDocExists() && string(myUserData().uid) == sellerUid)
         );
-        allow write: if false;
+        allow create: if isMyActiveSeller(sellerUid)
+          && request.resource.data.type == 'coin_sale'
+          && request.resource.data.sign == '-'
+          && request.resource.data.amount is int
+          && request.resource.data.amount > 0;
+        allow update, delete: if false;
       }
     }
 
@@ -556,7 +594,7 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isNotBanned()
         && request.resource.data.senderAuthUid == request.auth.uid
-        && request.resource.data.type in ['gift_sent', 'gift_received', 'shop_purchase']
+        && request.resource.data.type in ['gift_sent', 'gift_received', 'shop_purchase', 'coin_sold', 'seller_recharge']
         && request.resource.data.amount is int
         && request.resource.data.amount > 0;
       allow update, delete: if false;

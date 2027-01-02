@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.GroupAdd
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -65,19 +66,23 @@ import androidx.compose.ui.unit.sp
 import com.auralive.app.data.AgencyState
 import com.auralive.app.data.AppSettings
 import com.auralive.app.data.FirebaseRoomRepository
+import com.auralive.app.data.GlobalBlockedUser
 import com.auralive.app.data.SalaryRequestRecord
 import com.auralive.app.data.SellerHistoryRecord
 import com.auralive.app.data.SellerProfileRecord
 import com.auralive.app.data.UserProfile
 import com.auralive.app.data.appStr
 import com.auralive.app.data.runtimeStr
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 import com.auralive.app.ui.components.AuraBackground
 import com.auralive.app.ui.components.AuraGradientButton
 import com.auralive.app.ui.components.AuraInputField
 import com.auralive.app.ui.components.GlassCard
+import com.auralive.app.ui.components.GradientRingAvatar
 import com.auralive.app.ui.theme.AuraCyan
 import com.auralive.app.ui.theme.AuraOrange
 import com.auralive.app.ui.theme.AuraPink
@@ -210,6 +215,8 @@ fun DataCenterScreen(
                     }
                     DataCenterPage.SELLER_PANEL -> {
                         SellerPanelPage(
+                            myUid = profile.uid,
+                            myName = profile.name,
                             sellerProfile = sellerProfile,
                             sellerHistory = sellerHistory,
                             onSoldSuccess = { refreshTick++ }
@@ -1068,7 +1075,71 @@ private fun WithdrawPage(
 }
 
 @Composable
+fun SellerPanelScreen(
+    profile: UserProfile,
+    sellerProfile: SellerProfileRecord?,
+    sellerHistory: List<SellerHistoryRecord>,
+    onBack: () -> Unit,
+    onSoldSuccess: () -> Unit = {}
+) {
+    val colors = AuraTheme.colors
+    AuraBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(colors.cardBackground, CircleShape)
+                        .border(1.dp, colors.cardBorder, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = appStr("Back", "वापस"),
+                        tint = colors.textPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Text(
+                    text = "Seller Panel",
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SellerPanelPage(
+                    myUid = profile.uid,
+                    myName = profile.name,
+                    sellerProfile = sellerProfile,
+                    sellerHistory = sellerHistory,
+                    onSoldSuccess = onSoldSuccess
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun SellerPanelPage(
+    myUid: String = "",
+    myName: String = "",
     sellerProfile: SellerProfileRecord?,
     sellerHistory: List<SellerHistoryRecord>,
     onSoldSuccess: () -> Unit
@@ -1081,6 +1152,25 @@ private fun SellerPanelPage(
     var noteText by remember { mutableStateOf("") }
     var confirmSend by remember { mutableStateOf(false) }
     var isSending by remember { mutableStateOf(false) }
+    var isLookingUpBuyer by remember { mutableStateOf(false) }
+    var resolvedBuyer by remember { mutableStateOf<GlobalBlockedUser?>(null) }
+    var lookupCompletedFor by remember { mutableStateOf("") }
+
+    LaunchedEffect(buyerUid) {
+        val clean = buyerUid.trim()
+        if (clean.isBlank()) {
+            resolvedBuyer = null
+            lookupCompletedFor = ""
+            isLookingUpBuyer = false
+            return@LaunchedEffect
+        }
+        isLookingUpBuyer = true
+        delay(320L)
+        val found = FirebaseRoomRepository.resolveUserIdentity(context, clean)
+        resolvedBuyer = found
+        lookupCompletedFor = clean
+        isLookingUpBuyer = false
+    }
 
     if (sellerProfile == null) {
         GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(20.dp)) {
@@ -1098,6 +1188,24 @@ private fun SellerPanelPage(
         return
     }
 
+    val salesOnly = remember(sellerHistory) {
+        sellerHistory.filter { it.type == "coin_sale" }.sortedByDescending { it.createdAtMs }
+    }
+    val (soldToday, soldThisMonth) = remember(salesOnly) {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val startOfDayMs = cal.timeInMillis
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        val startOfMonthMs = cal.timeInMillis
+        val todaySum = salesOnly.filter { it.createdAtMs >= startOfDayMs }.sumOf { it.amount }
+        val monthSum = salesOnly.filter { it.createdAtMs >= startOfMonthMs }.sumOf { it.amount }
+        todaySum to monthSum
+    }
+
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1106,17 +1214,29 @@ private fun SellerPanelPage(
         ) {
             Column {
                 Text(
-                    text = if (sellerProfile.sellerType.equals("agency", true)) "Agency" else "Coin Seller",
+                    text = appStr("Selling Coins Balance", "Bechne wale coin bache hain"),
                     style = MaterialTheme.typography.labelLarge,
                     color = Color(0xFFF59E0B),
                     fontWeight = FontWeight.Bold
                 )
-                Text(
-                    text = "${sellerProfile.coinBalance} Coins",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colors.textPrimary,
-                    fontWeight = FontWeight.ExtraBold
-                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MonetizationOn,
+                        contentDescription = null,
+                        tint = Color(0xFFFACC15),
+                        modifier = Modifier.size(26.dp)
+                    )
+                    Text(
+                        text = "${sellerProfile.coinBalance} Coins",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colors.textPrimary,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                }
             }
             Surface(
                 shape = RoundedCornerShape(50),
@@ -1136,14 +1256,14 @@ private fun SellerPanelPage(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatSmallBox(appStr("Total Sold", "कुल बेचे"), "${sellerProfile.totalSold}", Modifier.weight(1f))
-            StatSmallBox(appStr("From Admin", "एडमिन से मिले"), "${sellerProfile.totalReceivedFromAdmin}", Modifier.weight(1f))
+            StatSmallBox("Aaj Beche", "$soldToday", Modifier.weight(1f))
+            StatSmallBox("Is Mahine Beche", "$soldThisMonth", Modifier.weight(1f))
         }
     }
 
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Text(
-            text = appStr("Sell Coins to User", "यूज़र को कॉइन भेजें"),
+            text = "Coin Bhejo",
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             fontWeight = FontWeight.Bold
@@ -1151,16 +1271,95 @@ private fun SellerPanelPage(
         Spacer(modifier = Modifier.height(12.dp))
         AuraInputField(
             value = buyerUid,
-            onValueChange = { buyerUid = it.trim() },
-            label = appStr("Buyer UID", "खरीदार की UID"),
+            onValueChange = { buyerUid = it.filter { c -> c.isDigit() } },
+            label = "User UID",
             placeholder = "1002"
         )
+
+        if (buyerUid.isNotBlank()) {
+            Spacer(modifier = Modifier.height(8.dp))
+            when {
+                isLookingUpBuyer -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = colors.accentPink,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "UID check ho rahi hai...",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+                resolvedBuyer != null -> {
+                    val b = resolvedBuyer!!
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFF22C55E).copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, Color(0xFF22C55E).copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            GradientRingAvatar(
+                                name = b.name,
+                                avatarIndex = 0,
+                                avatarUrl = b.avatarUrl,
+                                size = 40.dp
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = b.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "UID: ${b.uid}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF22C55E),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+                lookupCompletedFor == buyerUid.trim() -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = colors.error.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, colors.error.copy(alpha = 0.4f))
+                    ) {
+                        Text(
+                            text = "Ye UID nahi mili",
+                            color = colors.error,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.height(10.dp))
         AuraInputField(
             value = coinAmountText,
             onValueChange = { coinAmountText = it.filter { c -> c.isDigit() } },
-            label = appStr("Coins Amount", "कॉइन की संख्या"),
-            placeholder = "500"
+            label = "Kitne Coin Dene Hain",
+            placeholder = "5000"
         )
         Spacer(modifier = Modifier.height(10.dp))
         AuraInputField(
@@ -1171,26 +1370,33 @@ private fun SellerPanelPage(
         )
         Spacer(modifier = Modifier.height(14.dp))
         AuraGradientButton(
-            text = if (isSending) appStr("Sending...", "भेजा जा रहा है...") else appStr("Send Coins", "कॉइन भेजें"),
+            text = if (isSending) "Bhej rahe hain..." else "Coin Bhejo",
             onClick = {
+                if (isSending) return@AuraGradientButton
                 if (sellerProfile.isBlocked) {
                     Toast.makeText(
                         context,
-                        runtimeStr("Your seller account is blocked", "आपका सेलर अकाउंट ब्लॉक है"),
+                        "Aapka seller account block hai",
                         Toast.LENGTH_SHORT
                     ).show()
                     return@AuraGradientButton
                 }
+                val cleanUid = buyerUid.trim()
+                val buyer = resolvedBuyer
                 val amt = coinAmountText.toLongOrNull() ?: 0L
+                val selfUid = sellerProfile.uid.ifBlank { myUid.trim() }
                 when {
-                    buyerUid.isBlank() -> {
-                        Toast.makeText(context, runtimeStr("Enter Buyer UID", "खरीदार की UID डालें"), Toast.LENGTH_SHORT).show()
+                    cleanUid.isBlank() || buyer == null || buyer.name.isBlank() -> {
+                        Toast.makeText(context, "Ye UID nahi mili", Toast.LENGTH_SHORT).show()
+                    }
+                    buyer.uid == selfUid || cleanUid == selfUid -> {
+                        Toast.makeText(context, "Khud ko coin nahi bhej sakte", Toast.LENGTH_SHORT).show()
                     }
                     amt <= 0L -> {
-                        Toast.makeText(context, runtimeStr("Enter valid coins amount", "सही कॉइन संख्या डालें"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Sahi coin amount dalen", Toast.LENGTH_SHORT).show()
                     }
                     amt > sellerProfile.coinBalance -> {
-                        Toast.makeText(context, runtimeStr("Insufficient seller coin balance", "सेलर कॉइन बैलेंस कम है"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, "Coin kam hain, admin se aur lo", Toast.LENGTH_SHORT).show()
                     }
                     else -> confirmSend = true
                 }
@@ -1198,20 +1404,19 @@ private fun SellerPanelPage(
         )
     }
 
-    if (confirmSend) {
+    if (confirmSend && resolvedBuyer != null) {
+        val buyer = resolvedBuyer!!
         val amt = coinAmountText.toLongOrNull() ?: 0L
+        val remaining = (sellerProfile.coinBalance - amt).coerceAtLeast(0L)
         AlertDialog(
             onDismissRequest = { confirmSend = false },
             containerColor = colors.surface,
             titleContentColor = colors.textPrimary,
             textContentColor = colors.textSecondary,
-            title = { Text(appStr("Confirm Coin Transfer", "कॉइन ट्रांसफर कन्फर्म करें"), fontWeight = FontWeight.Bold) },
+            title = { Text("Confirm Karein", fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    appStr(
-                        "Send $amt Coins to UID $buyerUid?",
-                        "क्या आप UID $buyerUid को $amt कॉइन भेजना चाहते हैं?"
-                    )
+                    "UID ${buyer.uid} (${buyer.name}) ko $amt coin diye jayein?\nBache hue coin: $remaining"
                 )
             },
             confirmButton = {
@@ -1220,8 +1425,13 @@ private fun SellerPanelPage(
                         confirmSend = false
                         isSending = true
                         scope.launch {
-                            val res = FirebaseRoomRepository.sellCoinsViaAdminWorker(
-                                buyerUid = buyerUid,
+                            val res = FirebaseRoomRepository.sellCoinsAtomic(
+                                context = context,
+                                sellerNumericUid = sellerProfile.uid.ifBlank { myUid.trim() },
+                                sellerName = sellerProfile.name.ifBlank { myName },
+                                buyerUid = buyer.uid,
+                                buyerAuthUid = buyer.authUid,
+                                buyerName = buyer.name,
                                 amount = amt,
                                 note = noteText
                             )
@@ -1230,28 +1440,30 @@ private fun SellerPanelPage(
                                 buyerUid = ""
                                 coinAmountText = ""
                                 noteText = ""
+                                resolvedBuyer = null
+                                lookupCompletedFor = ""
                                 onSoldSuccess()
                                 Toast.makeText(
                                     context,
-                                    runtimeStr("Coins sent successfully!", "कॉइन सफलतापूर्वक भेज दिए गए!"),
+                                    "UID ${buyer.uid} ko $amt coin bhej diye gaye!",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }.onFailure { err ->
                                 Toast.makeText(
                                     context,
-                                    err.localizedMessage ?: "Failed to send coins",
+                                    err.localizedMessage ?: "Coin bhejne me dikkat aayi",
                                     Toast.LENGTH_LONG
                                 ).show()
                             }
                         }
                     }
                 ) {
-                    Text(appStr("Confirm", "पुष्टि करें"), color = colors.accentPink, fontWeight = FontWeight.Bold)
+                    Text("Confirm", color = colors.accentPink, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmSend = false }) {
-                    Text(appStr("Cancel", "रद्द करें"), color = colors.textSecondary)
+                    Text("Cancel", color = colors.textSecondary)
                 }
             }
         )
@@ -1259,24 +1471,25 @@ private fun SellerPanelPage(
 
     GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
         Text(
-            text = appStr("Seller Ledger (UID Only)", "सेलर इतिहास (केवल UID)"),
+            text = "Meri Bikri",
             style = MaterialTheme.typography.titleMedium,
             color = colors.textPrimary,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(10.dp))
-        if (sellerHistory.isEmpty()) {
+        if (salesOnly.isEmpty()) {
             Text(
-                text = appStr("No seller transactions yet", "अभी कोई सेलर लेनदेन नहीं है"),
+                text = "Abhi koi coin nahi becha",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textSecondary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
                 textAlign = TextAlign.Center
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                sellerHistory.forEach { entry ->
-                    val isOut = entry.sign == "-"
+                salesOnly.forEach { entry ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1288,7 +1501,7 @@ private fun SellerPanelPage(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (entry.targetUid.isNotBlank()) "UID ${entry.targetUid}" else entry.type,
+                                text = "UID: ${entry.targetUid}",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = colors.textPrimary,
                                 fontWeight = FontWeight.Bold
@@ -1307,9 +1520,9 @@ private fun SellerPanelPage(
                             }
                         }
                         Text(
-                            text = "${entry.sign}${entry.amount} Coins",
+                            text = "-${entry.amount} Coins",
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isOut) colors.accentOrange else Color(0xFF22C55E),
+                            color = colors.accentOrange,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
