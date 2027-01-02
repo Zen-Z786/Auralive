@@ -91,11 +91,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isOwnedOrVipCosmetic(newVal, oldVal, ownedIds, vipLvl, vipPrefix) {
+      return newVal is string && (
+        newVal == oldVal
+        || newVal == ''
+        || (ownedIds is list && (newVal in ownedIds || ('admin_' + newVal) in ownedIds))
+        || (vipPrefix != '' && vipLvl is int && vipLvl >= 1 && vipLvl <= 7 && newVal == vipPrefix + string(vipLvl))
+      );
+    }
+
     // Users Collection:
     // - Only signed-in users can read
     // - User can only create/update their own document
-    // - User CANNOT change uid, googleUid, country, or isBanned
+    // - New users must start with 0 coin, 0 diamond, vipLevel 0, noblePoints 0, and isBanned false
+    // - User CANNOT change uid, googleUid, country, isBanned, vipLevel, noblePoints, or grantedSpecialUid
     // - User CANNOT increase coin or diamond (can only spend <= existing balance)
+    // - User CANNOT add backpackItemIds/ownedShopItems without spending coin (shop purchase)
+    // - User can only equip cosmetics they already own (or matching active vipLevel)
     // - User CANNOT arbitrarily change myRoomId (can only keep it or set to derived formula)
     match /users/{userId} {
       allow read: if isSignedIn();
@@ -107,10 +119,18 @@ service cloud.firestore {
         && request.resource.data.uid >= 1001
         && request.resource.data.country is string
         && request.resource.data.myRoomId == expectedRoomIdForUid(request.resource.data.uid)
-        && request.resource.data.coin >= 0
-        && request.resource.data.coin <= 100
-        && request.resource.data.diamond <= 100
-        && request.resource.data.diamond >= 0
+        && request.resource.data.coin == 0
+        && request.resource.data.diamond == 0
+        && (!('vipLevel' in request.resource.data) || request.resource.data.vipLevel == 0)
+        && (!('noblePoints' in request.resource.data) || request.resource.data.noblePoints == 0)
+        && (!('backpackItemIds' in request.resource.data) || (request.resource.data.backpackItemIds is list && request.resource.data.backpackItemIds.size() == 0))
+        && !('ownedShopItems' in request.resource.data)
+        && !('grantedSpecialUid' in request.resource.data)
+        && (!('equippedFrameId' in request.resource.data) || request.resource.data.equippedFrameId == '')
+        && (!('equippedEntryId' in request.resource.data) || request.resource.data.equippedEntryId == '')
+        && (!('equippedBubbleId' in request.resource.data) || request.resource.data.equippedBubbleId == '')
+        && (!('equippedProfileCardId' in request.resource.data) || request.resource.data.equippedProfileCardId == '')
+        && (!('equippedGiftPattiId' in request.resource.data) || request.resource.data.equippedGiftPattiId == '')
         && request.resource.data.isBanned == false;
 
       allow update: if (
@@ -124,11 +144,70 @@ service cloud.firestore {
           request.resource.data.myRoomId == resource.data.myRoomId
           || request.resource.data.myRoomId == expectedRoomIdForUid(resource.data.uid)
         )
+        // Strict economy lock: client can NEVER increase coin or diamond (only decrease or stay equal).
+        && request.resource.data.coin is int
         && request.resource.data.coin >= 0
-        && request.resource.data.coin <= 1000000000
-        // Diamonds are earned via gifts or admin adjustments.
+        && request.resource.data.coin <= resource.data.get('coin', 0)
+        && request.resource.data.diamond is int
         && request.resource.data.diamond >= 0
-        && request.resource.data.diamond <= 1000000000
+        && request.resource.data.diamond <= resource.data.get('diamond', 0)
+        // Protected VIP / special privilege fields: only Service Account / Admin can change.
+        && request.resource.data.get('vipLevel', 0) == resource.data.get('vipLevel', 0)
+        && request.resource.data.get('noblePoints', 0) == resource.data.get('noblePoints', 0)
+        && request.resource.data.get('grantedSpecialUid', '') == resource.data.get('grantedSpecialUid', '')
+        // Backpack & Shop ownership: unchanged (or expired cleanup only), OR legitimate Shop purchase (coin strictly reduced).
+        && (
+          (
+            request.resource.data.get('backpackItemIds', []) == resource.data.get('backpackItemIds', [])
+            && request.resource.data.get('ownedShopItems', {}) == resource.data.get('ownedShopItems', {})
+          ) || (
+            request.resource.data.get('backpackItemIds', []) is list
+            && request.resource.data.get('ownedShopItems', {}) is map
+            && resource.data.get('backpackItemIds', []).hasAll(request.resource.data.get('backpackItemIds', []))
+            && resource.data.get('ownedShopItems', {}).keys().hasAll(request.resource.data.get('ownedShopItems', {}).keys())
+          ) || (
+            request.resource.data.coin < resource.data.get('coin', 0)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coin', 'backpackItemIds', 'ownedShopItems'])
+            && request.resource.data.backpackItemIds is list
+            && request.resource.data.ownedShopItems is map
+          )
+        )
+        // Equip cosmetics: ONLY items already owned in backpackItemIds, matching VIP tier, unchanged, or unequip ('').
+        && isOwnedOrVipCosmetic(
+          request.resource.data.get('equippedFrameId', ''),
+          resource.data.get('equippedFrameId', ''),
+          resource.data.get('backpackItemIds', []),
+          resource.data.get('vipLevel', 0),
+          'frame_vip_'
+        )
+        && isOwnedOrVipCosmetic(
+          request.resource.data.get('equippedEntryId', ''),
+          resource.data.get('equippedEntryId', ''),
+          resource.data.get('backpackItemIds', []),
+          resource.data.get('vipLevel', 0),
+          'vip_entry_'
+        )
+        && isOwnedOrVipCosmetic(
+          request.resource.data.get('equippedBubbleId', ''),
+          resource.data.get('equippedBubbleId', ''),
+          resource.data.get('backpackItemIds', []),
+          resource.data.get('vipLevel', 0),
+          'vip_bubble_'
+        )
+        && isOwnedOrVipCosmetic(
+          request.resource.data.get('equippedProfileCardId', ''),
+          resource.data.get('equippedProfileCardId', ''),
+          resource.data.get('backpackItemIds', []),
+          resource.data.get('vipLevel', 0),
+          'vip_profile_card_'
+        )
+        && isOwnedOrVipCosmetic(
+          request.resource.data.get('equippedGiftPattiId', ''),
+          resource.data.get('equippedGiftPattiId', ''),
+          resource.data.get('backpackItemIds', []),
+          resource.data.get('vipLevel', 0),
+          ''
+        )
       ) || (
         // Atomic Coin Seller transfer: ONLY an active non-blocked seller can increment buyer coin,
         // and the exact coin increase MUST match the deduction from sellers/{myUid}.coinBalance in the same transaction.
