@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Star
@@ -116,7 +117,8 @@ fun ProfileScreen(
     onOpenMyProfileWall: () -> Unit = {},
     isSeller: Boolean = false,
     sellerCoinBalance: Long = 0L,
-    onOpenSellerPanel: () -> Unit = {}
+    onOpenSellerPanel: () -> Unit = {},
+    onOpenCoinHistory: () -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -487,7 +489,14 @@ fun ProfileScreen(
                             accentColor = AuraPink,
                             onClick = onOpenSettings
                         )
-                        Spacer(modifier = Modifier.width(74.dp))
+                        ProfileShortcutItem(
+                            slotKey = "profile_coin_history",
+                            aliases = listOf("coin_history", "history"),
+                            icon = Icons.Rounded.ReceiptLong,
+                            label = appStr("Coin History", "कॉइन हिस्ट्री"),
+                            accentColor = Color(0xFFF59E0B),
+                            onClick = onOpenCoinHistory
+                        )
                         Spacer(modifier = Modifier.width(74.dp))
                         Spacer(modifier = Modifier.width(74.dp))
                     }

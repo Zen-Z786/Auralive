@@ -16,9 +16,11 @@ import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import android.os.Handler
 import android.os.Looper
@@ -300,6 +302,27 @@ data class SellerHistoryRecord(
     val createdAt: String,
     val note: String = "",
     val createdAtMs: Long = 0L
+)
+
+data class CoinHistoryRecord(
+    val id: String,
+    val uid: String,
+    val type: String,
+    val amount: Long,
+    val currency: String,
+    val otherUid: String = "",
+    val giftName: String = "",
+    val itemName: String = "",
+    val balanceAfter: Long = -1L,
+    val createdAtMs: Long = 0L,
+    val dateTime: String = "",
+    val note: String = ""
+)
+
+data class CoinHistoryPageResult(
+    val items: List<CoinHistoryRecord>,
+    val nextCursor: DocumentSnapshot? = null,
+    val hasMore: Boolean = false
 )
 
 data class OfficialMessageRecord(
@@ -1237,6 +1260,7 @@ object FirebaseRoomRepository {
         val senderRankRef = fs.collection(COL_RANK_STATS).document(authUid)
         val roomStatsRef = roomId?.takeIf { it.isNotBlank() }?.let { fs.collection(COL_ROOM_STATS).document(it) }
         val otherRefs = otherRecipients.associateWith { fs.collection(COL_RANK_STATS).document(it.netId) }
+        val otherUserRefs = otherRecipients.associateWith { fs.collection(COL_USERS).document(it.netId) }
 
         fun applyPeriodDelta(
             data: MutableMap<String, Any>,
@@ -1320,27 +1344,57 @@ object FirebaseRoomRepository {
         }
         val actualDeduct = settleRes.getOrElse { return false }
 
+        val cleanComboKey = sanitizeKey(effectiveComboId).ifBlank { "c_${System.currentTimeMillis()}" }
+        val sentHistRef = fs.collection(COL_COIN_HISTORY).document("gs_$cleanComboKey")
+        val recHistTargetList = buildList {
+            addAll(otherRecipients)
+            if (senderAlsoRecipient) {
+                normalizedRecipients.firstOrNull { it.netId == authUid }?.let { add(it) }
+            }
+        }
+        val recHistRefs = recHistTargetList.associateWith {
+            fs.collection(COL_COIN_HISTORY).document("gr_${cleanComboKey}_${sanitizeKey(it.netId)}")
+        }
+        val nowMsTx = System.currentTimeMillis()
+        val displayGiftLabel = buildString {
+            append(giftName.trim().ifBlank { "Gift" })
+            if (cleanGiftCount > 1) append(" x$cleanGiftCount")
+        }
+        val otherUidsLabel = normalizedRecipients
+            .mapNotNull { rec -> rec.uid.ifBlank { rec.netId }.takeIf { it.isNotBlank() } }
+            .distinct()
+            .joinToString(",")
+
         return try {
-            val expectedWrites = if (actualDeduct > 0L) (1 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size) else 0
+            val expectedWrites = if (actualDeduct > 0L) (2 + (if (roomStatsRef != null) 1 else 0) + otherRefs.size + recHistRefs.size) else 0
             if (actualDeduct > 0L) {
-                logWrite("settleRoomGiftComboInFirestore", "$COL_RANK_STATS + ${roomId ?: "-"}", expectedWrites)
+                logWrite("settleRoomGiftComboInFirestore", "$COL_RANK_STATS + $COL_COIN_HISTORY", expectedWrites)
                 val settled = fs.runTransaction { tx ->
                     // 1) Read ALL docs before writing
                     val userSnap = tx.get(userRef)
                     val senderRankSnap = tx.get(senderRankRef)
                     val roomStatsSnap = roomStatsRef?.let { tx.get(it) }
                     val otherSnaps = otherRefs.mapValues { (_, ref) -> tx.get(ref) }
+                    val otherUserSnaps = otherUserRefs.mapValues { (_, ref) -> tx.get(ref) }
+                    val sentHistSnap = tx.get(sentHistRef)
+                    val recHistSnaps = recHistRefs.mapValues { (_, ref) -> tx.get(ref) }
 
                     val oldWealthXp = userSnap.getLong("wealthXp") ?: 0L
                     val updatedWealthXp = oldWealthXp + actualDeduct
                     val computedLevel = ProfileStoreData.wealthLevelForXp(updatedWealthXp)
                         .coerceAtLeast(senderLevel.coerceAtLeast(0))
+                    val senderCoinsAfter = userSnap.getLong("coin") ?: 0L
+                    val senderDiamondsAfter = userSnap.getLong("diamond") ?: 0L
+                    val resolvedSenderUid = senderUid.trim().ifBlank {
+                        userSnap.getLong("uid")?.toString() ?: authUid
+                    }
+                    val cleanSenderName = senderName.trim().ifBlank { "Aura User" }
 
                     // Prepare sender rank doc
                     val senderData = (senderRankSnap.data ?: emptyMap()).toMutableMap()
                     senderData["userId"] = authUid
-                    senderData["uid"] = senderUid
-                    senderData["name"] = senderName.trim().ifBlank { "Aura User" }
+                    senderData["uid"] = resolvedSenderUid
+                    senderData["name"] = cleanSenderName
                     senderData["photo"] = senderAvatarUrl.trim()
                     senderData["equippedFrameId"] = senderFrameId.orEmpty()
                     senderData["level"] = computedLevel
@@ -1391,7 +1445,7 @@ object FirebaseRoomRepository {
                         otherRefs.getValue(rec) to data
                     }
 
-                    // 2) Execute rank/room stats writes atomically
+                    // 2) Execute rank/room stats + coinHistory writes atomically in ONE transaction
                     tx.set(senderRankRef, senderData)
                     if (roomStatsRef != null && roomData != null) {
                         tx.set(roomStatsRef, roomData)
@@ -1399,53 +1453,68 @@ object FirebaseRoomRepository {
                     otherWrites.forEach { (ref, data) ->
                         tx.set(ref, data)
                     }
+
+                    if (!sentHistSnap.exists()) {
+                        tx.set(
+                            sentHistRef,
+                            buildCoinHistoryPayload(
+                                uid = resolvedSenderUid,
+                                authUid = authUid,
+                                senderAuthUid = authUid,
+                                userName = cleanSenderName,
+                                type = "gift_sent",
+                                amount = -actualDeduct,
+                                currency = "coin",
+                                otherUid = otherUidsLabel,
+                                giftName = displayGiftLabel,
+                                balanceAfter = senderCoinsAfter,
+                                createdAtMs = nowMsTx,
+                                actor = "Room ${roomId.orEmpty()}",
+                                note = "Gift Bheja: $displayGiftLabel"
+                            )
+                        )
+                    }
+
+                    val recCount = normalizedRecipients.size.toLong().coerceAtLeast(1L)
+                    val recShare = (actualDeduct / recCount).coerceAtLeast(1L)
+                    recHistRefs.forEach { (rec, recHistRef) ->
+                        val existingSnap = recHistSnaps[rec]
+                        if (existingSnap == null || !existingSnap.exists()) {
+                            val recUserSnap = if (rec.netId == authUid) userSnap else otherUserSnaps[rec]
+                            val recDiamondsAfter = recUserSnap?.getLong("diamond") ?: senderDiamondsAfter
+                            val recUidStr = rec.uid.ifBlank {
+                                recUserSnap?.getLong("uid")?.toString() ?: rec.netId
+                            }
+                            tx.set(
+                                recHistRef,
+                                buildCoinHistoryPayload(
+                                    uid = recUidStr,
+                                    authUid = rec.netId,
+                                    senderAuthUid = authUid,
+                                    userName = rec.name.trim().ifBlank { "Aura Host" },
+                                    type = "gift_received",
+                                    amount = recShare,
+                                    currency = "diamond",
+                                    otherUid = resolvedSenderUid,
+                                    giftName = displayGiftLabel,
+                                    balanceAfter = recDiamondsAfter,
+                                    createdAtMs = nowMsTx,
+                                    actor = "Gift from UID $resolvedSenderUid",
+                                    note = "Gift Mila: $displayGiftLabel"
+                                )
+                            )
+                        }
+                    }
+
                     Triple(computedLevel, updatedWealthXp, actualDeduct)
                 }.await()
-                val (syncedLevel, syncedWealth, deducted) = settled
+                val (syncedLevel, syncedWealth, _) = settled
                 lastEconomySync[authUid] = System.currentTimeMillis()
                 dedupePrefs(context)?.edit()
                     ?.putLong("economy_ts_$authUid", lastEconomySync[authUid] ?: 0L)
                     ?.putInt("economy_synced_lvl_$authUid", syncedLevel)
                     ?.putLong("economy_synced_xp_$authUid", syncedWealth)
                     ?.apply()
-                runCatching {
-                    val nowMs = System.currentTimeMillis()
-                    val cleanName = senderName.trim().ifBlank { "Aura User" }
-                    val sentDoc = mapOf(
-                        "uid" to senderUid,
-                        "authUid" to authUid,
-                        "senderAuthUid" to authUid,
-                        "userName" to cleanName,
-                        "type" to "gift_sent",
-                        "amount" to deducted.toInt().coerceAtLeast(1),
-                        "currency" to "Coins",
-                        "sign" to "-",
-                        "actor" to "Room ${roomId.orEmpty()}",
-                        "note" to "${giftName.trim().ifBlank { "Gift" }} x$cleanGiftCount",
-                        "createdAtMs" to nowMs
-                    )
-                    fs.collection(COL_COIN_HISTORY).add(sentDoc)
-                    val recCount = normalizedRecipients.size.coerceAtLeast(1)
-                    val recShare = (deducted / recCount.toLong()).toInt().coerceAtLeast(1)
-                    otherRecipients.forEach { rec ->
-                        if (rec.netId.isNotBlank() && rec.netId != authUid) {
-                            val recDoc = mapOf(
-                                "uid" to rec.uid.ifBlank { rec.netId },
-                                "authUid" to rec.netId,
-                                "senderAuthUid" to authUid,
-                                "userName" to rec.name.trim().ifBlank { "Aura Host" },
-                                "type" to "gift_received",
-                                "amount" to recShare,
-                                "currency" to "Diamonds",
-                                "sign" to "+",
-                                "actor" to "Gift from UID $senderUid",
-                                "note" to "${giftName.trim().ifBlank { "Gift" }} x$cleanGiftCount",
-                                "createdAtMs" to nowMs
-                            )
-                            fs.collection(COL_COIN_HISTORY).add(recDoc)
-                        }
-                    }
-                }
             }
             true
         } catch (_: Exception) {
@@ -4216,22 +4285,19 @@ object FirebaseRoomRepository {
                     )
                 )
 
-                val historyPayload = mapOf(
-                    "uid" to resolvedUid,
-                    "authUid" to authUid,
-                    "senderAuthUid" to authUid,
-                    "userName" to resolvedName,
-                    "type" to "shop_purchase",
-                    "title" to "Shop Kharid",
-                    "itemName" to item.name,
-                    "itemId" to item.id,
-                    "amount" to price,
-                    "currency" to "Coins",
-                    "sign" to "-",
-                    "actor" to "Shop Kharid",
-                    "note" to "Shop Kharid: ${item.name}",
-                    "createdAtMs" to nowMs,
-                    "dateTime" to dateTimeFmt.format(Date(nowMs))
+                val historyPayload = buildCoinHistoryPayload(
+                    uid = resolvedUid,
+                    authUid = authUid,
+                    senderAuthUid = authUid,
+                    userName = resolvedName,
+                    type = "shop_buy",
+                    amount = -price.toLong(),
+                    currency = "coin",
+                    itemName = item.name,
+                    balanceAfter = nextCoins,
+                    createdAtMs = nowMs,
+                    actor = "Shop Kharid",
+                    note = "Shop Kharid: ${item.name}"
                 )
                 tx.set(historyRef, historyPayload)
                 nextCoins
@@ -4388,6 +4454,7 @@ object FirebaseRoomRepository {
 
             val userRef = fs.collection(COL_USERS).document(authUid)
             val reqRef = fs.collection(COL_SALARY_REQUESTS).document()
+            val salaryHistRef = fs.collection(COL_COIN_HISTORY).document()
             val payload = mapOf(
                 "uid" to uid,
                 "userName" to cleanName,
@@ -4430,6 +4497,22 @@ object FirebaseRoomRepository {
                 val newBalance = (currentDiamonds - diamonds.toLong()).coerceAtLeast(0L)
                 tx.update(userRef, "diamond", newBalance)
                 tx.set(reqRef, payload)
+                tx.set(
+                    salaryHistRef,
+                    buildCoinHistoryPayload(
+                        uid = uid,
+                        authUid = authUid,
+                        senderAuthUid = authUid,
+                        userName = cleanName,
+                        type = "salary_withdraw",
+                        amount = -diamonds.toLong(),
+                        currency = "diamond",
+                        balanceAfter = newBalance,
+                        createdAtMs = nowMs,
+                        actor = "Salary Withdraw",
+                        note = "Salary request: $diamonds Diamond (₹${rupees.toInt()})"
+                    )
+                )
                 newBalance.toInt()
             }.await()
 
@@ -4856,41 +4939,37 @@ object FirebaseRoomRepository {
 
                 tx.set(
                     sellerCoinHistRef,
-                    mapOf(
-                        "uid" to cleanSellerUid,
-                        "authUid" to myAuthUid,
-                        "senderAuthUid" to myAuthUid,
-                        "userName" to resolvedSellerName,
-                        "type" to "coin_sold",
-                        "title" to "Coin Becha",
-                        "otherUid" to cleanBuyerUid,
-                        "amount" to amount,
-                        "currency" to "Coins",
-                        "sign" to "-",
-                        "actor" to "To UID $cleanBuyerUid",
-                        "note" to (cleanNote.ifBlank { "UID $cleanBuyerUid ko Coin Becha" }),
-                        "createdAtMs" to nowMs,
-                        "dateTime" to dateTimeStr
+                    buildCoinHistoryPayload(
+                        uid = cleanSellerUid,
+                        authUid = myAuthUid,
+                        senderAuthUid = myAuthUid,
+                        userName = resolvedSellerName,
+                        type = "seller_sold",
+                        amount = -amount,
+                        currency = "coin",
+                        otherUid = cleanBuyerUid,
+                        balanceAfter = nextSellerBal,
+                        createdAtMs = nowMs,
+                        actor = "To UID $cleanBuyerUid",
+                        note = (cleanNote.ifBlank { "UID $cleanBuyerUid ko Coin Becha" })
                     )
                 )
 
                 tx.set(
                     buyerCoinHistRef,
-                    mapOf(
-                        "uid" to cleanBuyerUid,
-                        "authUid" to cleanBuyerAuth,
-                        "senderAuthUid" to myAuthUid,
-                        "userName" to resolvedBuyerName,
-                        "type" to "seller_recharge",
-                        "title" to "Seller Se Coin Mila",
-                        "otherUid" to cleanSellerUid,
-                        "amount" to amount,
-                        "currency" to "Coins",
-                        "sign" to "+",
-                        "actor" to "Seller UID $cleanSellerUid",
-                        "note" to (cleanNote.ifBlank { "Seller UID $cleanSellerUid se Coin Mila" }),
-                        "createdAtMs" to nowMs,
-                        "dateTime" to dateTimeStr
+                    buildCoinHistoryPayload(
+                        uid = cleanBuyerUid,
+                        authUid = cleanBuyerAuth,
+                        senderAuthUid = myAuthUid,
+                        userName = resolvedBuyerName,
+                        type = "seller_received",
+                        amount = amount,
+                        currency = "coin",
+                        otherUid = cleanSellerUid,
+                        balanceAfter = nextBuyerCoins,
+                        createdAtMs = nowMs,
+                        actor = "Seller UID $cleanSellerUid",
+                        note = (cleanNote.ifBlank { "Seller UID $cleanSellerUid se Coin Mila" })
                     )
                 )
 
@@ -4970,6 +5049,148 @@ object FirebaseRoomRepository {
             Log.w("AuraOfficialMsg", "Failed to read officialMessages: ${e.javaClass.simpleName}: ${e.message}")
             emptyList()
         }
+    }
+
+    @Volatile
+    private var coinHistoryOrderedIndexAvailable: Boolean = true
+
+    private fun buildCoinHistoryPayload(
+        uid: String,
+        authUid: String,
+        senderAuthUid: String,
+        userName: String,
+        type: String,
+        amount: Long,
+        currency: String,
+        otherUid: String = "",
+        giftName: String = "",
+        itemName: String = "",
+        balanceAfter: Long,
+        createdAtMs: Long,
+        actor: String = "",
+        note: String = ""
+    ): Map<String, Any> {
+        val dateTimeStr = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(createdAtMs))
+        val sign = if (amount < 0L) "-" else "+"
+        return hashMapOf<String, Any>(
+            "uid" to uid,
+            "type" to type,
+            "amount" to amount,
+            "currency" to currency,
+            "otherUid" to otherUid,
+            "giftName" to giftName,
+            "itemName" to itemName,
+            "balanceAfter" to balanceAfter,
+            "createdAt" to createdAtMs,
+            // Internal / admin compatibility fields
+            "authUid" to authUid,
+            "senderAuthUid" to senderAuthUid,
+            "userName" to userName.ifBlank { "Aura User" },
+            "sign" to sign,
+            "actor" to actor,
+            "note" to note,
+            "createdAtMs" to createdAtMs,
+            "dateTime" to dateTimeStr
+        )
+    }
+
+    suspend fun fetchCoinHistoryPage(
+        context: Context,
+        numericUid: String,
+        cursor: DocumentSnapshot? = null,
+        pageSize: Long = 50L
+    ): CoinHistoryPageResult {
+        val fs = getFirestore(context) ?: return CoinHistoryPageResult(emptyList())
+        val authUid = currentAuthUid()
+        if (authUid.isBlank()) return CoinHistoryPageResult(emptyList())
+        val cleanUid = numericUid.trim()
+        val filterField = if (cleanUid.isNotBlank()) "uid" else "authUid"
+        val filterVal = if (cleanUid.isNotBlank()) cleanUid else authUid
+
+        val snap = try {
+            if (coinHistoryOrderedIndexAvailable) {
+                try {
+                    var q = fs.collection(COL_COIN_HISTORY)
+                        .whereEqualTo(filterField, filterVal)
+                        .orderBy("createdAtMs", Query.Direction.DESCENDING)
+                        .limit(pageSize)
+                    if (cursor != null) q = q.startAfter(cursor)
+                    q.get().await()
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.FAILED_PRECONDITION) {
+                        coinHistoryOrderedIndexAvailable = false
+                        var fallbackQ = fs.collection(COL_COIN_HISTORY)
+                            .whereEqualTo(filterField, filterVal)
+                            .limit(pageSize)
+                        if (cursor != null) fallbackQ = fallbackQ.startAfter(cursor)
+                        fallbackQ.get().await()
+                    } else {
+                        throw e
+                    }
+                }
+            } else {
+                var fallbackQ = fs.collection(COL_COIN_HISTORY)
+                    .whereEqualTo(filterField, filterVal)
+                    .limit(pageSize)
+                if (cursor != null) fallbackQ = fallbackQ.startAfter(cursor)
+                fallbackQ.get().await()
+            }
+        } catch (_: Exception) {
+            return CoinHistoryPageResult(emptyList())
+        }
+
+        val items = snap.documents.mapNotNull { d ->
+            val rawType = d.getString("type").orEmpty().trim()
+            if (rawType.isBlank()) return@mapNotNull null
+            val rawAmt = d.getLong("amount") ?: 0L
+            val rawSign = d.getString("sign").orEmpty().trim()
+            val signedAmt = when {
+                rawAmt < 0L -> rawAmt
+                rawSign == "-" && rawAmt > 0L -> -rawAmt
+                rawType in setOf("gift_sent", "shop_buy", "shop_purchase", "seller_sold", "coin_sold", "salary_withdraw", "salary", "coins_cut", "diamonds_cut", "admin_cut") && rawAmt > 0L -> -rawAmt
+                else -> rawAmt
+            }
+            val rawCurr = d.getString("currency").orEmpty().trim().lowercase()
+            val normalizedCurr = when {
+                rawCurr.contains("diamond") || rawType in setOf("gift_received", "salary_withdraw", "salary", "diamonds_added", "diamonds_cut") -> "diamond"
+                else -> "coin"
+            }
+            val createdMs = d.getLong("createdAtMs") ?: d.getLong("createdAt") ?: 0L
+            val dateStr = d.getString("dateTime").orEmpty().ifBlank {
+                if (createdMs > 0L) SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(createdMs)) else "--"
+            }
+            var otherUid = d.getString("otherUid").orEmpty().trim()
+            if (otherUid.isBlank()) {
+                val actor = d.getString("actor").orEmpty()
+                val m = Regex("(?:UID|To UID|Seller UID|Gift from UID)\\s+(\\d+)").find(actor)
+                if (m != null) otherUid = m.groupValues[1]
+            }
+            CoinHistoryRecord(
+                id = d.id,
+                uid = d.getString("uid").orEmpty(),
+                type = rawType,
+                amount = signedAmt,
+                currency = normalizedCurr,
+                otherUid = otherUid,
+                giftName = d.getString("giftName").orEmpty().ifBlank {
+                    if (rawType.startsWith("gift")) d.getString("note").orEmpty().removePrefix("Gift Bheja: ").removePrefix("Gift Mila: ") else ""
+                },
+                itemName = d.getString("itemName").orEmpty().ifBlank {
+                    if (rawType.startsWith("shop")) d.getString("note").orEmpty().removePrefix("Shop Kharid: ") else ""
+                },
+                balanceAfter = d.getLong("balanceAfter") ?: -1L,
+                createdAtMs = createdMs,
+                dateTime = dateStr,
+                note = d.getString("note").orEmpty()
+            )
+        }
+        val lastDoc = snap.documents.lastOrNull()
+        val hasMore = snap.size().toLong() >= pageSize
+        return CoinHistoryPageResult(
+            items = items,
+            nextCursor = lastDoc,
+            hasMore = hasMore
+        )
     }
 
     suspend fun sellCoinsViaAdminWorker(

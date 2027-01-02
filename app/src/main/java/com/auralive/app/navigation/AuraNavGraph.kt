@@ -147,6 +147,7 @@ import com.auralive.app.ui.screens.AccountSecurityScreen
 import com.auralive.app.ui.screens.BackpackScreen
 import com.auralive.app.ui.screens.BlacklistScreen
 import com.auralive.app.ui.screens.ChatScreen
+import com.auralive.app.ui.screens.CoinHistoryScreen
 import com.auralive.app.ui.screens.DataCenterScreen
 import com.auralive.app.ui.screens.DiscoverScreen
 import com.auralive.app.ui.screens.FamilyScreen
@@ -251,6 +252,7 @@ sealed class Screen(val route: String) {
     data object HelpFeedback : Screen("help_feedback")
     data object WealthLevel : Screen("wealth_level")
     data object Wallet : Screen("wallet")
+    data object CoinHistory : Screen("coin_history")
     data object Vip : Screen("vip")
     data object Shop : Screen("shop")
     data object Backpack : Screen("backpack")
@@ -3205,6 +3207,9 @@ fun AuraNavGraph(
                         if (mySellerProfile != null) {
                             navController.navigate(Screen.SellerPanel.route)
                         }
+                    },
+                    onOpenCoinHistory = {
+                        navController.navigate(Screen.CoinHistory.route)
                     }
                 )
             }
@@ -3248,6 +3253,9 @@ fun AuraNavGraph(
                     profile = currentProfile,
                     transactions = walletHistory,
                     onBack = { navController.popBackStack() },
+                    onOpenCoinHistory = {
+                        navController.navigate(Screen.CoinHistory.route)
+                    },
                     onRechargePack = { pack ->
                         coroutineScope.launch {
                             val outcome = userPreferences.rechargeDiamonds(pack.diamonds, pack.priceLabel)
@@ -3293,6 +3301,13 @@ fun AuraNavGraph(
                             }
                         }
                     }
+                )
+            }
+
+            composable(Screen.CoinHistory.route) {
+                CoinHistoryScreen(
+                    profile = currentProfile,
+                    onBack = { navController.popBackStack() }
                 )
             }
 

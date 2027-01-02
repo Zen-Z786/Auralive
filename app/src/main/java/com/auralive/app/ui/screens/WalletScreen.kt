@@ -83,7 +83,8 @@ fun WalletScreen(
     profile: UserProfile,
     transactions: List<WalletTransaction>,
     onBack: () -> Unit,
-    onRechargePack: (RechargePack) -> Unit
+    onRechargePack: (RechargePack) -> Unit,
+    onOpenCoinHistory: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0 = Recharge Coins, 1 = Details
@@ -131,7 +132,13 @@ fun WalletScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f)
             )
-            Spacer(modifier = Modifier.size(48.dp))
+            IconButton(onClick = onOpenCoinHistory) {
+                Icon(
+                    imageVector = Icons.Rounded.ReceiptLong,
+                    contentDescription = "Coin History",
+                    tint = Color(0xFFB45309)
+                )
+            }
         }
 
         // Balance Cards + Recharge Event Promo Banner
@@ -529,6 +536,21 @@ fun WalletScreen(
                             color = Color(0xFF6B7280),
                             fontSize = 14.sp
                         )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Surface(
+                            modifier = Modifier.clickable(onClick = onOpenCoinHistory),
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color(0xFFFEF3C7),
+                            border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                        ) {
+                            Text(
+                                text = "Coin & Diamond History >",
+                                color = Color(0xFFB45309),
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            )
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -538,6 +560,36 @@ fun WalletScreen(
                         contentPadding = PaddingValues(14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        item {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenCoinHistory),
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFFEF3C7),
+                                border = BorderStroke(1.dp, Color(0xFFF59E0B))
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Coin & Diamond History (Firestore)",
+                                        color = Color(0xFFB45309),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                        contentDescription = null,
+                                        tint = Color(0xFFB45309)
+                                    )
+                                }
+                            }
+                        }
                         items(transactions, key = { it.id }) { tx ->
                             val isPositive = tx.amountDelta >= 0
                             Surface(

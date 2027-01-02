@@ -594,9 +594,13 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && isNotBanned()
         && request.resource.data.senderAuthUid == request.auth.uid
-        && request.resource.data.type in ['gift_sent', 'gift_received', 'shop_purchase', 'coin_sold', 'seller_recharge']
+        && request.resource.data.type in [
+          'gift_sent', 'gift_received', 'shop_buy', 'shop_purchase',
+          'seller_received', 'seller_sold', 'salary_withdraw',
+          'admin_add', 'admin_cut', 'coin_sold', 'seller_recharge'
+        ]
         && request.resource.data.amount is int
-        && request.resource.data.amount > 0;
+        && request.resource.data.amount != 0;
       allow update, delete: if false;
     }
 
