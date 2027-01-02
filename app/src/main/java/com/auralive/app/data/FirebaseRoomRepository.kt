@@ -216,7 +216,9 @@ data class SalaryRequestRecord(
     val id: String,
     val uid: String,
     val name: String,
+    val country: String = "",
     val paymentMethod: String = "",
+    val usdtNetwork: String = "",
     val accountNumber: String = "",
     val accountName: String = "",
     val gmail: String,
@@ -3822,7 +3824,9 @@ object FirebaseRoomRepository {
         uid: String,
         name: String,
         avatarUrl: String,
+        country: String,
         paymentMethod: String,
+        usdtNetwork: String = "",
         accountNumber: String,
         accountName: String,
         gmail: String,
@@ -3846,14 +3850,24 @@ object FirebaseRoomRepository {
         if (cleanMethod.isBlank()) {
             return Result.failure(IllegalArgumentException("Payment method chunein"))
         }
+        val isUsdt = cleanMethod.equals("USDT", ignoreCase = true)
+        val cleanUsdtNetwork = if (isUsdt) usdtNetwork.trim().uppercase(Locale.ENGLISH) else ""
+        if (isUsdt && cleanUsdtNetwork !in setOf("TRC20", "BEP20")) {
+            return Result.failure(IllegalArgumentException("USDT Network chunein (TRC20 / BEP20)"))
+        }
         val cleanAccountNumber = accountNumber.trim()
         if (cleanAccountNumber.isBlank()) {
-            return Result.failure(IllegalArgumentException("UPI ID ya account number khali nahi ho sakta"))
+            return Result.failure(
+                IllegalArgumentException(
+                    if (isUsdt) "USDT Wallet Address khali nahi ho sakta" else "UPI ID ya account number khali nahi ho sakta"
+                )
+            )
         }
-        val cleanAccountName = accountName.trim()
-        if (cleanAccountName.isBlank()) {
+        val cleanAccountName = if (isUsdt) "" else accountName.trim()
+        if (!isUsdt && cleanAccountName.isBlank()) {
             return Result.failure(IllegalArgumentException("Account par naam likhein"))
         }
+        val cleanCountry = country.trim().ifBlank { "India" }
         val cleanGmail = gmail.trim()
         val cleanMobile = mobile.trim()
         val cleanName = name.trim().ifBlank { "Aura User" }
@@ -3890,10 +3904,12 @@ object FirebaseRoomRepository {
             val payload = mapOf(
                 "uid" to uid,
                 "userName" to cleanName,
+                "country" to cleanCountry,
                 "diamonds" to diamonds,
                 "rupees" to rupees,
                 "rate" to rate,
                 "paymentMethod" to cleanMethod,
+                "usdtNetwork" to cleanUsdtNetwork,
                 "accountNumber" to cleanAccountNumber,
                 "accountName" to cleanAccountName,
                 "mobile" to cleanMobile,
@@ -3970,7 +3986,9 @@ object FirebaseRoomRepository {
                         id = d.id,
                         uid = d.getString("uid").orEmpty(),
                         name = d.getString("userName").orEmpty().ifBlank { d.getString("name").orEmpty() },
+                        country = d.getString("country").orEmpty(),
                         paymentMethod = d.getString("paymentMethod").orEmpty(),
+                        usdtNetwork = d.getString("usdtNetwork").orEmpty(),
                         accountNumber = d.getString("accountNumber").orEmpty(),
                         accountName = d.getString("accountName").orEmpty(),
                         gmail = d.getString("gmail").orEmpty(),

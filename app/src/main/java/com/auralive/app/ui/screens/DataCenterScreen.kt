@@ -566,8 +566,16 @@ private fun WithdrawPage(
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val paymentMethods = remember { listOf("UPI", "Bank", "Easypaisa", "JazzCash") }
-    var selectedMethod by remember { mutableStateOf("UPI") }
+    val resolvedCountry = profile.country.trim().ifBlank { "India" }
+    val isIndiaUser = remember(resolvedCountry) {
+        resolvedCountry.equals("India", ignoreCase = true) || resolvedCountry.equals("IN", ignoreCase = true)
+    }
+    val paymentMethods = remember(isIndiaUser) {
+        if (isIndiaUser) listOf("UPI", "Bank", "USDT") else listOf("USDT")
+    }
+    val usdtNetworks = remember { listOf("TRC20", "BEP20") }
+    var selectedMethod by remember(paymentMethods) { mutableStateOf(paymentMethods.first()) }
+    var selectedUsdtNetwork by remember { mutableStateOf("TRC20") }
     var accountNumber by remember { mutableStateOf("") }
     var accountName by remember { mutableStateOf("") }
     var gmail by remember { mutableStateOf("") }
@@ -575,6 +583,12 @@ private fun WithdrawPage(
     var amountText by remember { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(paymentMethods) {
+        if (selectedMethod !in paymentMethods) {
+            selectedMethod = paymentMethods.first()
+        }
+    }
 
     LaunchedEffect(Unit) {
         AppSettings.loadOnce(context)
@@ -757,33 +771,99 @@ private fun WithdrawPage(
         }
 
         Spacer(modifier = Modifier.height(12.dp))
-        AuraInputField(
-            value = accountNumber,
-            onValueChange = {
-                accountNumber = it
-                formError = null
-            },
-            label = if (selectedMethod == "UPI") {
-                appStr("UPI ID", "UPI ID")
-            } else {
-                appStr("Account Number / ID ($selectedMethod)", "अकाउंट नंबर / ID ($selectedMethod)")
-            },
-            placeholder = when (selectedMethod) {
-                "UPI" -> "name@upi"
-                "Bank" -> "Account Number + IFSC"
-                else -> "03XXXXXXXXX"
+        if (selectedMethod == "USDT") {
+            Text(
+                text = appStr("USDT Network Chunein", "USDT नेटवर्क चुनें"),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textSecondary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                usdtNetworks.forEach { net ->
+                    val isNetSelected = selectedUsdtNetwork == net
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable {
+                                selectedUsdtNetwork = net
+                                formError = null
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isNetSelected) AuraCyan.copy(alpha = 0.2f) else colors.statContainerBackground,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isNetSelected) AuraCyan else colors.cardBorder
+                        )
+                    ) {
+                        Text(
+                            text = net,
+                            color = if (isNetSelected) AuraCyan else colors.textSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = if (isNetSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 6.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
             }
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        AuraInputField(
-            value = accountName,
-            onValueChange = {
-                accountName = it
-                formError = null
-            },
-            label = appStr("Account Par Naam", "अकाउंट पर नाम"),
-            placeholder = appStr("Account holder name", "अकाउंट धारक का नाम")
-        )
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(colors.error.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.error.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = appStr(
+                        "Galat network chuna to payment kho sakti hai! Wallet address aur network ($selectedUsdtNetwork) dhyan se check karein.",
+                        "गलत नेटवर्क चुना तो पेमेंट खो सकती है! वॉलेट एड्रेस और नेटवर्क ($selectedUsdtNetwork) ध्यान से जांचें।"
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.error,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            AuraInputField(
+                value = accountNumber,
+                onValueChange = {
+                    accountNumber = it
+                    formError = null
+                },
+                label = appStr("USDT Wallet Address ($selectedUsdtNetwork)", "USDT वॉलेट एड्रेस ($selectedUsdtNetwork)"),
+                placeholder = if (selectedUsdtNetwork == "TRC20") "T... (TRC20 Wallet Address)" else "0x... (BEP20 Wallet Address)"
+            )
+        } else {
+            AuraInputField(
+                value = accountNumber,
+                onValueChange = {
+                    accountNumber = it
+                    formError = null
+                },
+                label = if (selectedMethod == "UPI") {
+                    appStr("UPI ID", "UPI ID")
+                } else {
+                    appStr("Account Number ($selectedMethod)", "अकाउंट नंबर ($selectedMethod)")
+                },
+                placeholder = if (selectedMethod == "UPI") "name@upi" else "Account Number + IFSC"
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            AuraInputField(
+                value = accountName,
+                onValueChange = {
+                    accountName = it
+                    formError = null
+                },
+                label = appStr("Account Par Naam", "अकाउंट पर नाम"),
+                placeholder = appStr("Account holder name", "अकाउंट धारक का नाम")
+            )
+        }
         Spacer(modifier = Modifier.height(12.dp))
         AuraInputField(
             value = mobile,
@@ -824,16 +904,17 @@ private fun WithdrawPage(
             },
             onClick = {
                 if (isSubmitting) return@AuraGradientButton
+                val isUsdt = selectedMethod == "USDT"
                 val cleanAccount = accountNumber.trim()
-                val cleanAccName = accountName.trim()
+                val cleanAccName = if (isUsdt) "" else accountName.trim()
                 val cleanGmail = gmail.trim()
                 val digitsOnly = mobile.filter { it.isDigit() }
                 val validationError = when {
                     hasPendingRequest -> "Pehli request abhi pending hai"
                     requestedDiamonds < minWithdraw -> "Kam se kam $minWithdraw diamond chahiye"
                     requestedDiamonds > profile.diamonds -> "Aapke paas itne diamond nahi hain"
-                    cleanAccount.isBlank() -> "UPI ID ya account number dalein"
-                    cleanAccName.isBlank() -> "Account par naam likhein"
+                    cleanAccount.isBlank() -> if (isUsdt) "USDT Wallet Address dalein" else "UPI ID ya account number dalein"
+                    !isUsdt && cleanAccName.isBlank() -> "Account par naam likhein"
                     digitsOnly.length < 10 -> "Sahi mobile number dalein (kam se kam 10 ank)"
                     !cleanGmail.contains("@") || !cleanGmail.contains(".") -> "Sahi Gmail ID dalein"
                     else -> null
@@ -852,7 +933,9 @@ private fun WithdrawPage(
                         uid = profile.uid,
                         name = profile.name,
                         avatarUrl = profile.avatarUrl,
+                        country = resolvedCountry,
                         paymentMethod = selectedMethod,
+                        usdtNetwork = if (isUsdt) selectedUsdtNetwork else "",
                         accountNumber = cleanAccount,
                         accountName = cleanAccName,
                         gmail = cleanGmail,
@@ -942,8 +1025,13 @@ private fun WithdrawPage(
                                 color = colors.textSecondary
                             )
                             if (rec.paymentMethod.isNotBlank() || rec.accountNumber.isNotBlank()) {
+                                val methodText = if (rec.paymentMethod.equals("USDT", ignoreCase = true) && rec.usdtNetwork.isNotBlank()) {
+                                    "USDT (${rec.usdtNetwork})"
+                                } else {
+                                    rec.paymentMethod
+                                }
                                 Text(
-                                    text = listOf(rec.paymentMethod, rec.accountNumber)
+                                    text = listOf(methodText, rec.accountNumber)
                                         .filter { it.isNotBlank() }
                                         .joinToString(" • "),
                                     style = MaterialTheme.typography.labelSmall,
