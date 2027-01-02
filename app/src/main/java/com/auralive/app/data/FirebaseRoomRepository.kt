@@ -3697,7 +3697,7 @@ object FirebaseRoomRepository {
                 )
             }.sortedBy { it.orderNumber }
         } catch (e: Exception) {
-            Log.w(TAG, "fetchAdminBanners failed: ${e.message}")
+            Log.w("AuraBannerNotice", "fetchAdminBanners failed: ${e.message}")
             emptyList()
         }
     }
@@ -3729,7 +3729,7 @@ object FirebaseRoomRepository {
                 )
             }.sortedByDescending { it.first }.map { it.second }
         } catch (e: Exception) {
-            Log.w(TAG, "fetchAdminNotices failed: ${e.message}")
+            Log.w("AuraBannerNotice", "fetchAdminNotices failed: ${e.message}")
             emptyList()
         }
     }
