@@ -98,7 +98,8 @@ fun DataCenterScreen(
     profile: UserProfile,
     agencyState: AgencyState,
     onBack: () -> Unit,
-    onJoinAgency: (name: String, code: String) -> Unit
+    onJoinAgency: (name: String, code: String) -> Unit,
+    onDiamondsUpdated: (Int) -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -201,7 +202,10 @@ fun DataCenterScreen(
                             profile = profile,
                             agencyState = agencyState,
                             salaryHistory = salaryHistory,
-                            onSubmitted = { refreshTick++ }
+                            onSubmitted = { newDiamonds ->
+                                onDiamondsUpdated(newDiamonds)
+                                refreshTick++
+                            }
                         )
                     }
                     DataCenterPage.SELLER_PANEL -> {
@@ -557,21 +561,35 @@ private fun WithdrawPage(
     profile: UserProfile,
     agencyState: AgencyState,
     salaryHistory: List<SalaryRequestRecord>,
-    onSubmitted: () -> Unit
+    onSubmitted: (newDiamonds: Int) -> Unit
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val paymentMethods = remember { listOf("UPI", "Bank", "Easypaisa", "JazzCash") }
+    var selectedMethod by remember { mutableStateOf("UPI") }
+    var accountNumber by remember { mutableStateOf("") }
+    var accountName by remember { mutableStateOf("") }
     var gmail by remember { mutableStateOf("") }
     var mobile by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        AppSettings.loadOnce(context)
+    }
+
     val remoteConfig = AppSettings.config
+    val rate = remoteConfig.diamondToRupeeRate.takeIf { it > 0.0 } ?: AppSettings.DEFAULT_DIAMOND_TO_RUPEE_RATE
+    val rateDisplay = if (rate % 1.0 == 0.0) rate.toLong().toString() else String.format(Locale.ENGLISH, "%.2f", rate)
     val minWithdraw = remoteConfig.minWithdrawDiamonds.coerceAtLeast(1)
     val availableInr = AppSettings.calculateSalaryRupees(profile.diamonds)
     val requestedDiamonds = amountText.toIntOrNull() ?: 0
     val previewInr = AppSettings.calculateSalaryRupees(requestedDiamonds)
+    val hasPendingRequest = remember(salaryHistory) {
+        salaryHistory.any { it.status.equals("pending", ignoreCase = true) }
+    }
 
     GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -584,37 +602,103 @@ private fun WithdrawPage(
             Spacer(modifier = Modifier.width(10.dp))
             Column {
                 Text(
-                    text = appStr("Withdraw Balance", "निकासी बैलेंस"),
+                    text = appStr("Mere Kul Diamond", "मेरे कुल डायमंड"),
                     style = MaterialTheme.typography.labelLarge,
                     color = colors.textSecondary
                 )
                 Text(
-                    text = String.format(Locale.ENGLISH, "%d Diamonds (₹%.2f)", profile.diamonds, availableInr),
+                    text = String.format(Locale.ENGLISH, "%d Diamonds", profile.diamonds),
                     style = MaterialTheme.typography.titleLarge,
                     color = colors.textPrimary,
                     fontWeight = FontWeight.ExtraBold
                 )
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        AuraInputField(
-            value = gmail,
-            onValueChange = { gmail = it },
-            label = appStr("Gmail ID", "जीमेल ID"),
-            placeholder = "example@gmail.com"
-        )
         Spacer(modifier = Modifier.height(12.dp))
-        AuraInputField(
-            value = mobile,
-            onValueChange = { mobile = it.filter { c -> c.isDigit() || c == '+' }.take(15) },
-            label = appStr("Mobile Number", "मोबाइल नंबर"),
-            placeholder = "+91 9876543210"
-        )
-        Spacer(modifier = Modifier.height(12.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.statContainerBackground, RoundedCornerShape(12.dp))
+                .border(1.dp, colors.cardBorder, RoundedCornerShape(12.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = appStr("Rate", "रेट"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "$rateDisplay Diamonds = ₹1",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AuraCyan,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = appStr("Kul Rupye Bante Hain", "कुल रुपये बनते हैं"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = String.format(Locale.ENGLISH, "₹%.2f", availableInr),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color(0xFF22C55E),
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = appStr("Kam Se Kam Salary", "कम से कम सैलरी"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary
+                )
+                Text(
+                    text = "$minWithdraw Diamonds",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = AuraOrange,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (hasPendingRequest) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF59E0B).copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .padding(10.dp)
+            ) {
+                Text(
+                    text = "Pehli request abhi pending hai",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFFF59E0B),
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
         AuraInputField(
             value = amountText,
-            onValueChange = { amountText = it.filter { c -> c.isDigit() } },
-            label = appStr("Diamonds (Min $minWithdraw)", "डायमंड (न्यूनतम $minWithdraw)"),
+            onValueChange = {
+                amountText = it.filter { c -> c.isDigit() }
+                formError = null
+            },
+            label = appStr("Kitne Diamond Nikalne Hain (Min $minWithdraw)", "कितने डायमंड निकालने हैं (न्यूनतम $minWithdraw)"),
             placeholder = appStr("Minimum $minWithdraw Diamonds", "न्यूनतम $minWithdraw डायमंड")
         )
         if (requestedDiamonds > 0) {
@@ -622,7 +706,7 @@ private fun WithdrawPage(
             Text(
                 text = String.format(
                     Locale.ENGLISH,
-                    appStr("Estimated Salary: ₹%.2f", "अनुमानित सैलरी: ₹%.2f"),
+                    appStr("Kul Rupye: ₹%.2f", "कुल रुपये: ₹%.2f"),
                     previewInr
                 ),
                 style = MaterialTheme.typography.labelMedium,
@@ -630,86 +714,175 @@ private fun WithdrawPage(
                 fontWeight = FontWeight.Bold
             )
         }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = appStr("Payment Kahan Chahiye", "पेमेंट कहाँ चाहिए"),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textSecondary,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            paymentMethods.forEach { method ->
+                val isSelected = selectedMethod == method
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable {
+                            selectedMethod = method
+                            formError = null
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isSelected) AuraOrange.copy(alpha = 0.2f) else colors.statContainerBackground,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) AuraOrange else colors.cardBorder
+                    )
+                ) {
+                    Text(
+                        text = method,
+                        color = if (isSelected) AuraOrange else colors.textSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp),
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = accountNumber,
+            onValueChange = {
+                accountNumber = it
+                formError = null
+            },
+            label = if (selectedMethod == "UPI") {
+                appStr("UPI ID", "UPI ID")
+            } else {
+                appStr("Account Number / ID ($selectedMethod)", "अकाउंट नंबर / ID ($selectedMethod)")
+            },
+            placeholder = when (selectedMethod) {
+                "UPI" -> "name@upi"
+                "Bank" -> "Account Number + IFSC"
+                else -> "03XXXXXXXXX"
+            }
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = accountName,
+            onValueChange = {
+                accountName = it
+                formError = null
+            },
+            label = appStr("Account Par Naam", "अकाउंट पर नाम"),
+            placeholder = appStr("Account holder name", "अकाउंट धारक का नाम")
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = mobile,
+            onValueChange = {
+                mobile = it.filter { c -> c.isDigit() || c == '+' }.take(15)
+                formError = null
+            },
+            label = appStr("Mobile Number", "मोबाइल नंबर"),
+            placeholder = "+91 9876543210"
+        )
+        Spacer(modifier = Modifier.height(12.dp))
+        AuraInputField(
+            value = gmail,
+            onValueChange = {
+                gmail = it
+                formError = null
+            },
+            label = appStr("Gmail", "जीमेल"),
+            placeholder = "example@gmail.com"
+        )
+
+        if (!formError.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = formError.orEmpty(),
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.error,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
         Spacer(modifier = Modifier.height(16.dp))
         AuraGradientButton(
             text = if (isSubmitting) {
-                appStr("Submitting...", "भेजा जा रहा है...")
+                appStr("Bheja ja raha hai...", "भेजा जा रहा है...")
             } else {
-                appStr("Submit Salary Request", "सैलरी अनुरोध भेजें")
+                appStr("Salary Request Bhejo", "सैलरी अनुरोध भेजें")
             },
             onClick = {
                 if (isSubmitting) return@AuraGradientButton
+                val cleanAccount = accountNumber.trim()
+                val cleanAccName = accountName.trim()
                 val cleanGmail = gmail.trim()
                 val digitsOnly = mobile.filter { it.isDigit() }
-                when {
-                    !cleanGmail.contains("@") || !cleanGmail.contains(".") -> {
+                val validationError = when {
+                    hasPendingRequest -> "Pehli request abhi pending hai"
+                    requestedDiamonds < minWithdraw -> "Kam se kam $minWithdraw diamond chahiye"
+                    requestedDiamonds > profile.diamonds -> "Aapke paas itne diamond nahi hain"
+                    cleanAccount.isBlank() -> "UPI ID ya account number dalein"
+                    cleanAccName.isBlank() -> "Account par naam likhein"
+                    digitsOnly.length < 10 -> "Sahi mobile number dalein (kam se kam 10 ank)"
+                    !cleanGmail.contains("@") || !cleanGmail.contains(".") -> "Sahi Gmail ID dalein"
+                    else -> null
+                }
+                if (validationError != null) {
+                    formError = validationError
+                    Toast.makeText(context, validationError, Toast.LENGTH_SHORT).show()
+                    return@AuraGradientButton
+                }
+
+                formError = null
+                isSubmitting = true
+                scope.launch {
+                    val res = FirebaseRoomRepository.submitSalaryRequest(
+                        context = context,
+                        uid = profile.uid,
+                        name = profile.name,
+                        avatarUrl = profile.avatarUrl,
+                        paymentMethod = selectedMethod,
+                        accountNumber = cleanAccount,
+                        accountName = cleanAccName,
+                        gmail = cleanGmail,
+                        mobile = mobile.trim(),
+                        diamonds = requestedDiamonds,
+                        agencyName = agencyState.joinedAgencyName,
+                        agencyUid = agencyState.joinedAgencyCode
+                    )
+                    isSubmitting = false
+                    res.onSuccess { outcome ->
+                        accountNumber = ""
+                        accountName = ""
+                        gmail = ""
+                        mobile = ""
+                        amountText = ""
+                        formError = null
+                        onSubmitted(outcome.newDiamonds)
                         Toast.makeText(
                             context,
-                            runtimeStr("Enter a valid Gmail ID", "सही जीमेल ID डालें"),
-                            Toast.LENGTH_SHORT
+                            String.format(
+                                Locale.ENGLISH,
+                                "Salary request bheji gayi (₹%.2f)!",
+                                outcome.rupees
+                            ),
+                            Toast.LENGTH_LONG
                         ).show()
-                    }
-                    digitsOnly.length < 10 -> {
-                        Toast.makeText(
-                            context,
-                            runtimeStr("Enter a valid 10-digit mobile number", "सही 10 अंकों का मोबाइल नंबर डालें"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    requestedDiamonds < minWithdraw -> {
-                        Toast.makeText(
-                            context,
-                            runtimeStr("Minimum $minWithdraw Diamonds required", "कम से कम $minWithdraw डायमंड जरूरी हैं"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    requestedDiamonds > profile.diamonds -> {
-                        Toast.makeText(
-                            context,
-                            runtimeStr("Not enough Diamonds", "इतने डायमंड उपलब्ध नहीं हैं"),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    else -> {
-                        isSubmitting = true
-                        scope.launch {
-                            val res = FirebaseRoomRepository.submitSalaryRequest(
-                                context = context,
-                                uid = profile.uid.ifBlank { "1001" },
-                                name = profile.name,
-                                avatarUrl = profile.avatarUrl,
-                                gmail = cleanGmail,
-                                mobile = mobile.trim(),
-                                diamonds = requestedDiamonds,
-                                agencyName = agencyState.joinedAgencyName,
-                                agencyUid = agencyState.joinedAgencyCode
-                            )
-                            isSubmitting = false
-                            res.onSuccess { inr ->
-                                gmail = ""
-                                mobile = ""
-                                amountText = ""
-                                onSubmitted()
-                                Toast.makeText(
-                                    context,
-                                    String.format(
-                                        Locale.ENGLISH,
-                                        runtimeStr(
-                                            "Salary request submitted (₹%.2f)!",
-                                            "सैलरी अनुरोध भेजा गया (₹%.2f)!"
-                                        ),
-                                        inr
-                                    ),
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }.onFailure { err ->
-                                Toast.makeText(
-                                    context,
-                                    err.localizedMessage ?: "Failed to submit salary request",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-                        }
+                    }.onFailure { err ->
+                        val msg = err.localizedMessage ?: "Salary request fail ho gayi"
+                        formError = msg
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -719,7 +892,7 @@ private fun WithdrawPage(
     if (salaryHistory.isEmpty()) {
         GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(20.dp)) {
             Text(
-                text = appStr("No withdraw history yet", "अभी कोई निकासी इतिहास नहीं है"),
+                text = "Abhi koi salary request nahi hai",
                 style = MaterialTheme.typography.bodyLarge,
                 color = colors.textSecondary,
                 modifier = Modifier.fillMaxWidth(),
@@ -729,7 +902,7 @@ private fun WithdrawPage(
     } else {
         GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
             Text(
-                text = appStr("Salary Request History", "सैलरी अनुरोध इतिहास"),
+                text = "Meri Salary Request",
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary,
                 fontWeight = FontWeight.Bold
@@ -737,10 +910,10 @@ private fun WithdrawPage(
             Spacer(modifier = Modifier.height(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 salaryHistory.forEach { rec ->
-                    val statusColor = when (rec.status) {
-                        "approved" -> Color(0xFF22C55E)
-                        "rejected" -> colors.error
-                        else -> Color(0xFFF59E0B)
+                    val (statusLabel, statusColor) = when (rec.status) {
+                        "approved" -> "Approve" to Color(0xFF22C55E)
+                        "rejected" -> "Reject" to colors.error
+                        else -> "Pending" to Color(0xFFF59E0B)
                     }
                     Row(
                         modifier = Modifier
@@ -755,7 +928,7 @@ private fun WithdrawPage(
                             Text(
                                 text = String.format(
                                     Locale.ENGLISH,
-                                    "%d Diamonds (₹%.2f)",
+                                    "%d Diamonds • ₹%.2f",
                                     rec.diamonds,
                                     rec.rupeesAmount
                                 ),
@@ -764,15 +937,25 @@ private fun WithdrawPage(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${rec.requestedAt.ifBlank { "--" }} • ${rec.gmail}",
+                                text = rec.requestedAt.ifBlank { "--" },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
-                            if (rec.note.isNotBlank()) {
+                            if (rec.paymentMethod.isNotBlank() || rec.accountNumber.isNotBlank()) {
                                 Text(
-                                    text = rec.note,
+                                    text = listOf(rec.paymentMethod, rec.accountNumber)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" • "),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = statusColor
+                                    color = colors.textSecondary
+                                )
+                            }
+                            if (rec.status == "rejected" && rec.note.isNotBlank()) {
+                                Text(
+                                    text = "Karan: ${rec.note}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.error,
+                                    fontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
@@ -782,7 +965,7 @@ private fun WithdrawPage(
                             border = BorderStroke(1.dp, statusColor.copy(alpha = 0.5f))
                         ) {
                             Text(
-                                text = rec.status.uppercase(Locale.ENGLISH),
+                                text = statusLabel,
                                 color = statusColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,

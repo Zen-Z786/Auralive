@@ -216,13 +216,23 @@ data class SalaryRequestRecord(
     val id: String,
     val uid: String,
     val name: String,
+    val paymentMethod: String = "",
+    val accountNumber: String = "",
+    val accountName: String = "",
     val gmail: String,
     val mobile: String,
     val diamonds: Int,
     val rupeesAmount: Double,
+    val rate: Double = 0.0,
     val status: String,
     val requestedAt: String,
+    val createdAtMs: Long = 0L,
     val note: String = ""
+)
+
+data class SalarySubmitOutcome(
+    val rupees: Double,
+    val newDiamonds: Int
 )
 
 data class SellerProfileRecord(
@@ -3812,44 +3822,116 @@ object FirebaseRoomRepository {
         uid: String,
         name: String,
         avatarUrl: String,
+        paymentMethod: String,
+        accountNumber: String,
+        accountName: String,
         gmail: String,
         mobile: String,
         diamonds: Int,
         agencyName: String,
         agencyUid: String
-    ): Result<Double> {
+    ): Result<SalarySubmitOutcome> {
         val fs = getFirestore(context) ?: return Result.failure(IllegalStateException("Firestore unavailable"))
         val authUid = currentAuthUid()
         if (authUid.isBlank()) return Result.failure(IllegalStateException("Not signed in"))
+
+        val rate = AppSettings.config.diamondToRupeeRate.takeIf { it > 0.0 }
+            ?: AppSettings.DEFAULT_DIAMOND_TO_RUPEE_RATE
         val minWithdraw = AppSettings.config.minWithdrawDiamonds.coerceAtLeast(1)
         if (diamonds < minWithdraw) {
-            return Result.failure(IllegalArgumentException("Minimum $minWithdraw Diamonds required"))
+            return Result.failure(IllegalArgumentException("Kam se kam $minWithdraw diamond chahiye"))
+        }
+
+        val cleanMethod = paymentMethod.trim()
+        if (cleanMethod.isBlank()) {
+            return Result.failure(IllegalArgumentException("Payment method chunein"))
+        }
+        val cleanAccountNumber = accountNumber.trim()
+        if (cleanAccountNumber.isBlank()) {
+            return Result.failure(IllegalArgumentException("UPI ID ya account number khali nahi ho sakta"))
+        }
+        val cleanAccountName = accountName.trim()
+        if (cleanAccountName.isBlank()) {
+            return Result.failure(IllegalArgumentException("Account par naam likhein"))
         }
         val cleanGmail = gmail.trim()
         val cleanMobile = mobile.trim()
+        val cleanName = name.trim().ifBlank { "Aura User" }
         val rupees = AppSettings.calculateSalaryRupees(diamonds)
         val nowMs = System.currentTimeMillis()
         val requestedAt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH).format(Date(nowMs))
+
         return try {
+            val existingByAuth = fs.collection(COL_SALARY_REQUESTS)
+                .whereEqualTo("authUid", authUid)
+                .get()
+                .await()
+            val hasPendingAuth = existingByAuth.documents.any {
+                it.getString("status").orEmpty().equals("pending", ignoreCase = true)
+            }
+            val hasPendingUid = if (!hasPendingAuth && uid.isNotBlank()) {
+                runCatching {
+                    fs.collection(COL_SALARY_REQUESTS)
+                        .whereEqualTo("uid", uid)
+                        .get()
+                        .await()
+                        .documents
+                        .any { it.getString("status").orEmpty().equals("pending", ignoreCase = true) }
+                }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (hasPendingAuth || hasPendingUid) {
+                return Result.failure(IllegalStateException("Pehli request abhi pending hai"))
+            }
+
+            val userRef = fs.collection(COL_USERS).document(authUid)
+            val reqRef = fs.collection(COL_SALARY_REQUESTS).document()
             val payload = mapOf(
                 "uid" to uid,
-                "authUid" to authUid,
-                "name" to name.trim().ifBlank { "Aura User" },
-                "avatarUrl" to avatarUrl.trim(),
-                "gmail" to cleanGmail,
-                "mobile" to cleanMobile,
+                "userName" to cleanName,
                 "diamonds" to diamonds,
+                "rupees" to rupees,
+                "rate" to rate,
+                "paymentMethod" to cleanMethod,
+                "accountNumber" to cleanAccountNumber,
+                "accountName" to cleanAccountName,
+                "mobile" to cleanMobile,
+                "gmail" to cleanGmail,
+                "status" to "pending",
+                "createdAt" to nowMs,
+                // Compatibility fields for rules & admin panel
+                "authUid" to authUid,
+                "name" to cleanName,
+                "avatarUrl" to avatarUrl.trim(),
                 "rupeesAmount" to rupees,
                 "agencyName" to agencyName.trim(),
                 "agencyUid" to agencyUid.trim(),
-                "status" to "pending",
                 "createdAtMs" to nowMs,
                 "requestedAt" to requestedAt,
                 "note" to ""
             )
-            logWrite("submitSalaryRequest", COL_SALARY_REQUESTS)
-            fs.collection(COL_SALARY_REQUESTS).add(payload).await()
-            Result.success(rupees)
+
+            val remainingDiamonds = fs.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("User account nahi mila")
+                }
+                if (userSnap.getBoolean("isBanned") == true) {
+                    throw IllegalStateException("Account banned hai")
+                }
+                val currentDiamonds = userSnap.getLong("diamond") ?: 0L
+                if (currentDiamonds < diamonds.toLong()) {
+                    throw IllegalStateException("Aapke paas itne diamond nahi hain")
+                }
+                val newBalance = (currentDiamonds - diamonds.toLong()).coerceAtLeast(0L)
+                tx.update(userRef, "diamond", newBalance)
+                tx.set(reqRef, payload)
+                newBalance.toInt()
+            }.await()
+
+            logWrite("submitSalaryRequest", "$COL_USERS+$COL_SALARY_REQUESTS")
+            Result.success(SalarySubmitOutcome(rupees = rupees, newDiamonds = remainingDiamonds))
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -3871,23 +3953,38 @@ object FirebaseRoomRepository {
             } else {
                 emptyList()
             }
+            val fmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
             (byAuth.documents + byUid)
                 .distinctBy { it.id }
                 .map { d ->
+                    val ts = (d.get("createdAtMs") as? Number)?.toLong()
+                        ?: (d.get("createdAt") as? Number)?.toLong()
+                        ?: 0L
+                    val reqAt = d.getString("requestedAt").orEmpty().ifBlank {
+                        if (ts > 0L) fmt.format(Date(ts)) else "--"
+                    }
+                    val rupeesVal = (d.get("rupees") as? Number)?.toDouble()
+                        ?: (d.get("rupeesAmount") as? Number)?.toDouble()
+                        ?: 0.0
                     SalaryRequestRecord(
                         id = d.id,
                         uid = d.getString("uid").orEmpty(),
-                        name = d.getString("name").orEmpty(),
+                        name = d.getString("userName").orEmpty().ifBlank { d.getString("name").orEmpty() },
+                        paymentMethod = d.getString("paymentMethod").orEmpty(),
+                        accountNumber = d.getString("accountNumber").orEmpty(),
+                        accountName = d.getString("accountName").orEmpty(),
                         gmail = d.getString("gmail").orEmpty(),
                         mobile = d.getString("mobile").orEmpty(),
                         diamonds = (d.getLong("diamonds") ?: 0L).toInt(),
-                        rupeesAmount = (d.get("rupeesAmount") as? Number)?.toDouble() ?: 0.0,
+                        rupeesAmount = rupeesVal,
+                        rate = (d.get("rate") as? Number)?.toDouble() ?: 0.0,
                         status = d.getString("status").orEmpty().ifBlank { "pending" }.lowercase(),
-                        requestedAt = d.getString("requestedAt").orEmpty(),
+                        requestedAt = reqAt,
+                        createdAtMs = ts,
                         note = d.getString("note").orEmpty()
                     )
                 }
-                .sortedByDescending { it.id }
+                .sortedByDescending { it.createdAtMs }
         } catch (_: Exception) {
             emptyList()
         }

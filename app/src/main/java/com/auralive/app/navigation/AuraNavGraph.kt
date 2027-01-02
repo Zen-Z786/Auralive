@@ -3377,6 +3377,18 @@ fun AuraNavGraph(
                         coroutineScope.launch {
                             userPreferences.joinAgency(name = name, code = code)
                         }
+                    },
+                    onDiamondsUpdated = { newDiamonds ->
+                        coroutineScope.launch {
+                            userPreferences.saveProfile(
+                                loginMethod = currentProfile.loginMethod,
+                                name = currentProfile.name,
+                                bio = currentProfile.bio,
+                                interests = currentProfile.interests,
+                                avatarIndex = currentProfile.avatarIndex,
+                                diamonds = newDiamonds
+                            )
+                        }
                     }
                 )
             }
