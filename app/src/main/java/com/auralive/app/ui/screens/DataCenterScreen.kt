@@ -30,6 +30,8 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Apartment
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.GroupAdd
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -58,7 +60,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -104,7 +108,8 @@ fun DataCenterScreen(
     agencyState: AgencyState,
     onBack: () -> Unit,
     onJoinAgency: (name: String, code: String) -> Unit,
-    onDiamondsUpdated: (Int) -> Unit = {}
+    onDiamondsUpdated: (Int) -> Unit = {},
+    onContactSeller: (SellerProfileRecord) -> Unit = {}
 ) {
     val colors = AuraTheme.colors
     val context = LocalContext.current
@@ -113,6 +118,8 @@ fun DataCenterScreen(
     var salaryHistory by remember { mutableStateOf<List<SalaryRequestRecord>>(emptyList()) }
     var sellerProfile by remember { mutableStateOf<SellerProfileRecord?>(null) }
     var sellerHistory by remember { mutableStateOf<List<SellerHistoryRecord>>(emptyList()) }
+    var publicSellers by remember { mutableStateOf<List<SellerProfileRecord>>(emptyList()) }
+    var isLoadingPublicSellers by remember { mutableStateOf(true) }
 
     LaunchedEffect(profile.uid, refreshTick) {
         val cleanUid = profile.uid.trim()
@@ -122,6 +129,9 @@ fun DataCenterScreen(
             sellerProfile = sp
             sellerHistory = sh
         }
+        isLoadingPublicSellers = true
+        publicSellers = FirebaseRoomRepository.fetchPublicSellersAndAgencies(context)
+        isLoadingPublicSellers = false
     }
 
     BackHandler(enabled = currentPage != DataCenterPage.MAIN) {
@@ -181,12 +191,17 @@ fun DataCenterScreen(
                             profile = profile,
                             agencyState = agencyState,
                             sellerProfile = sellerProfile,
+                            publicSellers = publicSellers,
+                            isLoadingPublicSellers = isLoadingPublicSellers,
+                            onContactSeller = onContactSeller,
                             onNavigate = { currentPage = it }
                         )
                     }
                     DataCenterPage.JOIN_AGENCY -> {
                         JoinAgencyPage(
                             agencyState = agencyState,
+                            publicSellers = publicSellers,
+                            onContactSeller = onContactSeller,
                             onJoinAgency = { name, code ->
                                 onJoinAgency(name, code)
                                 currentPage = DataCenterPage.MY_AGENCY
@@ -233,6 +248,9 @@ private fun DataCenterMainContent(
     profile: UserProfile,
     agencyState: AgencyState,
     sellerProfile: SellerProfileRecord?,
+    publicSellers: List<SellerProfileRecord>,
+    isLoadingPublicSellers: Boolean,
+    onContactSeller: (SellerProfileRecord) -> Unit,
     onNavigate: (DataCenterPage) -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -355,11 +373,255 @@ private fun DataCenterMainContent(
             )
         }
     }
+
+    SellerAndAgencyDirectorySection(
+        publicSellers = publicSellers,
+        isLoading = isLoadingPublicSellers,
+        onContactSeller = onContactSeller
+    )
+}
+
+@Composable
+private fun SellerAndAgencyDirectorySection(
+    publicSellers: List<SellerProfileRecord>,
+    isLoading: Boolean,
+    onContactSeller: (SellerProfileRecord) -> Unit
+) {
+    val colors = AuraTheme.colors
+    val coinSellers = remember(publicSellers) {
+        publicSellers.filter { it.sellerType != "agency" }
+    }
+    val agencies = remember(publicSellers) {
+        publicSellers.filter { it.sellerType == "agency" }
+    }
+
+    GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
+        Text(
+            text = "Coin Sellers",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textPrimary
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        when {
+            isLoading -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), color = colors.accentPink)
+                }
+            }
+            coinSellers.isEmpty() -> {
+                Text(
+                    text = "Abhi koi Coin Seller nahi hai",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
+            }
+            else -> {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    coinSellers.forEach { seller ->
+                        SellerDirectoryCard(
+                            seller = seller,
+                            roleLabel = "Coin Seller",
+                            accentColor = Color(0xFFF59E0B),
+                            onContact = { onContactSeller(seller) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (agencies.isNotEmpty()) {
+        GlassCard(cornerRadius = 20.dp, contentPadding = PaddingValues(16.dp)) {
+            Text(
+                text = "Agencies",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.textPrimary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                agencies.forEach { agency ->
+                    SellerDirectoryCard(
+                        seller = agency,
+                        roleLabel = "Agency",
+                        accentColor = AuraCyan,
+                        onContact = { onContactSeller(agency) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SellerDirectoryCard(
+    seller: SellerProfileRecord,
+    roleLabel: String,
+    accentColor: Color,
+    onContact: () -> Unit
+) {
+    val colors = AuraTheme.colors
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+    val hasValidUid = seller.uid.isNotBlank()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.statContainerBackground,
+        border = BorderStroke(1.dp, colors.cardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                GradientRingAvatar(
+                    name = seller.name,
+                    avatarIndex = 0,
+                    avatarUrl = seller.avatarUrl,
+                    size = 44.dp
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = seller.name,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = accentColor.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = roleLabel,
+                            color = accentColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Surface(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            if (hasValidUid) {
+                                onContact()
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "UID Admin se set nahi hai",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                    shape = RoundedCornerShape(50),
+                    color = if (hasValidUid) accentColor else Color(0xFF6B7280).copy(alpha = 0.35f)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ChatBubbleOutline,
+                            contentDescription = "Contact",
+                            tint = if (hasValidUid) Color.Black else Color.White.copy(alpha = 0.7f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = "Contact",
+                            color = if (hasValidUid) Color.Black else Color.White.copy(alpha = 0.7f),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = colors.cardBackground,
+                border = BorderStroke(
+                    1.dp,
+                    if (hasValidUid) accentColor.copy(alpha = 0.4f) else Color(0xFFEF4444).copy(alpha = 0.5f)
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (hasValidUid) "UID: ${seller.uid}" else "UID Admin se set nahi hai",
+                        color = if (hasValidUid) accentColor else Color(0xFFEF4444),
+                        fontSize = if (hasValidUid) 16.sp else 13.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    if (hasValidUid) {
+                        Surface(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    clipboardManager.setText(AnnotatedString(seller.uid))
+                                    Toast.makeText(
+                                        context,
+                                        "UID Copy Ho Gayi",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                            shape = RoundedCornerShape(8.dp),
+                            color = accentColor.copy(alpha = 0.16f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Copy UID",
+                                    tint = accentColor,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Copy",
+                                    color = accentColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun JoinAgencyPage(
     agencyState: AgencyState,
+    publicSellers: List<SellerProfileRecord>,
+    onContactSeller: (SellerProfileRecord) -> Unit,
     onJoinAgency: (name: String, code: String) -> Unit
 ) {
     val colors = AuraTheme.colors
@@ -435,21 +697,37 @@ private fun JoinAgencyPage(
     }
 
     if (agencyState.joinedAgencyName.isBlank()) {
+        val agencies = remember(publicSellers) {
+            publicSellers.filter { it.sellerType == "agency" }
+        }
         GlassCard(cornerRadius = 18.dp, contentPadding = PaddingValues(16.dp)) {
             Text(
                 text = appStr("Available Agencies", "उपलब्ध एजेंसियां"),
                 style = MaterialTheme.typography.titleMedium,
                 color = colors.textPrimary
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = appStr(
-                    "No public agencies listed yet — enter an invite code above to join.",
-                    "अभी कोई सार्वजनिक एजेंसी सूची नहीं है — ऊपर कोड डालकर जुड़ सकते हैं।"
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textSecondary
-            )
+            Spacer(modifier = Modifier.height(8.dp))
+            if (agencies.isEmpty()) {
+                Text(
+                    text = appStr(
+                        "No public agencies listed yet — enter an invite code above to join.",
+                        "अभी कोई सार्वजनिक एजेंसी सूची नहीं है — ऊपर कोड डालकर जुड़ सकते हैं।"
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.textSecondary
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    agencies.forEach { agency ->
+                        SellerDirectoryCard(
+                            seller = agency,
+                            roleLabel = "Agency",
+                            accentColor = AuraCyan,
+                            onContact = { onContactSeller(agency) }
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -286,6 +286,7 @@ data class SellerProfileRecord(
     val uid: String,
     val authUid: String = "",
     val name: String = "",
+    val avatarUrl: String = "",
     val sellerType: String = "coin_seller",
     val coinBalance: Long = 0L,
     val totalSold: Long = 0L,
@@ -4769,6 +4770,49 @@ object FirebaseRoomRepository {
             seller to history
         } catch (_: Exception) {
             null to emptyList()
+        }
+    }
+
+    /**
+     * Fetches active Coin Sellers and Agencies from Firestore `sellers` collection.
+     * Strictly reads the stored `uid` field (never invents 0 or dummy values when UID is missing).
+     */
+    suspend fun fetchPublicSellersAndAgencies(
+        context: Context
+    ): List<SellerProfileRecord> {
+        val fs = getFirestore(context) ?: return emptyList()
+        if (currentAuthUid().isBlank()) return emptyList()
+        return try {
+            val snap = fs.collection(COL_SELLERS).limit(100).get().await()
+            snap.documents.mapNotNull { doc ->
+                val blocked = doc.getBoolean("isBlocked") == true
+                if (blocked) return@mapNotNull null
+
+                val rawUidVal = doc.get("uid")
+                val parsedUid = when (rawUidVal) {
+                    is Number -> rawUidVal.toLong().takeIf { it > 0L }?.toString().orEmpty()
+                    is String -> rawUidVal.trim().takeIf { it.isNotBlank() && it != "0" }.orEmpty()
+                    else -> ""
+                }
+                val rawType = doc.getString("sellerType").orEmpty().trim().lowercase()
+                val resolvedType = if (rawType == "agency") "agency" else "coin_seller"
+                val name = doc.getString("name").orEmpty().trim()
+                    .ifBlank { if (resolvedType == "agency") "Agency" else "Coin Seller" }
+
+                SellerProfileRecord(
+                    uid = parsedUid,
+                    authUid = doc.getString("authUid").orEmpty().trim(),
+                    name = name,
+                    avatarUrl = doc.getString("avatarUrl").orEmpty().trim(),
+                    sellerType = resolvedType,
+                    coinBalance = doc.getLong("coinBalance") ?: 0L,
+                    totalSold = doc.getLong("totalSold") ?: 0L,
+                    totalReceivedFromAdmin = doc.getLong("totalReceivedFromAdmin") ?: 0L,
+                    isBlocked = false
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

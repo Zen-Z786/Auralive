@@ -3620,6 +3620,19 @@ fun AuraNavGraph(
                                 diamonds = newDiamonds
                             )
                         }
+                    },
+                    onContactSeller = { seller ->
+                        val cleanSellerUid = seller.uid.trim()
+                        if (cleanSellerUid.isBlank() || cleanSellerUid == "0") {
+                            Toast.makeText(
+                                context,
+                                "UID Admin se set nahi hai",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            val targetRouteId = seller.authUid.trim().ifBlank { cleanSellerUid }
+                            navController.navigate(Screen.UserProfileRoute.createRoute(targetRouteId))
+                        }
                     }
                 )
             }
